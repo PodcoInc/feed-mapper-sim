@@ -33,3 +33,15 @@ func TestSlowSubscriberDropped(t *testing.T) {
 		t.Fatalf("got %d before the channel closed", n)
 	}
 }
+
+// After a restart the client still has the old numbers: it gets everything.
+func TestAfterBeyondTheLastMeansARestart(t *testing.T) {
+	h := New(10)
+	h.Publish(Entry{Kind: "a"})
+	h.Publish(Entry{Kind: "b"})
+	backlog, _, cancel := h.Subscribe(500)
+	defer cancel()
+	if len(backlog) != 2 {
+		t.Fatalf("backlog %+v", backlog)
+	}
+}

@@ -73,6 +73,11 @@ func (h *Hub) Publish(e Entry) {
 func (h *Hub) Subscribe(after uint64) (backlog []Entry, ch <-chan Entry, cancel func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// A sequence number beyond the last one comes from before a restart (the
+	// numbers start again at 1): send everything kept.
+	if after >= h.next {
+		after = 0
+	}
 	for _, e := range h.ring {
 		if e.Seq > after {
 			backlog = append(backlog, e)

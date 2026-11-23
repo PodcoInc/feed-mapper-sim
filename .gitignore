@@ -9,3 +9,5 @@ dist/
 !.env.example
 # sim-server state: device tokens, users (SIM_STATE_DIR)
 state/
+*.tsbuildinfo
+bin/
