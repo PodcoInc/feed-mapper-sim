@@ -1,0 +1,11 @@
+# Design documents (Chinese, not committed)
+docs/design/
+
+target/
+node_modules/
+dist/
+.DS_Store
+.env*
+!.env.example
+# sim-server state: device tokens, users (SIM_STATE_DIR)
+state/

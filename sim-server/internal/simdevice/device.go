@@ -1,0 +1,1263 @@
+package simdevice
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// Config is how a simulated device runs: what it keeps in flash (token) and the
+// physical world around it (which conductor each CT is on, whether it carries
+// current, the battery). It is what the sim-server saves.
+type Config struct {
+	MAC   string `json:"mac"`
+	Token string `json:"token,omitempty"`
+	Label string `json:"label,omitempty"`
+	// Power off: disconnected and not reconnecting; token, unsent captures and
+	// settings are kept.
+	Power bool `json:"power"`
+	// Current on channels 1–3. Off: the channel reads about 0 A (no CT, or a
+	// cable without load).
+	Current [3]bool `json:"current"`
+	// Conductor label of channels 1–3; CTs on the same label read the same
+	// current. Empty: no current.
+	Conductors [3]string `json:"conductors"`
+	Battery    uint8     `json:"battery"`
+	// Scale multiplies the conductor current this device reads (1: as is).
+	Scale float64 `json:"scale"`
+	// PPM is this device's ADC crystal error.
+	PPM float64 `json:"ppm"`
+}
+
+// Env is what a device needs from its host.
+type Env struct {
+	// WSURL is ws(s)://host/device/v1/ws.
+	WSURL string
+	// Trace gets every message in and out, and connection events.
+	Trace func(TraceEvent)
+	// CTMaxCurrent looks up a CT model's max_current (GET /ct-types).
+	CTMaxCurrent func(model string) (float64, bool)
+	// OnConfig is called when the config changes on its own (a token
+	// received or forgotten), so the host can save it.
+	OnConfig func(Config)
+	// OnChange is called whenever the snapshot may have changed.
+	OnChange func()
+	// PingEvery is the WebSocket ping interval (protocol: 30 s).
+	PingEvery time.Duration
+	// StatusOnChange sends a status as soon as current or battery changes (the
+	// simulator's shortcut; the protocol only needs the timer).
+	StatusOnChange bool
+}
+
+// TraceEvent is one message or connection event of a device.
+type TraceEvent struct {
+	Device string          `json:"device"`
+	Dir    string          `json:"dir"` // in | out | conn
+	Kind   string          `json:"kind"`
+	Msg    json.RawMessage `json:"msg,omitempty"`
+	Bytes  int             `json:"bytes,omitempty"`
+	SeqNo  *uint32         `json:"seq_no,omitempty"`
+	Note   string          `json:"note,omitempty"`
+}
+
+// Stats counts what the device received and did.
+type Stats struct {
+	CtConfigs    uint32 `json:"ct_configs"`
+	Prepares     uint32 `json:"prepares"`
+	Captures     uint32 `json:"captures"`
+	Aborts       uint32 `json:"aborts"`
+	UploadsSent  uint32 `json:"uploads_sent"`
+	UploadOK     uint32 `json:"upload_ok"`
+	UploadRetry  uint32 `json:"upload_retry"`
+	Identifies   uint32 `json:"identifies"`
+	Watches      uint32 `json:"watches"`
+	Reconnects   uint32 `json:"reconnects"`
+	ServerErrors uint32 `json:"server_errors"`
+}
+
+// Snapshot is the device as shown.
+type Snapshot struct {
+	Config
+	HasToken bool `json:"has_token"`
+	// off | joining | awaiting_approval | rejected | connecting | online
+	State string `json:"state"`
+	// idle | prepared | capturing | uploading
+	Phase          string   `json:"phase"`
+	Watched        bool     `json:"watched"`
+	WatchCycles    uint8    `json:"watch_cycles,omitempty"`
+	CtConfigOK     *bool    `json:"ct_config_ok,omitempty"`
+	Faults         []string `json:"faults"`
+	PendingUploads int      `json:"pending_uploads"`
+	Stats          Stats    `json:"stats"`
+	LastError      string   `json:"last_error,omitempty"`
+}
+
+type recording struct {
+	runID      string
+	startTs    int64
+	sampleRate uint32
+	channels   []uint8
+	payload    []byte
+	badCRC     bool
+	loseOK     bool
+}
+
+type prepared struct {
+	runID         string
+	durationMs    uint32
+	uploadDelayMs uint32
+	channels      []uint8
+}
+
+// Device is one simulated device. Its methods are safe from any goroutine.
+type Device struct {
+	env Env
+
+	mu       sync.Mutex
+	cfg      Config
+	faults   []Fault
+	state    string
+	phase    string
+	watchOn  bool
+	watchCyc uint8
+	ctOK     *bool
+	pending  []*recording
+	aborted  map[string]bool
+	prep     *prepared
+	// The run being recorded now, if any.
+	capturingRun string
+	stats        Stats
+	lastError    string
+	stopped      bool
+	wake         chan struct{}
+	dropCh       chan struct{}
+	poke         chan struct{}
+	stopCh       chan struct{}
+	done         chan struct{}
+	maxCurrent   map[string]float64
+}
+
+// New makes a device; Start runs it.
+func New(cfg Config, env Env) *Device {
+	if env.PingEvery == 0 {
+		env.PingEvery = 30 * time.Second
+	}
+	if env.Trace == nil {
+		env.Trace = func(TraceEvent) {}
+	}
+	if env.OnConfig == nil {
+		env.OnConfig = func(Config) {}
+	}
+	if env.OnChange == nil {
+		env.OnChange = func() {}
+	}
+	if cfg.Scale <= 0 {
+		cfg.Scale = 1
+	}
+	return &Device{
+		env:        env,
+		cfg:        cfg,
+		state:      "connecting",
+		phase:      "idle",
+		aborted:    map[string]bool{},
+		wake:       make(chan struct{}, 1),
+		dropCh:     make(chan struct{}, 1),
+		poke:       make(chan struct{}, 1),
+		stopCh:     make(chan struct{}),
+		done:       make(chan struct{}),
+		maxCurrent: map[string]float64{},
+	}
+}
+
+// Start runs the device until Stop.
+func (d *Device) Start() { go d.run() }
+
+// Stop ends the device for good (its connection closes).
+func (d *Device) Stop() {
+	d.mu.Lock()
+	if d.stopped {
+		d.mu.Unlock()
+		return
+	}
+	d.stopped = true
+	d.mu.Unlock()
+	close(d.stopCh)
+	<-d.done
+}
+
+// MAC is the device id.
+func (d *Device) MAC() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cfg.MAC
+}
+
+// Config is the current config.
+func (d *Device) Config() Config {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cfg
+}
+
+// Snapshot is the device now.
+func (d *Device) Snapshot() Snapshot {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s := Snapshot{
+		Config:         d.cfg,
+		HasToken:       d.cfg.Token != "",
+		State:          d.state,
+		Phase:          d.phase,
+		Watched:        d.watchOn,
+		CtConfigOK:     d.ctOK,
+		Faults:         make([]string, 0, len(d.faults)),
+		PendingUploads: len(d.pending),
+		Stats:          d.stats,
+		LastError:      d.lastError,
+	}
+	s.Config.Token = ""
+	if d.watchOn {
+		s.WatchCycles = d.watchCyc
+	}
+	if !d.cfg.Power {
+		s.State = "off"
+	}
+	for _, f := range d.faults {
+		s.Faults = append(s.Faults, string(f))
+	}
+	return s
+}
+
+// SetPower turns the device on or off.
+func (d *Device) SetPower(on bool) {
+	d.mu.Lock()
+	d.cfg.Power = on
+	d.mu.Unlock()
+	signal(d.wake)
+	if !on {
+		signal(d.dropCh)
+	}
+	d.env.OnChange()
+}
+
+// Drop closes the connection; the device reconnects.
+func (d *Device) Drop() { signal(d.dropCh) }
+
+// Update changes the physical world: current, conductors, battery, scale,
+// label. A nil field is left as is.
+func (d *Device) Update(label *string, current *[3]bool, conductors *[3]string, battery *uint8, scale *float64) {
+	d.mu.Lock()
+	if label != nil {
+		d.cfg.Label = *label
+	}
+	if current != nil {
+		d.cfg.Current = *current
+	}
+	if conductors != nil {
+		d.cfg.Conductors = *conductors
+	}
+	if battery != nil {
+		d.cfg.Battery = *battery
+	}
+	if scale != nil && *scale > 0 {
+		d.cfg.Scale = *scale
+	}
+	d.mu.Unlock()
+	if d.env.StatusOnChange && (current != nil || conductors != nil || battery != nil || scale != nil) {
+		signal(d.poke)
+	}
+	d.env.OnChange()
+}
+
+// PushFault queues a fault for the next message it applies to.
+func (d *Device) PushFault(f Fault) {
+	d.mu.Lock()
+	d.faults = append(d.faults, f)
+	d.mu.Unlock()
+	d.env.OnChange()
+}
+
+// ClearFaults drops the queued faults.
+func (d *Device) ClearFaults() {
+	d.mu.Lock()
+	d.faults = nil
+	d.mu.Unlock()
+	d.env.OnChange()
+}
+
+func (d *Device) takeFault(s stage) Fault {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i, f := range d.faults {
+		if faultStages[f] == s {
+			d.faults = append(d.faults[:i], d.faults[i+1:]...)
+			return f
+		}
+	}
+	return ""
+}
+
+func (d *Device) set(fn func()) {
+	d.mu.Lock()
+	fn()
+	d.mu.Unlock()
+	d.env.OnChange()
+}
+
+func signal(c chan struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
+	}
+}
+
+func (d *Device) trace(e TraceEvent) {
+	e.Device = d.MAC()
+	d.env.Trace(e)
+}
+
+// --- the run loop -----------------------------------------------------------
+
+type end int
+
+const (
+	endReconnect end = iota
+	endProvisioned
+	endRejected
+	endPowerOff
+	endStop
+)
+
+const (
+	backoffMin       = time.Second
+	backoffMax       = 30 * time.Second
+	uploadBackoffMax = 60 * time.Second
+	rejectWait       = 10 * time.Minute
+	writeWait        = 10 * time.Second
+	uploadReplyWait  = 10 * time.Second
+)
+
+func jitter(d time.Duration) time.Duration {
+	return d + time.Duration(rand.Int64N(int64(d)/4+1))
+}
+
+func (d *Device) run() {
+	defer close(d.done)
+	backoff := backoffMin
+	for {
+		d.mu.Lock()
+		power, token, stopped := d.cfg.Power, d.cfg.Token, d.stopped
+		d.mu.Unlock()
+		if stopped {
+			return
+		}
+		if !power {
+			d.set(func() { d.state = "off"; d.watchOn = false })
+			select {
+			case <-d.wake:
+				continue
+			case <-d.stopCh:
+				return
+			}
+		}
+		var e end
+		var connected bool
+		if token == "" {
+			e = d.join()
+		} else {
+			e, connected = d.connect()
+		}
+		if connected {
+			backoff = backoffMin
+		}
+		switch e {
+		case endStop:
+			return
+		case endPowerOff:
+			continue
+		case endProvisioned:
+			backoff = backoffMin
+			continue
+		case endRejected:
+			d.set(func() { d.state = "rejected" })
+			if !d.sleep(rejectWait) {
+				return
+			}
+			continue
+		}
+		d.set(func() { d.stats.Reconnects++ })
+		if !d.sleep(jitter(backoff)) {
+			return
+		}
+		backoff = min(backoff*2, backoffMax)
+	}
+}
+
+// sleep waits for wait, a power change or Stop; false on Stop.
+func (d *Device) sleep(wait time.Duration) bool {
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-d.wake:
+	case <-d.stopCh:
+		return false
+	}
+	return true
+}
+
+// reader feeds a connection's messages to the loop until it fails.
+type inFrame struct {
+	typ  int
+	data []byte
+	err  error
+}
+
+func startReader(c *websocket.Conn) (<-chan inFrame, chan struct{}) {
+	out := make(chan inFrame, 16)
+	quit := make(chan struct{})
+	go func() {
+		for {
+			t, b, err := c.ReadMessage()
+			select {
+			case out <- inFrame{t, b, err}:
+			case <-quit:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return out, quit
+}
+
+func closeCode(err error) int {
+	var ce *websocket.CloseError
+	if errors.As(err, &ce) {
+		return ce.Code
+	}
+	return 0
+}
+
+// conn is one connection: it numbers messages and traces them.
+type conn struct {
+	d      *Device
+	ws     *websocket.Conn
+	nextID uint32
+}
+
+func (c *conn) send(typ string, re *uint32, payload any) (uint32, error) {
+	c.nextID++
+	b, err := encode(typ, c.nextID, re, payload)
+	if err != nil {
+		return 0, err
+	}
+	_ = c.ws.SetWriteDeadline(time.Now().Add(writeWait))
+	if err := c.ws.WriteMessage(websocket.TextMessage, b); err != nil {
+		return 0, err
+	}
+	c.d.trace(TraceEvent{Dir: "out", Kind: typ, Msg: b})
+	return c.nextID, nil
+}
+
+func (c *conn) sendBinary(b []byte, seq uint32) error {
+	_ = c.ws.SetWriteDeadline(time.Now().Add(writeWait))
+	if err := c.ws.WriteMessage(websocket.BinaryMessage, b); err != nil {
+		return err
+	}
+	c.d.trace(TraceEvent{Dir: "out", Kind: "upload_chunk", Bytes: len(b), SeqNo: &seq})
+	return nil
+}
+
+func (c *conn) traceIn(m *serverMsg, raw []byte) {
+	if m.Type == "provisioned" {
+		// The token is never written to the trace.
+		var fields map[string]any
+		if json.Unmarshal(raw, &fields) == nil {
+			fields["token"] = "***"
+			raw, _ = json.Marshal(fields)
+		}
+	}
+	c.d.trace(TraceEvent{Dir: "in", Kind: m.Type, Msg: raw})
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// join asks to join with the MAC and waits for an admin's decision.
+func (d *Device) join() end {
+	d.set(func() { d.state = "joining" })
+	mac := d.MAC()
+	ws, _, err := websocket.DefaultDialer.Dial(d.env.WSURL, nil)
+	if err != nil {
+		d.set(func() { d.lastError = "connect: " + err.Error() })
+		return endReconnect
+	}
+	defer ws.Close()
+	d.trace(TraceEvent{Dir: "conn", Kind: "connected", Note: "without a token"})
+	c := &conn{d: d, ws: ws}
+	if _, err := c.send("register", nil, registerMsg{ProtoVersion, mac, FWVersion, HWRev}); err != nil {
+		return endReconnect
+	}
+	frames, quit := startReader(ws)
+	defer close(quit)
+	for {
+		select {
+		case f := <-frames:
+			if f.err != nil {
+				code := closeCode(f.err)
+				d.trace(TraceEvent{Dir: "conn", Kind: "closed", Note: f.err.Error()})
+				if code == CloseNotApproved {
+					return endRejected
+				}
+				return endReconnect
+			}
+			if f.typ != websocket.TextMessage {
+				continue
+			}
+			m, err := parseServerMsg(f.data)
+			if err != nil {
+				continue
+			}
+			c.traceIn(m, f.data)
+			switch m.Type {
+			case "awaiting_approval":
+				d.set(func() { d.state = "awaiting_approval" })
+			case "identify":
+				d.set(func() { d.stats.Identifies++ })
+			case "provisioned":
+				if m.Token == "" {
+					continue
+				}
+				d.mu.Lock()
+				d.cfg.Token = m.Token
+				cfg := d.cfg
+				d.mu.Unlock()
+				d.env.OnConfig(cfg)
+				return endProvisioned
+			case "error":
+				d.set(func() { d.stats.ServerErrors++; d.lastError = m.Code + ": " + m.Message })
+			}
+		case <-d.dropCh:
+			return d.afterDrop()
+		case <-d.stopCh:
+			return endStop
+		}
+	}
+}
+
+// afterDrop tells a drop from a power off.
+func (d *Device) afterDrop() end {
+	d.mu.Lock()
+	power := d.cfg.Power
+	d.mu.Unlock()
+	if !power {
+		return endPowerOff
+	}
+	return endReconnect
+}
+
+// forgetToken: the server no longer takes the token; ask to join again.
+func (d *Device) forgetToken() {
+	d.mu.Lock()
+	d.cfg.Token = ""
+	cfg := d.cfg
+	d.mu.Unlock()
+	d.env.OnConfig(cfg)
+}
+
+// session is the state of one connection with a token.
+type session struct {
+	*conn
+	out          chan func() error // from capture goroutines, run on the loop
+	quit         chan struct{}
+	cts          *ctConfig
+	statusSecs   uint32
+	statusTicker *time.Ticker
+	watch        *watching
+	inFlight     *transfer
+	nextTransfer uint32
+	uploadWait   time.Duration
+	uploadTimer  *time.Timer
+}
+
+type watching struct {
+	cycles uint8
+	next   int64 // where the next window starts (µs)
+}
+
+type transfer struct {
+	id        uint32
+	runID     string
+	beginID   uint32
+	rec       *recording
+	replyTill time.Time
+}
+
+// post runs fn on the session's loop, unless the session is over.
+func (s *session) post(fn func() error) {
+	select {
+	case s.out <- fn:
+	case <-s.quit:
+	}
+}
+
+// connect runs one connection with the token. connected: connect_ack came.
+func (d *Device) connect() (end, bool) {
+	d.set(func() { d.state = "connecting" })
+	d.mu.Lock()
+	mac, token := d.cfg.MAC, d.cfg.Token
+	pend := make([]pendingUpload, 0, len(d.pending))
+	for _, p := range d.pending {
+		pend = append(pend, pendingUpload{p.runID})
+	}
+	d.mu.Unlock()
+
+	h := http.Header{}
+	h.Set("Authorization", "Bearer "+token)
+	ws, resp, err := websocket.DefaultDialer.Dial(d.env.WSURL, h)
+	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
+			d.trace(TraceEvent{Dir: "conn", Kind: "refused", Note: "HTTP 401: token not accepted; asking to join again"})
+			d.forgetToken()
+			return endReconnect, false
+		}
+		d.set(func() { d.lastError = "connect: " + err.Error() })
+		return endReconnect, false
+	}
+	defer ws.Close()
+	d.trace(TraceEvent{Dir: "conn", Kind: "connected", Note: "with a token"})
+
+	s := &session{
+		conn:       &conn{d: d, ws: ws},
+		out:        make(chan func() error, 16),
+		quit:       make(chan struct{}),
+		statusSecs: 60,
+		uploadWait: backoffMin,
+	}
+	defer close(s.quit)
+	defer func() {
+		if s.statusTicker != nil {
+			s.statusTicker.Stop()
+		}
+		if s.uploadTimer != nil {
+			s.uploadTimer.Stop()
+		}
+		d.set(func() {
+			d.watchOn = false
+			if d.phase == "uploading" {
+				d.phase = "idle"
+			}
+		})
+	}()
+
+	if _, err := s.send("connect", nil, connectMsg{ProtoVersion, mac, FWVersion, HWRev, pend}); err != nil {
+		return endReconnect, false
+	}
+	frames, quit := startReader(ws)
+	defer close(quit)
+
+	ping := time.NewTicker(d.env.PingEvery)
+	defer ping.Stop()
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	connected := false
+
+	statusC := func() <-chan time.Time {
+		if s.statusTicker == nil {
+			return nil
+		}
+		return s.statusTicker.C
+	}
+	uploadC := func() <-chan time.Time {
+		if s.uploadTimer == nil {
+			return nil
+		}
+		return s.uploadTimer.C
+	}
+
+	for {
+		select {
+		case f := <-frames:
+			if f.err != nil {
+				code := closeCode(f.err)
+				d.trace(TraceEvent{Dir: "conn", Kind: "closed", Note: f.err.Error()})
+				if code == CloseAuthRevoked {
+					d.forgetToken()
+				}
+				d.set(func() { d.lastError = "closed: " + f.err.Error() })
+				return endReconnect, connected
+			}
+			if f.typ != websocket.TextMessage {
+				continue
+			}
+			m, err := parseServerMsg(f.data)
+			if err != nil {
+				d.set(func() { d.lastError = "bad message: " + err.Error() })
+				continue
+			}
+			s.traceIn(m, f.data)
+			if m.Type == "connect_ack" {
+				connected = true
+			}
+			if err := d.handle(s, m); err != nil {
+				return endReconnect, connected
+			}
+		case fn := <-s.out:
+			if err := fn(); err != nil {
+				return endReconnect, connected
+			}
+		case <-ping.C:
+			_ = ws.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := ws.WriteMessage(websocket.PingMessage, nil); err != nil {
+				return endReconnect, connected
+			}
+		case <-statusC():
+			if err := d.sendStatus(s); err != nil {
+				return endReconnect, connected
+			}
+		case <-d.poke:
+			if s.cts != nil {
+				if err := d.sendStatus(s); err != nil {
+					return endReconnect, connected
+				}
+			}
+		case <-tick.C:
+			if err := d.sendLive(s); err != nil {
+				return endReconnect, connected
+			}
+			if s.inFlight != nil && s.inFlight.beginID != 0 && !s.inFlight.replyTill.IsZero() && time.Now().After(s.inFlight.replyTill) {
+				// No answer to upload_begin within 10 s: as upload_retry.
+				d.trace(TraceEvent{Dir: "conn", Kind: "upload_timeout", Note: "no answer to upload_begin in 10 s"})
+				s.inFlight = nil
+				d.scheduleUpload(s)
+			}
+		case <-uploadC():
+			s.uploadTimer = nil
+			if err := d.nextUpload(s); err != nil {
+				return endReconnect, connected
+			}
+		case <-d.dropCh:
+			_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+			d.trace(TraceEvent{Dir: "conn", Kind: "dropped"})
+			e := d.afterDrop()
+			return e, connected
+		case <-d.stopCh:
+			_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+			return endStop, connected
+		}
+	}
+}
+
+// handle is one server message on a connection with a token.
+func (d *Device) handle(s *session, m *serverMsg) error {
+	re := ptr(m.ID)
+	switch m.Type {
+	case "connect_ack":
+		if m.Settings != nil && m.Settings.StatusIntervalS != nil {
+			s.statusSecs = clampInterval(*m.Settings.StatusIntervalS, s.statusSecs)
+		}
+		d.set(func() { d.state = "online"; d.lastError = "" })
+		return d.nextUpload(s)
+
+	case "settings":
+		if m.StatusIntervalS != nil {
+			s.statusSecs = clampInterval(*m.StatusIntervalS, s.statusSecs)
+			if s.statusTicker != nil {
+				s.statusTicker.Reset(time.Duration(s.statusSecs) * time.Second)
+			}
+		}
+
+	case "ct_config":
+		d.set(func() { d.stats.CtConfigs++ })
+		switch d.takeFault(stageCtConfig) {
+		case FaultNoCtAck:
+			return nil
+		case FaultRefuseCt:
+			d.set(func() { d.ctOK = ptr(false) })
+			if _, err := s.send("ct_config_ack", re, ctConfigAck{OK: false, Code: "unsupported_range", Message: "range not supported by this ADC (simulated)"}); err != nil {
+				return err
+			}
+			// It still reads, with what it had, and reports.
+			return d.startStatus(s)
+		}
+		cfg, err := m.ctConfig()
+		if err != nil {
+			_, err = s.send("ct_config_ack", re, ctConfigAck{OK: false, Code: "unsupported_ct", Message: err.Error()})
+			return err
+		}
+		for _, ct := range cfg.CTs {
+			d.lookupMaxCurrent(ct.Model)
+		}
+		s.cts = cfg
+		d.set(func() { d.ctOK = ptr(true) })
+		if _, err := s.send("ct_config_ack", re, ctConfigAck{OK: true}); err != nil {
+			return err
+		}
+		return d.startStatus(s)
+
+	case "identify":
+		d.set(func() { d.stats.Identifies++ })
+
+	case "watch":
+		d.set(func() { d.stats.Watches++ })
+		if m.On != nil && *m.On {
+			cycles := uint8(5)
+			if m.AverageCycles != nil {
+				cycles = min(max(*m.AverageCycles, 1), 60)
+			}
+			next := NowUs()
+			if s.watch != nil {
+				next = s.watch.next
+			}
+			s.watch = &watching{cycles: cycles, next: next}
+			d.set(func() { d.watchOn = true; d.watchCyc = cycles })
+		} else {
+			s.watch = nil
+			d.set(func() { d.watchOn = false })
+		}
+
+	case "capture_prepare":
+		return d.onPrepare(s, m, re)
+	case "capture_start":
+		return d.onStart(s, m, re)
+	case "capture_abort":
+		d.set(func() {
+			d.stats.Aborts++
+			d.aborted[m.RunID] = true
+			keep := d.pending[:0]
+			for _, p := range d.pending {
+				if p.runID != m.RunID {
+					keep = append(keep, p)
+				}
+			}
+			d.pending = keep
+			if d.prep != nil && d.prep.runID == m.RunID {
+				d.prep = nil
+				if d.phase == "prepared" {
+					d.phase = "idle"
+				}
+			}
+			// Stop at once: the recording is discarded and the device is idle.
+			if d.capturingRun == m.RunID {
+				d.capturingRun = ""
+				d.phase = "idle"
+			}
+		})
+
+	case "upload_ready":
+		t := s.inFlight
+		if t == nil || t.id != m.TransferID || t.runID != m.RunID {
+			return nil // not the upload in progress: ignore it, the timeout retries
+		}
+		t.replyTill = time.Time{}
+		return d.sendData(s, t)
+
+	case "upload_ok":
+		t := s.inFlight
+		if t == nil || t.id != m.TransferID || t.runID != m.RunID {
+			return nil
+		}
+		d.mu.Lock()
+		lose := t.rec.loseOK
+		t.rec.loseOK = false
+		d.mu.Unlock()
+		if lose {
+			d.trace(TraceEvent{Dir: "conn", Kind: "fault", Note: "lost_upload_ok: upload_ok dropped; reconnecting"})
+			return errors.New("upload_ok lost (fault)")
+		}
+		d.set(func() {
+			d.stats.UploadOK++
+			d.removePending(t.runID)
+			d.phase = "idle"
+		})
+		s.inFlight = nil
+		s.uploadWait = backoffMin
+		return d.nextUpload(s)
+
+	case "upload_retry":
+		t := s.inFlight
+		if t == nil || t.id != m.TransferID {
+			return nil
+		}
+		d.set(func() { d.stats.UploadRetry++; d.phase = "idle" })
+		s.inFlight = nil
+		d.scheduleUpload(s)
+
+	case "error":
+		d.set(func() { d.stats.ServerErrors++; d.lastError = m.Code + ": " + m.Message })
+		// A bad upload_begin is a firmware bug: drop the capture, do not resend.
+		if t := s.inFlight; t != nil && m.Re != nil && *m.Re == t.beginID &&
+			(m.Code == "bad_upload" || m.Code == "channel_not_requested") {
+			d.set(func() { d.removePending(t.runID); d.phase = "idle" })
+			s.inFlight = nil
+			return d.nextUpload(s)
+		}
+	}
+	return nil
+}
+
+func clampInterval(v, old uint32) uint32 {
+	if v < 10 || v > 3600 {
+		return old
+	}
+	return v
+}
+
+func (d *Device) lookupMaxCurrent(model string) float64 {
+	d.mu.Lock()
+	v, ok := d.maxCurrent[model]
+	d.mu.Unlock()
+	if ok {
+		return v
+	}
+	v = 0
+	if d.env.CTMaxCurrent != nil {
+		if mc, found := d.env.CTMaxCurrent(model); found {
+			v = mc
+		}
+	}
+	if v <= 0 {
+		v = fallbackMaxCurrent(model)
+	}
+	d.mu.Lock()
+	d.maxCurrent[model] = v
+	d.mu.Unlock()
+	return v
+}
+
+// aPerCount of channel ch under the session's ct_config.
+func (d *Device) aPerCountOf(s *session, ch uint8) float64 {
+	if s.cts == nil {
+		return aPerCount(nil, 0)
+	}
+	ct, ok := s.cts.CTs[ch]
+	if !ok {
+		return aPerCount(nil, 0)
+	}
+	return aPerCount(&ct, d.lookupMaxCurrent(ct.Model))
+}
+
+func (s *session) mains() uint32 {
+	if s.cts == nil || s.cts.MainsHz == 0 {
+		return 50
+	}
+	return s.cts.MainsHz
+}
+
+func (s *session) sampleRate() uint32 {
+	if s.cts == nil || s.cts.SampleRateHz == 0 {
+		return 4000
+	}
+	return s.cts.SampleRateHz
+}
+
+// label of channel ch (1–3) as it reads now: empty without current.
+func (d *Device) labelOf(ch uint8) (string, float64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	i := int(ch) - 1
+	if i < 0 || i > 2 || !d.cfg.Current[i] {
+		return "", d.cfg.Scale
+	}
+	return d.cfg.Conductors[i], d.cfg.Scale
+}
+
+func (d *Device) capturing() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.phase == "capturing"
+}
+
+func (d *Device) startStatus(s *session) error {
+	if s.statusTicker == nil {
+		s.statusTicker = time.NewTicker(time.Duration(s.statusSecs) * time.Second)
+	}
+	// The first status goes right after ct_config_ack.
+	return d.sendStatus(s)
+}
+
+func (d *Device) sendStatus(s *session) error {
+	if d.capturing() {
+		return nil // not sent while capturing
+	}
+	now := NowUs()
+	chans := make([]statusChannel, 3)
+	for i := range chans {
+		ch := uint8(i + 1)
+		label, scale := d.labelOf(ch)
+		amps := rmsAmps(label, now-1_000_000, 1_000_000, s.mains(), scale)
+		chans[i] = statusChannel{ch, uint32(math.Round(amps / d.aPerCountOf(s, ch)))}
+	}
+	d.mu.Lock()
+	battery := d.cfg.Battery
+	d.mu.Unlock()
+	_, err := s.send("status", nil, statusMsg{
+		BatteryPct: battery, RSSIdBm: -60,
+		WifiSSID: "sim-wifi", WifiChannel: 6, IP: "192.168.1.50",
+		Channels: chans,
+	})
+	return err
+}
+
+// sendLive sends every window finished since the last live, while watched.
+func (d *Device) sendLive(s *session) error {
+	w := s.watch
+	if w == nil {
+		return nil
+	}
+	if d.capturing() {
+		w.next = NowUs() // not sent while capturing; resume from now
+		return nil
+	}
+	window := int64(w.cycles) * 1_000_000 / int64(s.mains())
+	n := (NowUs() - w.next) / window
+	if n <= 0 {
+		return nil
+	}
+	chans := make([]liveChannel, 3)
+	for i := range chans {
+		ch := uint8(i + 1)
+		label, scale := d.labelOf(ch)
+		k := d.aPerCountOf(s, ch)
+		vals := make([]uint32, n)
+		for j := range vals {
+			vals[j] = uint32(math.Round(rmsAmps(label, w.next+int64(j)*window, window, s.mains(), scale) / k))
+		}
+		chans[i] = liveChannel{ch, vals}
+	}
+	msg := liveMsg{StartTs: w.next, AverageCycles: w.cycles, Channels: chans}
+	w.next += n * window
+	_, err := s.send("live", nil, msg)
+	return err
+}
+
+// --- capture ----------------------------------------------------------------
+
+func (d *Device) onPrepare(s *session, m *serverMsg, re *uint32) error {
+	d.set(func() { d.stats.Prepares++ })
+	ack := func(ok bool, code string, retryable *bool) error {
+		_, err := s.send("prepare_ack", re, prepareAck{RunID: m.RunID, OK: ok, Code: code, Retryable: retryable})
+		return err
+	}
+	switch d.takeFault(stagePrepare) {
+	case FaultNoPrepareAck:
+		return nil
+	case FaultPrepareBusy:
+		return ack(false, "busy", ptr(true))
+	case FaultPrepareFail:
+		return ack(false, "storage_full", ptr(false))
+	}
+	chans, err := m.prepareChannels()
+	if err != nil {
+		return ack(false, "adc_error", ptr(false))
+	}
+	d.mu.Lock()
+	same := d.prep != nil && d.prep.runID == m.RunID
+	busy := !same && (d.phase == "capturing" || (s.inFlight != nil && d.phase == "uploading"))
+	if !busy {
+		d.prep = &prepared{runID: m.RunID, durationMs: m.DurationMs, uploadDelayMs: m.UploadDelayMs, channels: chans}
+		if d.phase == "idle" {
+			d.phase = "prepared"
+		}
+	}
+	d.mu.Unlock()
+	d.env.OnChange()
+	if busy {
+		return ack(false, "busy", ptr(true))
+	}
+	return ack(true, "", nil)
+}
+
+func (d *Device) onStart(s *session, m *serverMsg, re *uint32) error {
+	d.set(func() { d.stats.Captures++ })
+	fault := d.takeFault(stageStart)
+	if fault == FaultNoStart {
+		return nil
+	}
+	if fault == FaultLostConfig {
+		d.set(func() { d.prep = nil })
+	}
+	d.mu.Lock()
+	p := d.prep
+	if p != nil && p.runID != m.RunID {
+		p = nil
+	}
+	d.mu.Unlock()
+	failed := func(reason string) error {
+		_, err := s.send("capture_failed", re, captureFailed{RunID: m.RunID, Reason: reason})
+		return err
+	}
+	if p == nil {
+		d.set(func() {
+			if d.phase == "prepared" {
+				d.phase = "idle"
+			}
+		})
+		return failed("no_config")
+	}
+	if fault == FaultFail {
+		return failed("busy")
+	}
+	// Recorded with the ct_config it holds: rate and each channel's scale.
+	scales := make([]float64, len(p.channels))
+	for i, ch := range p.channels {
+		scales[i] = d.aPerCountOf(s, ch)
+	}
+	d.set(func() { d.phase = "capturing"; d.prep = nil; d.capturingRun = p.runID })
+	go d.record(s, p, scales, s.sampleRate(), s.mains(), fault, *re)
+	return nil
+}
+
+// record captures for duration_ms, then queues the upload.
+func (d *Device) record(s *session, p *prepared, scales []float64, rate, mains uint32, fault Fault, startID uint32) {
+	if fault == FaultLate {
+		time.Sleep(lateStart)
+	}
+	if d.isAborted(p.runID) {
+		return // capture_abort already made it idle
+	}
+	startTs := NowUs()
+	reported := startTs
+	if fault == FaultWrongClock {
+		reported += 10_000_000
+	}
+	s.post(func() error {
+		_, err := s.send("capture_started", ptr(startID), captureStarted{RunID: p.runID, StartTs: reported})
+		return err
+	})
+	time.Sleep(time.Duration(p.durationMs) * time.Millisecond)
+	if d.isAborted(p.runID) {
+		return
+	}
+	n := int(uint64(p.durationMs) * uint64(rate) / 1000)
+	d.mu.Lock()
+	ppm := d.cfg.PPM
+	d.mu.Unlock()
+	counts := make([][]int32, len(p.channels))
+	for i, ch := range p.channels {
+		label, scale := d.labelOf(ch)
+		counts[i] = sampleCounts(label, startTs, n, rate, ppm, scales[i], scale, mains)
+	}
+	payload := encodeSamples(counts)
+	d.set(func() {
+		if d.capturingRun == p.runID {
+			d.capturingRun = ""
+			d.phase = "idle"
+		}
+	})
+	time.Sleep(time.Duration(p.uploadDelayMs) * time.Millisecond)
+	if d.isAborted(p.runID) {
+		return
+	}
+	if fault == FaultNoUpload {
+		d.trace(TraceEvent{Dir: "conn", Kind: "fault", Note: "no_upload: recorded, not uploading"})
+		return
+	}
+	rec := &recording{
+		runID: p.runID, startTs: reported, sampleRate: rate,
+		channels: p.channels, payload: payload,
+		badCRC: fault == FaultBadCRC, loseOK: fault == FaultLostUploadOK,
+	}
+	d.set(func() { d.pending = append(d.pending, rec) })
+	s.post(func() error { return d.nextUpload(s) })
+}
+
+func (d *Device) isAborted(runID string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.aborted[runID]
+}
+
+func (d *Device) removePending(runID string) {
+	keep := d.pending[:0]
+	for _, p := range d.pending {
+		if p.runID != runID {
+			keep = append(keep, p)
+		}
+	}
+	d.pending = keep
+}
+
+// --- upload -----------------------------------------------------------------
+
+// scheduleUpload retries after the upload backoff (1 → 2 → 4 … 60 s, jitter).
+func (d *Device) scheduleUpload(s *session) {
+	wait := jitter(s.uploadWait)
+	s.uploadWait = min(s.uploadWait*2, uploadBackoffMax)
+	if s.uploadTimer != nil {
+		s.uploadTimer.Stop()
+	}
+	s.uploadTimer = time.NewTimer(wait)
+}
+
+// nextUpload starts the oldest pending capture, if none is in flight.
+func (d *Device) nextUpload(s *session) error {
+	if s.inFlight != nil || s.uploadTimer != nil {
+		return nil
+	}
+	d.mu.Lock()
+	var rec *recording
+	if len(d.pending) > 0 {
+		rec = d.pending[0]
+	}
+	online := d.state == "online"
+	d.mu.Unlock()
+	if rec == nil || !online {
+		return nil
+	}
+	s.nextTransfer++
+	per := 3 * len(rec.channels)
+	n := len(rec.payload) / per
+	chunks := (n + ChunkSamples - 1) / ChunkSamples
+	id, err := s.send("upload_begin", nil, uploadBegin{
+		TransferID: s.nextTransfer, RunID: rec.runID, StartTs: rec.startTs,
+		SampleRate: rec.sampleRate, NSamples: uint32(n), Channels: toChanList(rec.channels),
+		TotalBytes: uint32(len(rec.payload)), ChunkCount: uint32(chunks),
+	})
+	if err != nil {
+		return err
+	}
+	s.inFlight = &transfer{id: s.nextTransfer, runID: rec.runID, beginID: id, rec: rec, replyTill: time.Now().Add(uploadReplyWait)}
+	d.set(func() { d.stats.UploadsSent++; d.phase = "uploading" })
+	return nil
+}
+
+// sendData sends the chunks (whole samples) and upload_end, after upload_ready.
+func (d *Device) sendData(s *session, t *transfer) error {
+	rec := t.rec
+	per := 3 * len(rec.channels)
+	step := ChunkSamples * per
+	var seq uint32
+	for off := 0; off < len(rec.payload); off += step {
+		chunk := rec.payload[off:min(off+step, len(rec.payload))]
+		if err := s.sendBinary(encodeChunk(t.id, seq, uint16(len(chunk)/per), chunk), seq); err != nil {
+			return err
+		}
+		seq++
+	}
+	crc := checksum(rec.payload)
+	d.mu.Lock()
+	if rec.badCRC {
+		crc ^= 1
+		rec.badCRC = false // only the first try
+	}
+	d.mu.Unlock()
+	_, err := s.send("upload_end", nil, uploadEnd{
+		TransferID: t.id, RunID: rec.runID, ChunkCount: seq,
+		TotalBytes: uint32(len(rec.payload)), TotalSamples: uint32(len(rec.payload) / per), CRC32: crc,
+	})
+	return err
+}
+
+// String is for logs.
+func (s Snapshot) String() string {
+	return fmt.Sprintf("%s %s/%s pending=%d", s.MAC, s.State, s.Phase, s.PendingUploads)
+}

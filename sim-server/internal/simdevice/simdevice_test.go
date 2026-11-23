@@ -1,0 +1,139 @@
+package simdevice
+
+import (
+	"bytes"
+	"encoding/json"
+	"math"
+	"testing"
+)
+
+func TestNormalizeMAC(t *testing.T) {
+	for in, want := range map[string]string{
+		"02:53:49:aa:bb:cc": "02-53-49-AA-BB-CC",
+		"025349AABBCC":      "02-53-49-AA-BB-CC",
+		"02-53-49-aa-bb-cc": "02-53-49-AA-BB-CC",
+	} {
+		if got, ok := NormalizeMAC(in); !ok || got != want {
+			t.Errorf("NormalizeMAC(%q) = %q, %v", in, got, ok)
+		}
+	}
+	for _, bad := range []string{"", "00:00:00:00:00:00", "FF-FF-FF-FF-FF-FF", "02:53:49:aa:bb", "zz:53:49:aa:bb:cc"} {
+		if _, ok := NormalizeMAC(bad); ok {
+			t.Errorf("NormalizeMAC(%q) accepted", bad)
+		}
+	}
+}
+
+// The protocol's examples: 1198372 = 0x124924 → 24 49 12; −5 → FB FF FF.
+func TestSampleLayout(t *testing.T) {
+	got := encodeSamples([][]int32{{1198372, 1}, {-5, 2}})
+	want := []byte{0x24, 0x49, 0x12, 0xFB, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x02, 0x00, 0x00}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("encodeSamples = % X, want % X", got, want)
+	}
+}
+
+func TestChunkHeader(t *testing.T) {
+	got := encodeChunk(7, 2, 3, []byte{0xAA})
+	want := []byte{0x01, 0x01, 0x03, 0x00, 0x07, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0xAA}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("encodeChunk = % X, want % X", got, want)
+	}
+}
+
+// IEEE 802.3 CRC32's check value.
+func TestChecksum(t *testing.T) {
+	if got := checksum([]byte("123456789")); got != 0xCBF43926 {
+		t.Fatalf("checksum = %08X", got)
+	}
+}
+
+func TestEncodeEnvelope(t *testing.T) {
+	b, err := encode("ct_config_ack", 5, ptr(uint32(2)), ctConfigAck{OK: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m["type"] != "ct_config_ack" || m["id"] != 5.0 || m["re"] != 2.0 || m["ok"] != true {
+		t.Fatalf("encoded %s", b)
+	}
+	if _, has := m["code"]; has {
+		t.Fatalf("empty code sent: %s", b)
+	}
+	if ts, _ := m["ts"].(float64); ts < 1.7e15 {
+		t.Fatalf("ts not in µs: %s", b)
+	}
+}
+
+func TestWaveSameLabelSameCurrent(t *testing.T) {
+	const tUs = 1_793_608_860_123_456
+	if Amps("A", tUs, 50) != Amps("A", tUs, 50) {
+		t.Fatal("same label, same time, different current")
+	}
+	if Amps("A", tUs, 50) == Amps("B", tUs, 50) {
+		t.Fatal("different labels, same current")
+	}
+	if Amps("", tUs, 50) != 0 {
+		t.Fatal("empty label carries current")
+	}
+	// One mains period later the envelope moved only a little.
+	a0, a1 := Amps("A", tUs, 50), Amps("A", tUs+20_000, 50)
+	if math.Abs(a0-a1) >= 0.2*math.Max(math.Abs(a0), 1) {
+		t.Fatalf("%v vs %v", a0, a1)
+	}
+	if r := rmsAmps("A", tUs, 1_000_000, 50, 1); r < 2 || r > 100 {
+		t.Fatalf("rms %v A out of the expected range", r)
+	}
+}
+
+// mapper-server's provisional formula: 5 × max_current ÷ full scale ÷ gain.
+func TestAPerCount(t *testing.T) {
+	ct := &CTSampling{Model: "FR020", Range: "R8", Gain: 2}
+	if got, want := aPerCount(ct, 200), 5.0*200/8_388_607/2; math.Abs(got-want) > 1e-15 {
+		t.Fatalf("aPerCount = %v, want %v", got, want)
+	}
+	if got, want := aPerCount(nil, 0), 100.0/8_388_607; got != want {
+		t.Fatalf("no CT: %v, want %v", got, want)
+	}
+	// 30 A on an FR008 (max 30 A, gain 1) is a fifth of full scale.
+	k := aPerCount(&CTSampling{Model: "FR008", Gain: 1}, 30)
+	if c := toCounts(30 / k); c != 1_677_721 {
+		t.Fatalf("30 A = %d counts", c)
+	}
+}
+
+func TestClipping(t *testing.T) {
+	if toCounts(1e9) != FullScaleCounts || toCounts(-1e9) != -FullScaleCounts-1 {
+		t.Fatal("counts not clipped at the ADC's limits")
+	}
+}
+
+func TestParseFault(t *testing.T) {
+	if _, err := ParseFault("bad_crc"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseFault("nope"); err == nil {
+		t.Fatal("unknown fault accepted")
+	}
+	if len(Faults()) != 13 {
+		t.Fatalf("%d faults", len(Faults()))
+	}
+}
+
+// Channel lists go out as JSON arrays, not base64 ([]uint8 is []byte).
+func TestUploadBeginChannelsAreAnArray(t *testing.T) {
+	b, err := encode("upload_begin", 1, nil, uploadBegin{Channels: toChanList([]uint8{1, 3})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(b, []byte(`"channels":[1,3]`)) {
+		t.Fatalf("channels not an array: %s", b)
+	}
+	m := &serverMsg{Channels: json.RawMessage(`[1,3]`)}
+	if got, err := m.prepareChannels(); err != nil || len(got) != 2 || got[1] != 3 {
+		t.Fatalf("prepareChannels = %v, %v", got, err)
+	}
+}

@@ -1,0 +1,245 @@
+// Package api is the sim-server's HTTP and WebSocket API (/sim/v1), for
+// sim-web only.
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
+	"github.com/rs/zerolog"
+
+	"feed-mapper-sim/internal/devices"
+	"feed-mapper-sim/internal/simdevice"
+	"feed-mapper-sim/internal/trace"
+)
+
+// Server holds what the handlers use.
+type Server struct {
+	Devices   *devices.Manager
+	Hub       *trace.Hub
+	Target    string
+	PortalURL string
+	Log       zerolog.Logger
+}
+
+// Router builds the routes.
+func (s *Server) Router() *gin.Engine {
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	r.Use(gin.Recovery(), s.logRequests())
+	r.HandleMethodNotAllowed = true
+	r.NoRoute(func(c *gin.Context) { fail(c, http.StatusNotFound, "sim_not_found", "no such endpoint") })
+
+	v1 := r.Group("/sim/v1")
+	v1.GET("/me", s.me)
+	v1.GET("/faults", func(c *gin.Context) { c.JSON(http.StatusOK, simdevice.Faults()) })
+	v1.GET("/devices", func(c *gin.Context) { c.JSON(http.StatusOK, s.Devices.List()) })
+	v1.POST("/devices", s.createDevice)
+	v1.GET("/devices/:mac", s.device(func(mac string, _ *gin.Context) (simdevice.Snapshot, error) { return s.Devices.Get(mac) }))
+	v1.PATCH("/devices/:mac", s.patchDevice)
+	v1.POST("/devices/:mac/power", s.power)
+	v1.POST("/devices/:mac/drop", s.device(func(mac string, _ *gin.Context) (simdevice.Snapshot, error) { return s.Devices.Drop(mac) }))
+	v1.POST("/devices/:mac/faults", s.pushFault)
+	v1.DELETE("/devices/:mac/faults", s.device(func(mac string, _ *gin.Context) (simdevice.Snapshot, error) { return s.Devices.ClearFaults(mac) }))
+	v1.DELETE("/devices/:mac", s.deleteDevice)
+	v1.GET("/trace", s.trace)
+	return r
+}
+
+// fail writes {"error": {"code", "message"}}, as mapper-server does; the codes
+// start with sim_ so they are not taken for mapper-server's.
+func fail(c *gin.Context, status int, code, msg string) {
+	c.AbortWithStatusJSON(status, gin.H{"error": gin.H{"code": code, "message": msg}})
+}
+
+func failFor(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, devices.ErrNotFound):
+		fail(c, http.StatusNotFound, "sim_device_not_found", err.Error())
+	case errors.Is(err, devices.ErrExists):
+		fail(c, http.StatusConflict, "sim_device_exists", err.Error())
+	case errors.Is(err, devices.ErrBadMAC):
+		fail(c, http.StatusUnprocessableEntity, "sim_mac_invalid", err.Error())
+	default:
+		fail(c, http.StatusUnprocessableEntity, "sim_invalid", err.Error())
+	}
+}
+
+// bind reads a JSON body, refusing unknown fields.
+func bind(c *gin.Context, v any) bool {
+	dec := json.NewDecoder(c.Request.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		fail(c, http.StatusUnprocessableEntity, "sim_body_invalid", err.Error())
+		return false
+	}
+	return true
+}
+
+func (s *Server) logRequests() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Next()
+		if c.FullPath() == "/sim/v1/trace" {
+			return
+		}
+		s.Log.Debug().Str("method", c.Request.Method).Str("path", c.Request.URL.Path).
+			Int("status", c.Writer.Status()).Dur("took", time.Since(start)).Msg("request")
+	}
+}
+
+func (s *Server) me(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"name": "local", "auth": "off", "target": s.Target, "portal_url": s.PortalURL})
+}
+
+func (s *Server) device(fn func(mac string, c *gin.Context) (simdevice.Snapshot, error)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		snap, err := fn(c.Param("mac"), c)
+		if err != nil {
+			failFor(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, snap)
+	}
+}
+
+func (s *Server) createDevice(c *gin.Context) {
+	var n devices.NewDevice
+	if !bind(c, &n) {
+		return
+	}
+	snap, err := s.Devices.Create(n)
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, snap)
+}
+
+func (s *Server) patchDevice(c *gin.Context) {
+	var p devices.Patch
+	if !bind(c, &p) {
+		return
+	}
+	snap, err := s.Devices.Update(c.Param("mac"), p)
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, snap)
+}
+
+func (s *Server) power(c *gin.Context) {
+	var body struct {
+		On *bool `json:"on"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	if body.On == nil {
+		fail(c, http.StatusUnprocessableEntity, "sim_body_invalid", "on is required")
+		return
+	}
+	snap, err := s.Devices.SetPower(c.Param("mac"), *body.On)
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, snap)
+}
+
+func (s *Server) pushFault(c *gin.Context) {
+	var body struct {
+		Kind string `json:"kind"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	snap, err := s.Devices.PushFault(c.Param("mac"), body.Kind)
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, snap)
+}
+
+func (s *Server) deleteDevice(c *gin.Context) {
+	if err := s.Devices.Delete(c.Param("mac")); err != nil {
+		failFor(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+var upgrader = websocket.Upgrader{
+	// sim-web is served from the same origin (or the Vite proxy).
+	CheckOrigin: func(*http.Request) bool { return true },
+}
+
+// trace streams the message log: first the kept entries after ?after=, then
+// each new one.
+func (s *Server) trace(c *gin.Context) {
+	var after uint64
+	if v := c.Query("after"); v != "" {
+		n, err := strconv.ParseUint(v, 10, 64)
+		if err != nil {
+			fail(c, http.StatusBadRequest, "sim_query_invalid", "after is a sequence number")
+			return
+		}
+		after = n
+	}
+	ws, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	if err != nil {
+		return
+	}
+	defer ws.Close()
+	backlog, ch, cancel := s.Hub.Subscribe(after)
+	defer cancel()
+
+	// Reads only to notice the close.
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		for {
+			if _, _, err := ws.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
+	write := func(e trace.Entry) error {
+		_ = ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		return ws.WriteJSON(e)
+	}
+	for _, e := range backlog {
+		if write(e) != nil {
+			return
+		}
+	}
+	ping := time.NewTicker(30 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case e, ok := <-ch:
+			if !ok {
+				// Too slow: the client reconnects with ?after=.
+				_ = ws.WriteControl(websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "lagging"), time.Now().Add(time.Second))
+				return
+			}
+			if write(e) != nil {
+				return
+			}
+		case <-ping.C:
+			if ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)) != nil {
+				return
+			}
+		case <-closed:
+			return
+		}
+	}
+}
