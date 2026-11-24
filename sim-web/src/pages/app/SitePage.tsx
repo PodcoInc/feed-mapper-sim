@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { appErrorText, type DeviceView, type Issue } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
+import { appBase } from '../../app/results';
 import { RunProgressView } from '../../app/RunProgressView';
 import { type Conn, useDomain } from '../../app/useDomain';
 import { UserBar } from '../../app/UserBar';
@@ -65,7 +66,13 @@ export default function SitePage() {
         <span className="text-sm text-gray-500">{site}</span>
         <ConnBadge conn={d.conn} />
         {state && <span className="text-xs text-gray-500">config_version {state.config_version}</span>}
-        <span className="ml-auto flex gap-2">
+        <span className="ml-auto flex items-center gap-2">
+          <Link to={`${appBase(user, site)}/runs`} className="text-sm text-brand-600 hover:underline dark:text-brand-400">
+            Runs
+          </Link>
+          <Link to={`${appBase(user, site)}/results`} className="mr-2 text-sm text-brand-600 hover:underline dark:text-brand-400">
+            Results
+          </Link>
           <Button size="sm" variant="secondary" onClick={() => navigate(installUrl)}>
             + Add a mapper
           </Button>

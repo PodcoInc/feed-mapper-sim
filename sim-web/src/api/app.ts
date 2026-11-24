@@ -138,18 +138,130 @@ export interface EndInfo {
   user?: UserRef;
 }
 
+export interface Candidate {
+  cable_end: EndInfo;
+  score: number;
+  matched_to?: EndInfo;
+  channel_margin?: number | null;
+}
+
+export type Standing = 'waiting' | 'confirmed' | 'decided' | 'rejected' | 'outdated' | 'replaced';
+
 export interface EndResult {
   cable_end: EndInfo;
   outcome: 'matched' | 'no_match' | 'inconclusive';
   matched_end: EndInfo | null;
   reason: string | null;
+  reason_detail: { candidates: Candidate[] } | null;
   margin: number | null;
-  standing: string | null;
+  standing: Standing | null;
 }
 
+/** Only the fields the app doc guarantees: devices, result.pairs and result.detail are left out. */
 export interface RunView extends RunSummary {
-  devices: unknown[];
   result: { ends: EndResult[] } | null;
+}
+
+export interface ChannelRef {
+  device_id: string;
+  channel: number;
+  ct: string;
+}
+
+export type EndStatus = 'untested' | 'suggested' | 'matched' | 'conflict' | 'inconclusive' | 'no_match';
+
+/** One row of GET …/results. */
+export interface ResultRow {
+  cable_end: EndInfo;
+  status: EndStatus;
+  matched_end: EndInfo | null;
+  channel_pairs: number[][] | null;
+  how: 'confirmed' | 'decided' | null;
+  decided_by: UserRef | null;
+  decided_at: string | null;
+  run_id: string | null;
+  conflict: boolean;
+  disagrees: boolean;
+  rejected: boolean;
+  replaced: boolean;
+}
+
+export interface ResultList {
+  domain: string;
+  counts: Record<EndStatus, number>;
+  ends: ResultRow[];
+}
+
+export interface PriorResult {
+  id: string;
+  cable_end: EndInfo;
+  matched_end: EndInfo | null;
+  user: UserRef;
+  from_run_id: string;
+  decided_at: string;
+}
+
+export interface ChannelPair {
+  head: ChannelRef;
+  tail: ChannelRef;
+}
+
+export interface Confirmed {
+  id: string;
+  outcome: 'matched' | 'no_match';
+  matched_end: EndInfo | null;
+  channel_map: ChannelPair[] | null;
+  from_run_id: string;
+  how: 'confirmed' | 'decided';
+  note: string | null;
+  user: UserRef;
+  decided_at: string;
+}
+
+/** GET …/results/{cable_end_id}, and end in the answers of the four actions. */
+export interface ResultDetail extends ResultRow {
+  channels: ChannelRef[];
+  config_changed: boolean;
+  confirmed: Confirmed | null;
+  conflict_with: PriorResult[];
+  disagreements: { run: { id: string; user: UserRef; finished_at: string }; suggests: EndInfo }[];
+  replaced_by: { user: UserRef; at: string; note: string; result: PriorResult | null } | null;
+}
+
+export interface ActionAnswer {
+  end: ResultDetail;
+  changed: ResultRow[];
+  replaced: PriorResult[];
+}
+
+export interface HistoryEntry {
+  id: string;
+  outcome: 'matched' | 'no_match';
+  matched_end: EndInfo | null;
+  channel_map: ChannelPair[] | null;
+  from_run_id: string;
+  how: 'confirmed' | 'decided';
+  note: string | null;
+  user: UserRef;
+  decided_at: string;
+  cleared_at: string | null;
+  cleared_by: UserRef | null;
+  replaced_by_id: string | null;
+}
+
+export interface DecideBody {
+  run_id: string;
+  matched_end_id: string;
+  channel_pairs?: number[][];
+  note: string;
+}
+
+export interface ReplaceBody {
+  run_id: string;
+  matched_end_id: string | null;
+  channel_pairs?: number[][];
+  replaces: string[];
+  note: string;
 }
 
 export interface DeviceProgress {
@@ -185,7 +297,8 @@ export interface AppErrorBody {
   message: string;
   problems?: { code: string; message: string; device_id?: string; channel?: number; ct?: string; cable_end?: string }[];
   readiness?: { ready: boolean; blocking: Issue[]; warnings: Issue[] };
-  conflicts?: unknown[];
+  conflicts?: PriorResult[];
+  newer_run_id?: string;
   [k: string]: unknown;
 }
 
@@ -198,6 +311,13 @@ export class AppError extends Error {
     this.status = status;
     this.body = body;
   }
+}
+
+function query(q: Record<string, string | number | undefined>): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : '';
 }
 
 /** The app API as one user. */
@@ -233,6 +353,7 @@ export function appApi(user: string) {
   }
   const dom = (site: string) => `/domains/${encodeURIComponent(site)}`;
   const dev = (mac: string) => `/devices/${encodeURIComponent(mac)}`;
+  const res = (site: string, end: string) => `${dom(site)}/results/${encodeURIComponent(end)}`;
   return {
     domain: (site: string) => call<DomainState>('GET', dom(site)),
     devices: () => call<DeviceListItem[]>('GET', '/devices'),
@@ -246,6 +367,15 @@ export function appApi(user: string) {
       call<RunView>('POST', `${dom(site)}/runs`, { request_id: crypto.randomUUID(), tail_device_ids: tails }),
     cancelQueued: (site: string, runId: string) => call<RunView>('POST', `${dom(site)}/runs/${encodeURIComponent(runId)}/cancel-queued`),
     run: (site: string, runId: string) => call<RunView>('GET', `${dom(site)}/runs/${encodeURIComponent(runId)}`),
+    runs: (site: string, q: { user?: string; limit?: number; before?: string } = {}) =>
+      call<RunSummary[]>('GET', `${dom(site)}/runs${query(q)}`),
+    results: (site: string, q: { user?: string } = {}) => call<ResultList>('GET', `${dom(site)}/results${query(q)}`),
+    result: (site: string, end: string) => call<ResultDetail>('GET', res(site, end)),
+    history: (site: string, end: string) => call<{ cable_end: EndInfo; entries: HistoryEntry[] }>('GET', `${res(site, end)}/history`),
+    confirm: (site: string, end: string, body: { run_id: string; note?: string }) => call<ActionAnswer>('POST', `${res(site, end)}/confirm`, body),
+    reject: (site: string, end: string, body: { run_id: string; note?: string }) => call<ActionAnswer>('POST', `${res(site, end)}/reject`, body),
+    decide: (site: string, end: string, body: DecideBody) => call<ActionAnswer>('POST', `${res(site, end)}/decide`, body),
+    replace: (site: string, end: string, body: ReplaceBody) => call<ActionAnswer>('POST', `${res(site, end)}/replace`, body),
     eventsUrl: (site: string) => wsUrl(`${base}${dom(site)}/events`),
   };
 }

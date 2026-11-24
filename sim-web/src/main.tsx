@@ -9,6 +9,8 @@ import HomePage from './pages/HomePage';
 import SitesPage from './pages/SitesPage';
 import InstallPage from './pages/app/InstallPage';
 import RunPage from './pages/app/RunPage';
+import RunsPage from './pages/app/RunsPage';
+import ResultsPage from './pages/app/ResultsPage';
 import SitePage from './pages/app/SitePage';
 import SourcesPage from './pages/SourcesPage';
 import './index.css';
@@ -22,7 +24,9 @@ const router = createBrowserRouter([
       { path: 'sites', element: <SitesPage /> },
       { path: 'u/:user/sites/:site', element: <SitePage /> },
       { path: 'u/:user/sites/:site/install', element: <InstallPage /> },
+      { path: 'u/:user/sites/:site/runs', element: <RunsPage /> },
       { path: 'u/:user/sites/:site/runs/:runId', element: <RunPage /> },
+      { path: 'u/:user/sites/:site/results', element: <ResultsPage /> },
       { path: 'devices', element: <DevicesPage /> },
       { path: 'sources', element: <SourcesPage /> },
       { path: '*', element: <Navigate to="/" replace /> },
