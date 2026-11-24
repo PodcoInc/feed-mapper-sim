@@ -7,10 +7,10 @@ import (
 	"feed-mapper-sim/internal/sources"
 )
 
-// What a channel reads: its source's current through the channel's
-// installation (scale, invert) and the device's measurement error (gain,
-// phase, offset, noise, clock). Two devices on one source so read similar
-// waveforms, never the same.
+// What a channel reads: the source of the wire it is clamped on, through the
+// wire's adjustments (scale, invert, noise, delay) and the device's
+// measurement error (gain, phase, offset, noise, clock). Two devices on one
+// source so read similar waveforms, never the same.
 
 type reading struct {
 	src     *sources.Source
@@ -20,19 +20,23 @@ type reading struct {
 	noise   float64 // amps
 }
 
-// newReading: nil src (no current) still reads the offset and the noise.
-func newReading(src *sources.Source, c Channel, e Errors, i int) *reading {
-	r := &reading{src: src, offset: e.OffsetA[i], noise: e.NoiseA}
-	scale := c.Scale
-	if scale == 0 {
-		scale = 1
+// newReading: a nil line (no current) still reads the offset and the noise.
+func newReading(ln *Line, e Errors, i int) *reading {
+	r := &reading{offset: e.OffsetA[i], noise: e.NoiseA, gain: 1 + e.GainErrPct[i]/100}
+	if ln == nil || ln.Source == nil {
+		return r
 	}
-	r.gain = scale * (1 + e.GainErrPct[i]/100)
-	if c.Invert {
+	r.src = ln.Source
+	if ln.Scale != 0 {
+		r.gain *= ln.Scale
+	}
+	if ln.Invert {
 		r.gain = -r.gain
 	}
-	if src != nil && src.FreqHz > 0 {
-		r.delayUs = e.PhaseErrDeg[i] / 360 / src.FreqHz * 1e6
+	r.noise += ln.NoiseA
+	r.delayUs = ln.DelayUs
+	if r.src.FreqHz > 0 {
+		r.delayUs += e.PhaseErrDeg[i] / 360 / r.src.FreqHz * 1e6
 	}
 	return r
 }

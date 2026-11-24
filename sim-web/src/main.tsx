@@ -6,6 +6,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { Layout } from './layout/Layout';
 import DevicesPage from './pages/DevicesPage';
 import HomePage from './pages/HomePage';
+import SiteDetailPage from './pages/SiteDetailPage';
 import SitesPage from './pages/SitesPage';
 import InstallPage from './pages/app/InstallPage';
 import RunPage from './pages/app/RunPage';
@@ -22,6 +23,7 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: 'sites', element: <SitesPage /> },
+      { path: 'sites/:site', element: <SiteDetailPage /> },
       { path: 'u/:user/sites/:site', element: <SitePage /> },
       { path: 'u/:user/sites/:site/install', element: <InstallPage /> },
       { path: 'u/:user/sites/:site/runs', element: <RunsPage /> },

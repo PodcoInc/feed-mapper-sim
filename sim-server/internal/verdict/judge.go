@@ -1,0 +1,156 @@
+package verdict
+
+import (
+	"fmt"
+
+	"feed-mapper-sim/internal/mapper"
+)
+
+// Verdicts.
+const (
+	Correct    = "correct"
+	Wrong      = "wrong"      // a wrong answer: the product needs none
+	Missed     = "missed"     // should match, the server said no_match
+	Undecided  = "undecided"  // should match, the server could not decide
+	Unexpected = "unexpected" // any other combination
+	Unknown    = "unknown"    // nothing to judge against
+)
+
+// Verdicts in the order shown and counted.
+var Order = []string{Wrong, Missed, Undecided, Unexpected, Correct, Unknown}
+
+// EndVerdict is the verdict on one tail end.
+type EndVerdict struct {
+	CableEnd   mapper.EndInfo  `json:"cable_end"`
+	Expected   Expected        `json:"expected"`
+	Outcome    string          `json:"outcome"`
+	Reason     *string         `json:"reason"`
+	MatchedEnd *mapper.EndInfo `json:"matched_end"`
+	// Pairs the server matched: [head channel, tail channel].
+	Pairs     [][2]int `json:"pairs,omitempty"`
+	Verdict   string   `json:"verdict"`
+	ChannelOK *bool    `json:"channel_ok,omitempty"`
+	Note      string   `json:"note"`
+}
+
+// Judge compares a done run's conclusions with what its records expect.
+func Judge(run *mapper.Run, recs map[string]Record) []EndVerdict {
+	rc := channelsOf(run)
+	out := []EndVerdict{}
+	if run.Result == nil {
+		return out
+	}
+	for _, id := range rc.order {
+		v := EndVerdict{CableEnd: rc.tailE[id], Expected: expectEnd(rc.tails[id], rc, recs)}
+		found := false
+		for _, e := range run.Result.Ends {
+			if e.CableEnd.ID == id {
+				v.Outcome, v.Reason, v.MatchedEnd = e.Outcome, e.Reason, e.MatchedEnd
+				found = true
+			}
+		}
+		if !found {
+			v.Verdict, v.Note = Unknown, "the run has no conclusion for this end"
+			out = append(out, v)
+			continue
+		}
+		if v.MatchedEnd != nil {
+			for _, p := range run.Result.Pairs {
+				if p.Matched && p.Tail.ID == id && p.Head.ID == v.MatchedEnd.ID {
+					for _, c := range p.ChannelMap {
+						v.Pairs = append(v.Pairs, [2]int{c.Head.Channel, c.Tail.Channel})
+					}
+				}
+			}
+			sortPairs(v.Pairs)
+		}
+		judge(&v)
+		out = append(out, v)
+	}
+	return out
+}
+
+func judge(v *EndVerdict) {
+	reason := ""
+	if v.Reason != nil {
+		reason = *v.Reason
+	}
+	ex := v.Expected
+	matched := v.Outcome == "matched" && v.MatchedEnd != nil
+	switch ex.Kind {
+	case ExpectUnknown:
+		v.Verdict, v.Note = Unknown, ex.Why
+	case ExpectMatch:
+		switch {
+		case matched && v.MatchedEnd.ID == ex.Head.ID:
+			ok := samePairs(v.Pairs, ex.Pairs)
+			v.ChannelOK = &ok
+			if ok {
+				v.Verdict = Correct
+			} else {
+				v.Verdict, v.Note = Wrong, fmt.Sprintf("the right head, but channels %s, not %s", pairsText(v.Pairs), pairsText(ex.Pairs))
+			}
+		case matched:
+			v.Verdict, v.Note = Wrong, fmt.Sprintf("matched %s, should be %s", v.MatchedEnd.Name, ex.Head.Name)
+		case v.Outcome == "no_match":
+			v.Verdict, v.Note = Missed, "should match "+ex.Head.Name
+		case v.Outcome == "inconclusive":
+			v.Verdict, v.Note = Undecided, "should match "+ex.Head.Name+"; the server: "+reason
+		default:
+			v.Verdict = Unexpected
+		}
+	case ExpectNoMatch:
+		switch {
+		case v.Outcome == "no_match":
+			v.Verdict = Correct
+		case matched:
+			v.Verdict, v.Note = Wrong, "should match nothing, matched "+v.MatchedEnd.Name
+		default:
+			v.Verdict, v.Note = Unexpected, "should match nothing; the server: "+v.Outcome+" "+reason
+		}
+	case ExpectInconclusive:
+		switch {
+		case v.Outcome == "inconclusive":
+			v.Verdict, v.Note = Correct, "the server: "+reason+"; expected: "+ex.Why
+		case matched:
+			v.Verdict, v.Note = Wrong, "cannot be told apart, yet matched "+v.MatchedEnd.Name
+		default:
+			v.Verdict, v.Note = Unexpected, "cannot be told apart; the server: "+v.Outcome
+		}
+	}
+}
+
+func samePairs(a, b [][2]int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func pairsText(p [][2]int) string {
+	s := ""
+	for i, x := range p {
+		if i > 0 {
+			s += ", "
+		}
+		s += fmt.Sprintf("%d→%d", x[0], x[1])
+	}
+	return s
+}
+
+// Count is how many ends got each verdict.
+func Count(ends []EndVerdict) map[string]int {
+	c := map[string]int{}
+	for _, k := range Order {
+		c[k] = 0
+	}
+	for _, e := range ends {
+		c[e.Verdict]++
+	}
+	return c
+}

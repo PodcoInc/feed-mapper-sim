@@ -1,4 +1,4 @@
-import type { AppUser, ErrorBody, ListedSource, Me, Site, SiteDomain, SignalSource, SimChannel, SimDevice, SimErrors, SourcePreview, Three } from './types';
+import type { AppUser, ErrorBody, RunVerdict, VerdictSummary, ListedSource, Me, Site, SiteDomain, SignalSource, Clamp, SimDevice, SimErrors, SourcePreview, Three } from './types';
 
 /** On every request that changes something (the sim-server refuses it without, when sign-in is on). */
 export const csrfHeaders = { 'X-Requested-With': 'sim-web' };
@@ -65,25 +65,35 @@ export const sim = {
   siteDomain: (id: string) => call<SiteDomain>('GET', `${site(id)}/domain`),
   faults: () => call<string[]>('GET', '/sim/v1/faults'),
   devices: () => call<SimDevice[]>('GET', '/sim/v1/devices'),
-  createDevice: (body: { mac: string; label?: string; channels?: Three<SimChannel> }) =>
+  createDevice: (body: { mac: string; label?: string }) =>
     call<SimDevice>('POST', '/sim/v1/devices', body),
   updateDevice: (
     mac: string,
-    patch: { label?: string; channels?: Three<SimChannel>; battery?: number; errors?: Partial<SimErrors> | { ideal: true } | { default: true } },
+    patch: { label?: string; battery?: number; errors?: Partial<SimErrors> | { ideal: true } | { default: true } },
   ) => call<SimDevice>('PATCH', dev(mac), patch),
+  /** Installation mistakes: what each CT is actually on; auto: back to as assigned. */
+  setClamps: (mac: string, body: { clamps: Three<Pick<Clamp, 'cable_end' | 'wire'> | null> } | { auto: true }) =>
+    call<SimDevice>('PUT', `${dev(mac)}/clamps`, body),
   power: (mac: string, on: boolean) => call<SimDevice>('POST', `${dev(mac)}/power`, { on }),
   drop: (mac: string) => call<SimDevice>('POST', `${dev(mac)}/drop`),
   pushFault: (mac: string, kind: string) => call<SimDevice>('POST', `${dev(mac)}/faults`, { kind }),
   clearFaults: (mac: string) => call<SimDevice>('DELETE', `${dev(mac)}/faults`),
   deleteDevice: (mac: string) => call<void>('DELETE', dev(mac)),
   sources: () => call<ListedSource[]>('GET', '/sim/v1/sources'),
-  createSource: (body: Partial<SignalSource> & { name: string; template?: string }) =>
+  createSource: (body: Partial<SignalSource> & { name: string; template?: string; copy_of?: string }) =>
     call<SignalSource[]>('POST', '/sim/v1/sources', body),
   updateSource: (name: string, patch: Partial<SignalSource>) =>
     call<SignalSource>('PATCH', `/sim/v1/sources/${encodeURIComponent(name)}`, patch),
   deleteSource: (name: string) => call<void>('DELETE', `/sim/v1/sources/${encodeURIComponent(name)}`),
+  /** Parameters not saved yet, as they are being edited. */
+  previewDraft: (src: Partial<SignalSource>, ms: number, from?: number) =>
+    call<SourcePreview>('POST', `/sim/v1/sources/preview?ms=${ms}${from ? `&from=${from}` : ''}`, src),
   preview: (name: string, ms: number, from?: number) =>
     call<SourcePreview>('GET', `/sim/v1/sources/${encodeURIComponent(name)}/preview?ms=${ms}${from ? `&from=${from}` : ''}`),
+  /** 202 {state} while the run has not ended. */
+  verdict: (domain: string, runId: string) =>
+    call<RunVerdict | { state: string }>('GET', `/sim/v1/verdicts/${encodeURIComponent(domain)}/${encodeURIComponent(runId)}`),
+  verdicts: (domain: string) => call<VerdictSummary[]>('GET', `/sim/v1/verdicts?domain=${encodeURIComponent(domain)}`),
 };
 
 /** The ws:// URL of a path on this origin. */

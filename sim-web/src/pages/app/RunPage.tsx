@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AppError, appErrorText, type CableEnd, type EndInfo, type EndResult, type PriorResult, type ResultDetail, type RunView } from '../../api/app';
 import { MatchGraph } from '../../app/MatchGraph';
+import { VerdictCard } from '../../app/Verdicts';
 import { appBase, endLabel, num, outcomeTone, pairsText, standingTone, who } from '../../app/results';
 import { RunProgressView, stateTone } from '../../app/RunProgressView';
 import { useDomain } from '../../app/useDomain';
@@ -213,6 +214,7 @@ export default function RunPage() {
           </Card>
         </>
       )}
+      <VerdictCard domain={site} runId={runId} state={state} />
     </div>
   );
 }

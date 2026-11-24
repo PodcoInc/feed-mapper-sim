@@ -74,7 +74,7 @@ func TestReadingAppliesTheDeviceError(t *testing.T) {
 	src := &sources.Source{Name: "F1", RmsA: 20, Load: sources.Load{Kind: "constant"}}
 	src.Defaults()
 	const tUs = 1_793_608_860_123_456.0
-	ideal := newReading(src, Channel{Current: true, Scale: 1}, Errors{}, 0)
+	ideal := newReading(&Line{Source: src}, Errors{}, 0)
 	if ideal.value(tUs) != src.Amps(tUs) {
 		t.Fatal("an ideal device does not read the source as it is")
 	}
@@ -83,15 +83,15 @@ func TestReadingAppliesTheDeviceError(t *testing.T) {
 	}
 	e := Errors{}
 	e.GainErrPct[0] = 10
-	if g := newReading(src, Channel{Current: true, Scale: 2, Invert: true}, e, 0).value(tUs); math.Abs(g-(-2.2*src.Amps(tUs))) > 1e-9 {
+	if g := newReading(&Line{Source: src, Scale: 2, Invert: true}, e, 0).value(tUs); math.Abs(g-(-2.2*src.Amps(tUs))) > 1e-9 {
 		t.Fatalf("scale × gain error × invert: %v", g)
 	}
 	e = Errors{}
 	e.PhaseErrDeg[0] = 18 // a twentieth of a cycle: 1 ms at 50 Hz
-	if d := newReading(src, Channel{Current: true, Scale: 1}, e, 0).value(tUs); math.Abs(d-src.Amps(tUs-1000)) > 1e-9 {
+	if d := newReading(&Line{Source: src}, e, 0).value(tUs); math.Abs(d-src.Amps(tUs-1000)) > 1e-9 {
 		t.Fatal("the phase error is not a delay")
 	}
-	if newReading(nil, Channel{}, Errors{OffsetA: [3]float64{0.5}}, 0).value(tUs) != 0.5 {
+	if newReading(nil, Errors{OffsetA: [3]float64{0.5}}, 0).value(tUs) != 0.5 {
 		t.Fatal("no source: only the offset")
 	}
 }

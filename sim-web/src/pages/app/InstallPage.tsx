@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { appErrorText, type Assignment, type CtType, type DeviceListItem } from '../../api/app';
 import { errorText, sim } from '../../api/client';
-import type { Site, SiteCableEnd } from '../../api/types';
+import type { Clamp, Site, SiteCableEnd, SimDevice, Three } from '../../api/types';
+import { clampText, sameClamp, sourceOf } from '../../app/clamps';
 import { useDomain } from '../../app/useDomain';
 import { UserBar } from '../../app/UserBar';
 import { LineChart } from '../../components/LineChart';
@@ -12,9 +13,10 @@ import { useSim } from '../../context/SimContext';
 const OTHER = '__other__';
 
 /**
- * Steps 3–5 of the app: where (a cable end from the site's list, or typed), which mapper (typed
+ * Steps 3–5 of the app: where (a cable end from the site's list, or typed), which device (typed
  * MAC, or picked from the simulator's devices), head or tail, channels and CT models; Assign (PUT),
- * then watch its live current; Install keeps it, Cancel takes it off again.
+ * then watch its live current; Install keeps it, Cancel takes it off again. The simulator clamps the
+ * CTs on the cable end's wires as assigned; installation mistakes can move them.
  */
 export default function InstallPage() {
   const { user = '', site = '' } = useParams();
@@ -57,14 +59,15 @@ export default function InstallPage() {
     d.api.devices().then(setAll).catch(() => undefined);
   }, [site, d.api]);
 
-  // Checking an existing mapper: start from its assignment.
+  // Checking an installed device: start from its assignment.
   useEffect(() => {
     const m = params.get('mac');
     if (!m) return;
     d.api
       .assignment(m)
-      .then((a) => {
-        if (!a.side || a.cable_ends.length === 0) return;
+      .then((res) => {
+        const a = res.assignment;
+        if (!a || a.cable_ends.length === 0) return;
         setSide(a.side);
         const ce = a.cable_ends[0];
         setEndChoice(OTHER);
@@ -73,11 +76,11 @@ export default function InstallPage() {
           const c = ce.channels.find((x) => x.channel === n);
           return { on: !!c, ct: c?.ct ?? '' };
         }));
-        setAssigned(a);
+        setAssigned(res);
         d.watch(m, true);
       })
       .catch((e) => setError(appErrorText(e)));
-    // Once, for the mapper in the address.
+    // Once, for the device in the address.
   }, []);
 
   // A cable end from the list preselects side and channels.
@@ -126,7 +129,7 @@ export default function InstallPage() {
       });
       if (!assigned) setFresh(true);
       setAssigned(a);
-      // The first mapper makes the domain: connect now.
+      // The first device makes the domain: connect now.
       if (d.conn.kind !== 'open') d.reconnect();
       d.watch(target, true);
     } catch (e) {
@@ -164,6 +167,7 @@ export default function InstallPage() {
   const last = sets.length ? sets[sets.length - 1].amps : null;
   const step = sets.length > 1 ? sets[1].t - sets[0].t : 200;
   const usable = [...simDevices.values()].filter((x) => x.has_token);
+  const simDev = simDevices.get(target);
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -172,7 +176,7 @@ export default function InstallPage() {
         <Link to={back} className="text-sm text-brand-600 hover:underline dark:text-brand-400">
           ← {siteRec?.name ?? site}
         </Link>
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{params.get('mac') ? 'Check a mapper' : 'Add a mapper'}</h1>
+        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{params.get('mac') ? 'Check a device' : 'Install a device'}</h1>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
 
@@ -212,7 +216,7 @@ export default function InstallPage() {
         </div>
       </Card>
 
-      <Card header={<span className="font-medium">2. Which mapper</span>}>
+      <Card header={<span className="font-medium">2. Which device</span>}>
         <div className="space-y-3 text-sm">
           <div className="flex flex-wrap items-end gap-3">
             <label className="flex flex-col gap-1">
@@ -298,6 +302,17 @@ export default function InstallPage() {
                   </option>
                 ))}
               </select>
+              {simDev && (
+                <span className="text-xs text-gray-600 dark:text-gray-300" title="Simulator: the wire this CT is clamped on">
+                  <Badge tone="violet">Reads</Badge>{' '}
+                  {simDev.clamps[i] ? `${clampText(simDev.clamps[i]!)} · ${sourceOf(siteRec ? [siteRec] : [], simDev.clamps[i]!) || 'no source'}` : 'nothing'}
+                  {!sameClamp(simDev.clamps[i], simDev.assigned[i]) && (
+                    <Badge tone="warning" className="ml-1">
+                      mistake
+                    </Badge>
+                  )}
+                </span>
+              )}
               {last && <span className="font-mono text-xs text-gray-600 dark:text-gray-300">{last[i].toFixed(2)} A</span>}
             </div>
           ))}
@@ -314,6 +329,10 @@ export default function InstallPage() {
           </div>
         </div>
       </Card>
+
+      {simDev && siteRec && simDev.assigned.some((a) => a?.site === site) && (
+        <Mistakes d={simDev} site={siteRec} onError={setError} />
+      )}
 
       <Card
         header={
@@ -345,5 +364,92 @@ export default function InstallPage() {
         </div>
       </Card>
     </div>
+  );
+}
+
+/**
+ * The simulator's installation mistakes, folded away: the CTs were clamped as the app assigned
+ * them; here one can be moved to another phase or cable end of the site, or taken off.
+ */
+function Mistakes({ d, site, onError }: { d: SimDevice; site: Site; onError: (e: string) => void }) {
+  const any = d.clamps.some((c, i) => !sameClamp(c, d.assigned[i]));
+  const [open, setOpen] = useState(any);
+  const [busy, setBusy] = useState(false);
+  const options = site.cable_ends.flatMap((ce) => (ce.wires ?? []).map((w, k) => ({ value: `${ce.external_id}|${k + 1}`, label: `${ce.external_id} L${k + 1}${w.source ? ` · ${w.source}` : ''}` })));
+  const key = (c: Clamp | null) => (c ? `${c.cable_end}|${c.wire}` : '');
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const set = (i: number, v: string) => {
+    const clamps = d.clamps.map((c, k) => {
+      const val = k === i ? v : key(c);
+      if (!val) return null;
+      const [cable_end, wire] = val.split('|');
+      return { cable_end, wire: Number(wire) };
+    }) as Three<{ cable_end: string; wire: number } | null>;
+    void run(() => sim.setClamps(d.mac, { clamps }));
+  };
+  return (
+    <Card
+      className="border-dashed"
+      header={
+        <button type="button" className="flex w-full cursor-pointer items-center gap-2 text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          <span className="text-gray-400">{open ? '▾' : '▸'}</span>
+          <Badge tone="violet">Simulator</Badge>
+          <span className="font-medium">Installation mistakes</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">{any ? 'some CTs are not where the app says' : 'none: the CTs are clamped as assigned'}</span>
+        </button>
+      }
+    >
+      {!open && <p className="text-xs text-gray-500 dark:text-gray-400">Open to move a CT to another phase or cable end of the site, as an installer might by mistake.</p>}
+      {open && (
+        <div className="space-y-2 text-sm">
+          <table className="text-sm">
+            <thead>
+              <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
+                <th className="pr-4 pb-1 font-medium">Channel</th>
+                <th className="pr-4 pb-1 font-medium">The app says</th>
+                <th className="pb-1 font-medium">Actually clamped on</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.assigned.map((a, i) =>
+                a ? (
+                  <tr key={i}>
+                    <td className="py-1 pr-4">ch{i + 1}</td>
+                    <td className="py-1 pr-4">{clampText(a)}</td>
+                    <td className="py-1">
+                      <select className={`${inputClass} font-mono`} value={key(d.clamps[i])} disabled={busy} onChange={(e) => set(i, e.target.value)} aria-label={`ch${i + 1} actually on`}>
+                        <option value="">not clamped</option>
+                        {options.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.value === key(a) ? `as assigned (${o.label})` : o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                ) : null,
+              )}
+            </tbody>
+          </table>
+          <div className="flex items-center gap-3">
+            <Button size="xs" variant="secondary" disabled={!any || busy} onClick={() => void run(() => sim.setClamps(d.mac, { auto: true }))}>
+              Back to as assigned
+            </Button>
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              A run judges what the CTs are actually on. Assign again, Cancel or Take off clears the mistakes.
+            </span>
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }

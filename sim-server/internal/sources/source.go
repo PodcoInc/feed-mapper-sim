@@ -43,7 +43,10 @@ type Load struct {
 // Source is one line's current. Measurement error belongs to the devices that
 // read it, not here.
 type Source struct {
-	Name      string     `json:"name"`
+	Name string `json:"name"`
+	// On: the line carries current; off is a tripped breaker (every wire on
+	// it, both ends, reads nothing).
+	On        *bool      `json:"on"`
 	FreqHz    float64    `json:"freq_hz"`
 	RmsA      float64    `json:"rms_a"`
 	PhaseDeg  float64    `json:"phase_deg"`
@@ -55,6 +58,10 @@ var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // Defaults fills what is left out.
 func (s *Source) Defaults() {
+	if s.On == nil {
+		on := true
+		s.On = &on
+	}
 	if s.FreqHz == 0 {
 		s.FreqHz = 50
 	}
@@ -234,10 +241,15 @@ func (s *Source) Amps(tUs float64) float64 {
 	return s.RmsA * s.LoadPct(tUs) * s.norm() * v
 }
 
-// SameAs: the same line in all but name (and so they cannot be told apart).
+// IsOn: the line carries current.
+func (s *Source) IsOn() bool { return s.On == nil || *s.On }
+
+// SameAs: the same line in all but name and being on (and so they cannot be
+// told apart).
 func (s *Source) SameAs(o *Source) bool {
 	a, b := *s, *o
 	a.Name, b.Name = "", ""
+	a.On, b.On = nil, nil
 	if a.Load.Kind == "random" && a.Load.Seed == 0 || b.Load.Kind == "random" && b.Load.Seed == 0 {
 		// Seeds taken from different names differ.
 		return false

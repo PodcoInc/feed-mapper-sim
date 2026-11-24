@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { errorText, sim } from '../api/client';
 import type { Harmonic, ListedSource, SignalSource, SourceLoad, SourcePreview } from '../api/types';
 import { LineChart } from '../components/LineChart';
-import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../components/ui';
+import { Badge, Button, Card, ErrorBanner, inputClass, Spinner, Toggle } from '../components/ui';
 import { useSources } from '../context/useSources';
 
 const TEMPLATES = [
@@ -20,9 +20,9 @@ export default function SourcesPage() {
       <div>
         <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Signal sources</h1>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          A source is one line's current over time. Channels of simulated devices pick a source on the Devices page;
-          channels on the same source read the same line, each through its device's own small measurement error, so they
-          should match. How the load varies over time is what tells lines apart.
+          A source is the current on one conductor over time. On a site's page each wire of a cable end carries a source:
+          a head wire and a tail wire on the same source are the two ends of one cable, so they should match. How the load
+          varies over time is what tells lines apart; open a preview and it follows your edits before you save them.
         </p>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
@@ -135,8 +135,12 @@ function SourceCard({ s, all, onChanged, onError }: { s: ListedSource; all: List
           <span className="text-xs text-gray-500 dark:text-gray-400">
             {s.rms_a} A · {s.freq_hz} Hz{s.phase_deg ? ` · ${s.phase_deg}°` : ''}
           </span>
+          <span className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300" title="Off: a tripped breaker; every wire on it, both ends, reads nothing">
+            <Toggle on={s.on} label={s.on ? `Switch ${s.name} off` : `Switch ${s.name} on`} disabled={busy !== null} onChange={(on) => void act('on', () => sim.updateSource(s.name, { on }))} />
+            {s.on ? 'on' : 'off'}
+          </span>
           {s.used_by.length === 0 ? (
-            <span className="text-xs text-gray-500 dark:text-gray-400">no channel uses it</span>
+            <span className="text-xs text-gray-500 dark:text-gray-400">no wire carries it</span>
           ) : (
             s.used_by.map((u) => (
               <Badge key={u} tone="gray" className="font-mono">
@@ -149,10 +153,22 @@ function SourceCard({ s, all, onChanged, onError }: { s: ListedSource; all: List
               {showPreview ? 'Hide preview' : 'Preview'}
             </Button>
             <Button
+              variant="secondary"
+              size="sm"
+              loading={busy === 'copy'}
+              title="A new source with these parameters; a varying load gets a seed of its own: alike, but another line"
+              onClick={() => {
+                const name = window.prompt(`Copy ${s.name} as a new source named:`, `${s.name}-2`)?.trim();
+                if (name) void act('copy', () => sim.createSource({ name, copy_of: s.name }));
+              }}
+            >
+              Copy as new
+            </Button>
+            <Button
               variant="ghost"
               size="sm"
               disabled={s.used_by.length > 0}
-              title={s.used_by.length > 0 ? 'Channels use it: give them another source first' : undefined}
+              title={s.used_by.length > 0 ? 'Wires carry it: give them another source first' : undefined}
               loading={busy === 'delete'}
               onClick={() => {
                 if (window.confirm(`Delete the source ${s.name}?`)) void act('delete', () => sim.deleteSource(s.name));
@@ -224,15 +240,15 @@ function SourceCard({ s, all, onChanged, onError }: { s: ListedSource; all: List
           )}
           {dirty && <span className="self-center text-xs text-warning-700 dark:text-warning-400">Not saved: the devices still read the saved parameters.</span>}
         </div>
-        {showPreview && <Preview name={s.name} all={all} />}
+        {showPreview && <Preview draft={draft} dirty={dirty} all={all} />}
       </div>
     </Card>
   );
 }
 
 function strip(s: ListedSource | SignalSource): SignalSource {
-  const { name, freq_hz, rms_a, phase_deg, harmonics, load } = s;
-  return { name, freq_hz, rms_a, phase_deg, harmonics, load };
+  const { name, on, freq_hz, rms_a, phase_deg, harmonics, load } = s;
+  return { name, on, freq_hz, rms_a, phase_deg, harmonics, load };
 }
 
 function payload(d: SignalSource): Partial<SignalSource> {
@@ -301,8 +317,13 @@ function Harmonics({ list, onChange }: { list: Harmonic[]; onChange: (l: Harmoni
   );
 }
 
-/** 200 ms of waveform and 10 s of per-cycle RMS from the same moment, optionally beside another source. */
-function Preview({ name, all }: { name: string; all: ListedSource[] }) {
+/**
+ * 200 ms of waveform and 10 s of per-cycle RMS from the same moment, optionally beside another
+ * source. It follows the edits as they are made (the parameters not saved yet).
+ */
+function Preview({ draft, dirty, all }: { draft: SignalSource; dirty: boolean; all: ListedSource[] }) {
+  const name = draft.name;
+  const key = JSON.stringify(draft);
   const [other, setOther] = useState('');
   const [data, setData] = useState<{ a: SourcePreview; b?: SourcePreview; aLong: SourcePreview; bLong?: SourcePreview } | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -310,15 +331,25 @@ function Preview({ name, all }: { name: string; all: ListedSource[] }) {
 
   useEffect(() => {
     let stop = false;
-    const from = Date.now() * 1000;
-    const get = (n: string, ms: number) => sim.preview(n, ms, from);
-    Promise.all([get(name, 200), get(name, 10_000), other ? get(other, 200) : undefined, other ? get(other, 10_000) : undefined])
-      .then(([a, aLong, b, bLong]) => !stop && setData({ a, aLong, b, bLong }))
-      .catch((e) => !stop && setErr(errorText(e)));
+    // A moment after the last edit, not on every keystroke.
+    const timer = setTimeout(() => {
+      const from = Date.now() * 1000;
+      const src = { ...(JSON.parse(key) as SignalSource), on: true };
+      const mine = (ms: number) => sim.previewDraft(src, ms, from);
+      const get = (n: string, ms: number) => sim.preview(n, ms, from);
+      Promise.all([mine(200), mine(10_000), other ? get(other, 200) : undefined, other ? get(other, 10_000) : undefined])
+        .then(([a, aLong, b, bLong]) => {
+          if (stop) return;
+          setData({ a, aLong, b, bLong });
+          setErr(null);
+        })
+        .catch((e) => !stop && setErr(errorText(e)));
+    }, 250);
     return () => {
       stop = true;
+      clearTimeout(timer);
     };
-  }, [name, other, tick]);
+  }, [key, other, tick]);
 
   return (
     <div className="space-y-3 rounded-xl border border-gray-100 p-3 dark:border-gray-800">
@@ -337,7 +368,9 @@ function Preview({ name, all }: { name: string; all: ListedSource[] }) {
         <Button variant="secondary" size="xs" onClick={() => setTick((t) => t + 1)}>
           Now again
         </Button>
-        <span className="text-gray-500 dark:text-gray-400">The line itself, without any device's measurement error.</span>
+        <span className="text-gray-500 dark:text-gray-400">
+          The line itself, without any device's measurement error{dirty ? '; showing the changes not saved yet' : ''}.
+        </span>
       </div>
       {err && <ErrorBanner>{err}</ErrorBanner>}
       {data && (
@@ -346,14 +379,14 @@ function Preview({ name, all }: { name: string; all: ListedSource[] }) {
             <p className="mb-1 text-xs font-medium text-gray-700 dark:text-gray-200">Waveform, 200 ms</p>
             <LineChart
               stepMs={1000 / data.a.wave_hz}
-              series={[{ label: name, values: data.a.wave }, ...(data.b && other ? [{ label: other, values: data.b.wave }] : [])]}
+              series={[{ label: dirty ? `${name} (not saved)` : name, values: data.a.wave }, ...(data.b && other ? [{ label: other, values: data.b.wave }] : [])]}
             />
           </div>
           <div>
             <p className="mb-1 text-xs font-medium text-gray-700 dark:text-gray-200">RMS of each cycle, 10 s: how the load varies</p>
             <LineChart
               stepMs={10_000 / Math.max(data.aLong.rms.length - 1, 1)}
-              series={[{ label: name, values: data.aLong.rms }, ...(data.bLong && other ? [{ label: other, values: data.bLong.rms }] : [])]}
+              series={[{ label: dirty ? `${name} (not saved)` : name, values: data.aLong.rms }, ...(data.bLong && other ? [{ label: other, values: data.bLong.rms }] : [])]}
             />
           </div>
         </>

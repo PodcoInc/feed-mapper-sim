@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -214,4 +215,103 @@ func (c *Client) Domain(ctx context.Context, externalID string) (DomainInfo, err
 		return DomainInfo{}, err
 	}
 	return DomainInfo{Exists: true, Name: d.Domain.Name, ConfigVersion: d.ConfigVersion, Devices: len(d.Devices)}, nil
+}
+
+// IsNotFound: mapper-server answered 404.
+func IsNotFound(err error) bool {
+	var h *HTTPError
+	return errors.As(err, &h) && h.Status == http.StatusNotFound
+}
+
+// getJSON reads path into v; any status but 200 is an *HTTPError.
+func (c *Client) getJSON(ctx context.Context, path string, v any) error {
+	resp, err := c.get(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return &HTTPError{Status: resp.StatusCode, Body: b}
+	}
+	return json.Unmarshal(b, v)
+}
+
+// EndInfo is a cable end as mapper-server shows it.
+type EndInfo struct {
+	ID         string   `json:"id"`
+	Side       string   `json:"side"`
+	DeviceID   string   `json:"device_id"`
+	ExternalID string   `json:"external_id"`
+	Name       string   `json:"name"`
+	User       *UserRef `json:"user,omitempty"`
+}
+
+// RunSummary is a run as listed.
+type RunSummary struct {
+	ID            string    `json:"id"`
+	Domain        string    `json:"domain"`
+	User          UserRef   `json:"user"`
+	State         string    `json:"state"`
+	TailDeviceIDs []string  `json:"tail_device_ids"`
+	FailureReason *string   `json:"failure_reason"`
+	QueuedAt      time.Time `json:"queued_at"`
+}
+
+// Run is GET /domains/{id}/runs/{run_id} with the mapping key: what the
+// simulator's verdicts need of it.
+type Run struct {
+	RunSummary
+	Devices []RunDevice `json:"devices"`
+	Result  *struct {
+		Ends []struct {
+			CableEnd   EndInfo  `json:"cable_end"`
+			Outcome    string   `json:"outcome"`
+			MatchedEnd *EndInfo `json:"matched_end"`
+			Reason     *string  `json:"reason"`
+		} `json:"ends"`
+		Pairs []struct {
+			Head       EndInfo `json:"head"`
+			Tail       EndInfo `json:"tail"`
+			Matched    bool    `json:"matched"`
+			ChannelMap []struct {
+				Head struct {
+					Channel int `json:"channel"`
+				} `json:"head"`
+				Tail struct {
+					Channel int `json:"channel"`
+				} `json:"tail"`
+			} `json:"channel_map"`
+		} `json:"pairs"`
+	} `json:"result"`
+}
+
+// RunDevice is a device of a run: its side and which cable end each
+// recorded channel was bound to.
+type RunDevice struct {
+	DeviceID string `json:"device_id"`
+	Side     string `json:"side"`
+	Channels []struct {
+		Channel  int     `json:"channel"`
+		CableEnd EndInfo `json:"cable_end"`
+	} `json:"channels"`
+}
+
+// Run reads one run of a domain.
+func (c *Client) Run(ctx context.Context, domain, runID string) (*Run, error) {
+	var r Run
+	if err := c.getJSON(ctx, "/domains/"+url.PathEscape(domain)+"/runs/"+url.PathEscape(runID), &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// Runs lists a domain's newest runs.
+func (c *Client) Runs(ctx context.Context, domain string, limit int) ([]RunSummary, error) {
+	var list []RunSummary
+	err := c.getJSON(ctx, fmt.Sprintf("/domains/%s/runs?limit=%d", url.PathEscape(domain), limit), &list)
+	return list, err
 }

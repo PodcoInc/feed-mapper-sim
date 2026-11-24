@@ -25,27 +25,40 @@ type Config struct {
 	// Power off: disconnected and not reconnecting; token, unsent captures and
 	// settings are kept.
 	Power bool `json:"power"`
-	// Channels 1–3: which line each CT reads, and how it is installed.
-	Channels [3]Channel `json:"channels"`
+	// Clamps: what each CT (channels 1–3) is actually clamped on; nil: nothing.
+	Clamps [3]*Clamp `json:"clamps"`
+	// Assigned: what the app's assignment says each channel is on (the
+	// clamps, unless an installation mistake was made).
+	Assigned [3]*Clamp `json:"assigned"`
 	// The device's own measurement error, applied as it samples.
 	Errors  Errors `json:"errors"`
 	Battery uint8  `json:"battery"`
 }
 
-// Channel is what one CT reads.
-type Channel struct {
-	// Source is the signal source (the line) it reads; empty: no current.
-	Source string `json:"source"`
-	// Current off: it reads about 0 A but keeps its source (a breaker tripped).
-	Current bool `json:"current"`
-	// Scale multiplies what it reads: a wrong CT ratio, or part of the current.
-	Scale float64 `json:"scale"`
-	// Invert: the CT is clamped the wrong way round.
-	Invert bool `json:"invert"`
-	// Expect is what the server should conclude for this channel: auto,
-	// no_match, inconclusive or match:MAC:chN. The sim-server reads it; the
-	// device does not.
-	Expect string `json:"expect"`
+// Clamp is a wire a CT is on: wire 1–3 (L1–L3) of a site's cable end.
+type Clamp struct {
+	Site     string `json:"site"`
+	CableEnd string `json:"cable_end"`
+	Wire     int    `json:"wire"`
+}
+
+// Line is what a clamped CT reads: the wire's source and the wire's own
+// adjustments (none of which make it another line).
+type Line struct {
+	Source  *sources.Source
+	Scale   float64
+	Invert  bool
+	NoiseA  float64
+	DelayUs float64
+}
+
+// Mistake tells whether channel i (0–2) is not clamped where the app says.
+func (c Config) Mistake(i int) bool {
+	a, b := c.Clamps[i], c.Assigned[i]
+	if a == nil || b == nil {
+		return a != b
+	}
+	return *a != *b
 }
 
 // Errors is a device's measurement error: small, and always there unless the
@@ -67,8 +80,9 @@ type Env struct {
 	WSURL string
 	// Trace gets every message in and out, and connection events.
 	Trace func(TraceEvent)
-	// Source looks up a signal source by name (a copy; nil if there is none).
-	Source func(name string) *sources.Source
+	// Line looks up what a clamp reads (nil: no current: no such wire, no
+	// source, or the source is off).
+	Line func(Clamp) *Line
 	// CTMaxCurrent looks up a CT model's max_current (GET /ct-types).
 	CTMaxCurrent func(model string) (float64, bool)
 	// OnConfig is called when the config changes on its own (a token
@@ -76,6 +90,9 @@ type Env struct {
 	OnConfig func(Config)
 	// OnChange is called whenever the snapshot may have changed.
 	OnChange func()
+	// OnCapture is called when a capture starts, with the config the device
+	// records under (what the line looks like at that moment).
+	OnCapture func(runID string, cfg Config)
 	// PingEvery is the WebSocket ping interval (protocol: 30 s).
 	PingEvery time.Duration
 	// StatusOnChange sends a status as soon as current or battery changes (the
@@ -185,14 +202,6 @@ func New(cfg Config, env Env) *Device {
 	if env.OnChange == nil {
 		env.OnChange = func() {}
 	}
-	for i := range cfg.Channels {
-		if cfg.Channels[i].Scale == 0 {
-			cfg.Channels[i].Scale = 1
-		}
-		if cfg.Channels[i].Expect == "" {
-			cfg.Channels[i].Expect = "auto"
-		}
-	}
 	return &Device{
 		env:        env,
 		cfg:        cfg,
@@ -282,15 +291,12 @@ func (d *Device) SetPower(on bool) {
 // Drop closes the connection; the device reconnects.
 func (d *Device) Drop() { signal(d.dropCh) }
 
-// Update changes the physical world: the channels, the measurement error, the
-// battery, the label. A nil field is left as is.
-func (d *Device) Update(label *string, channels *[3]Channel, errs *Errors, battery *uint8) {
+// Update changes the device: the measurement error, the battery, the label.
+// A nil field is left as is.
+func (d *Device) Update(label *string, errs *Errors, battery *uint8) {
 	d.mu.Lock()
 	if label != nil {
 		d.cfg.Label = *label
-	}
-	if channels != nil {
-		d.cfg.Channels = *channels
 	}
 	if errs != nil {
 		d.cfg.Errors = *errs
@@ -299,9 +305,18 @@ func (d *Device) Update(label *string, channels *[3]Channel, errs *Errors, batte
 		d.cfg.Battery = *battery
 	}
 	d.mu.Unlock()
-	if channels != nil || errs != nil || battery != nil {
+	if errs != nil || battery != nil {
 		d.SourcesChanged()
 	}
+	d.env.OnChange()
+}
+
+// SetClamps sets what each CT is clamped on and what the app says it is on.
+func (d *Device) SetClamps(clamps, assigned [3]*Clamp) {
+	d.mu.Lock()
+	d.cfg.Clamps, d.cfg.Assigned = clamps, assigned
+	d.mu.Unlock()
+	d.SourcesChanged()
 	d.env.OnChange()
 }
 
@@ -1004,13 +1019,13 @@ func (d *Device) readingOf(ch uint8) *reading {
 		d.mu.Unlock()
 		return nil
 	}
-	c, e := d.cfg.Channels[i], d.cfg.Errors
+	c, e := d.cfg.Clamps[i], d.cfg.Errors
 	d.mu.Unlock()
-	var src *sources.Source
-	if c.Current && c.Source != "" && d.env.Source != nil {
-		src = d.env.Source(c.Source)
+	var ln *Line
+	if c != nil && d.env.Line != nil {
+		ln = d.env.Line(*c)
 	}
-	return newReading(src, c, e, i)
+	return newReading(ln, e, i)
 }
 
 func (d *Device) capturing() bool {
@@ -1154,6 +1169,9 @@ func (d *Device) onStart(s *session, m *serverMsg, re *uint32) error {
 		scales[i] = d.aPerCountOf(s, ch)
 	}
 	d.set(func() { d.phase = "capturing"; d.prep = nil; d.capturingRun = p.runID })
+	if d.env.OnCapture != nil {
+		d.env.OnCapture(p.runID, d.Config())
+	}
 	go d.record(s, p, scales, s.sampleRate(), fault, *re)
 	return nil
 }

@@ -35,6 +35,9 @@ type Proxy struct {
 	Hub    *trace.Hub
 	Log    zerolog.Logger
 	Client *http.Client
+	// OnSuccess is told of every app call mapper-server answered with 2xx
+	// (path after /api/v1/), so the simulated world can follow it.
+	OnSuccess func(method, path string, body []byte)
 }
 
 // route is one allowed endpoint: a method and a path after /api/v1 where
@@ -204,6 +207,9 @@ func (p *Proxy) http(c *gin.Context, user, path, tok string) {
 	}
 	c.Status(resp.StatusCode)
 	_, _ = c.Writer.Write(out)
+	if p.OnSuccess != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		p.OnSuccess(c.Request.Method, path, body)
+	}
 }
 
 func jsonOrNil(b []byte) json.RawMessage {

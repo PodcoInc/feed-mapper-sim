@@ -1,0 +1,193 @@
+package verdict
+
+import (
+	"encoding/json"
+	"testing"
+
+	"feed-mapper-sim/internal/mapper"
+	"feed-mapper-sim/internal/simdevice"
+	"feed-mapper-sim/internal/sources"
+)
+
+const (
+	h1 = "02-53-49-00-00-01"
+	h2 = "02-53-49-00-00-02"
+	t1 = "02-53-49-00-00-10"
+)
+
+func src(name string) *sources.Source {
+	s := &sources.Source{Name: name, RmsA: 20}
+	s.Defaults()
+	return s
+}
+
+func rec(mac string, chs ...ChannelRecord) Record {
+	r := Record{MAC: mac}
+	copy(r.Channels[:], chs)
+	return r
+}
+
+// on: clamped as assigned on a wire carrying name.
+func on(name string) ChannelRecord {
+	c := &simdevice.Clamp{Site: "S", CableEnd: "X", Wire: 1}
+	return ChannelRecord{Clamp: c, Assigned: c, Source: src(name)}
+}
+
+func off(name string) ChannelRecord {
+	r := on(name)
+	f := false
+	r.Source.On = &f
+	return r
+}
+
+// runJSON builds a run: heads h1 (CB-1) and h2 (CB-2), tail t1 (DB-1) with
+// nch channels; the conclusion for DB-1 and the matched pair's channels.
+func runJSON(t *testing.T, nch int, outcome, matched string, pairs [][2]int) []byte {
+	t.Helper()
+	end := func(id, side, dev string) map[string]any {
+		return map[string]any{"id": id, "side": side, "device_id": dev, "external_id": id, "name": id}
+	}
+	tailChs := []any{}
+	for c := 1; c <= nch; c++ {
+		tailChs = append(tailChs, map[string]any{"channel": c, "cable_end": end("DB-1", "tail", t1)})
+	}
+	headChs := func(id, dev string) []any {
+		l := []any{}
+		for c := 1; c <= nch; c++ {
+			l = append(l, map[string]any{"channel": c, "cable_end": end(id, "head", dev)})
+		}
+		return l
+	}
+	e := map[string]any{"cable_end": end("DB-1", "tail", t1), "outcome": outcome, "matched_end": nil, "reason": nil}
+	ps := []any{}
+	if matched != "" {
+		dev := h1
+		if matched == "CB-2" {
+			dev = h2
+		}
+		e["matched_end"] = end(matched, "head", dev)
+		cm := []any{}
+		for _, p := range pairs {
+			cm = append(cm, map[string]any{"head": map[string]any{"channel": p[0]}, "tail": map[string]any{"channel": p[1]}})
+		}
+		ps = append(ps, map[string]any{"head": end(matched, "head", dev), "tail": end("DB-1", "tail", t1), "matched": true, "channel_map": cm})
+	} else if outcome == "inconclusive" {
+		e["reason"] = "ambiguous"
+	}
+	b, _ := json.Marshal(map[string]any{
+		"id": "r1", "domain": "D", "state": "done",
+		"devices": []any{
+			map[string]any{"device_id": h1, "side": "head", "channels": headChs("CB-1", h1)},
+			map[string]any{"device_id": h2, "side": "head", "channels": headChs("CB-2", h2)},
+			map[string]any{"device_id": t1, "side": "tail", "channels": tailChs},
+		},
+		"result": map[string]any{"ends": []any{e}, "pairs": ps},
+	})
+	return b
+}
+
+func judgeOne(t *testing.T, b []byte, recs ...Record) EndVerdict {
+	t.Helper()
+	var run struct{ Run mapper.Run }
+	if err := json.Unmarshal(b, &run.Run); err != nil {
+		t.Fatal(err)
+	}
+	m := map[string]Record{}
+	for _, r := range recs {
+		m[r.MAC] = r
+	}
+	out := Judge(&run.Run, m)
+	if len(out) != 1 {
+		t.Fatalf("%d ends", len(out))
+	}
+	return out[0]
+}
+
+func TestVerdicts(t *testing.T) {
+	f1, f2 := rec(h1, on("F1")), rec(h2, on("F2"))
+	cases := []struct {
+		name    string
+		tail    Record
+		outcome string
+		matched string
+		pairs   [][2]int
+		want    string
+		expect  string
+	}{
+		{"right head", rec(t1, on("F1")), "matched", "CB-1", [][2]int{{1, 1}}, Correct, ExpectMatch},
+		{"wrong head", rec(t1, on("F1")), "matched", "CB-2", [][2]int{{1, 1}}, Wrong, ExpectMatch},
+		{"missed", rec(t1, on("F1")), "no_match", "", nil, Missed, ExpectMatch},
+		{"undecided", rec(t1, on("F1")), "inconclusive", "", nil, Undecided, ExpectMatch},
+		{"no head reads it", rec(t1, on("F9")), "no_match", "", nil, Correct, ExpectNoMatch},
+		{"matched what it should not", rec(t1, on("F9")), "matched", "CB-1", [][2]int{{1, 1}}, Wrong, ExpectNoMatch},
+		{"on nothing", rec(t1, ChannelRecord{}), "inconclusive", "", nil, Correct, ExpectInconclusive},
+		{"twin on a head, matched", rec(t1, twin("F3", "F1")), "matched", "CB-1", [][2]int{{1, 1}}, Wrong, ExpectInconclusive},
+	}
+	for _, c := range cases {
+		v := judgeOne(t, runJSON(t, 1, c.outcome, c.matched, c.pairs), f1, f2, c.tail)
+		if v.Verdict != c.want || v.Expected.Kind != c.expect {
+			t.Errorf("%s: %s / %s, want %s / %s (%s)", c.name, v.Expected.Kind, v.Verdict, c.expect, c.want, v.Note)
+		}
+	}
+}
+
+func twin(name, of string) ChannelRecord {
+	r := on(name)
+	r.Twins = []string{of}
+	return r
+}
+
+func TestSourceOff(t *testing.T) {
+	v := judgeOne(t, runJSON(t, 1, "inconclusive", "", nil), rec(h1, off("F1")), rec(h2, on("F2")), rec(t1, off("F1")))
+	if v.Expected.Kind != ExpectInconclusive || v.Verdict != Correct {
+		t.Fatalf("%s / %s", v.Expected.Kind, v.Verdict)
+	}
+}
+
+func TestOnTwoHeads(t *testing.T) {
+	v := judgeOne(t, runJSON(t, 1, "matched", "CB-1", [][2]int{{1, 1}}), rec(h1, on("F1")), rec(h2, on("F1")), rec(t1, on("F1")))
+	if v.Expected.Kind != ExpectInconclusive || v.Verdict != Wrong {
+		t.Fatalf("%s / %s", v.Expected.Kind, v.Verdict)
+	}
+}
+
+func TestThreePhaseChannels(t *testing.T) {
+	heads := []Record{rec(h1, on("A.L1"), on("A.L2"), on("A.L3")), rec(h2, on("B.L1"), on("B.L2"), on("B.L3"))}
+	tail := rec(t1, on("A.L1"), on("A.L3"), on("A.L2")) // L2 and L3 swapped at the tail
+	right := judgeOne(t, runJSON(t, 3, "matched", "CB-1", [][2]int{{1, 1}, {2, 3}, {3, 2}}), append(heads, tail)...)
+	if right.Verdict != Correct || right.ChannelOK == nil || !*right.ChannelOK {
+		t.Fatalf("right channels: %s %s", right.Verdict, right.Note)
+	}
+	wrong := judgeOne(t, runJSON(t, 3, "matched", "CB-1", [][2]int{{1, 1}, {2, 2}, {3, 3}}), append(heads, tail)...)
+	if wrong.Verdict != Wrong || *wrong.ChannelOK {
+		t.Fatalf("wrong channels: %s %s", wrong.Verdict, wrong.Note)
+	}
+}
+
+func TestRealDevice(t *testing.T) {
+	v := judgeOne(t, runJSON(t, 1, "matched", "CB-1", [][2]int{{1, 1}}), rec(h1, on("F1")), rec(t1, on("F1")))
+	if v.Verdict != Unknown {
+		t.Fatalf("%s", v.Verdict)
+	}
+}
+
+func TestTwoTailsOnOneLine(t *testing.T) {
+	// Two tails on F1 with one head on it: a head matches one tail only.
+	b := runJSON(t, 1, "inconclusive", "", nil)
+	var run struct{ Run mapper.Run }
+	if err := json.Unmarshal(b, &run.Run); err != nil {
+		t.Fatal(err)
+	}
+	other := run.Run.Devices[2]
+	other.Channels = append(other.Channels[:0:0], other.Channels...)
+	other.DeviceID = "02-53-49-00-00-11"
+	for i := range other.Channels {
+		other.Channels[i].CableEnd.ID, other.Channels[i].CableEnd.Name = "DB-2", "DB-2"
+	}
+	run.Run.Devices = append(run.Run.Devices, other)
+	m := map[string]Record{h1: rec(h1, on("F1")), h2: rec(h2, on("F2")), t1: rec(t1, on("F1")), "02-53-49-00-00-11": rec("02-53-49-00-00-11", on("F1"))}
+	v := Judge(&run.Run, m)[0]
+	if v.Expected.Kind != ExpectInconclusive || v.Verdict != Correct {
+		t.Fatalf("%s / %s: %s", v.Expected.Kind, v.Verdict, v.Expected.Why)
+	}
+}

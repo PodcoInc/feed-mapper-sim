@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
-import type { Site, SiteCableEnd, SiteDomain } from '../api/types';
+import type { Site, SiteDomain } from '../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../components/ui';
 
 /**
- * The app backend's sites (design §6): external id, name, which app users may enter, and the cable
- * ends (breakers, panel feeds) to pick from when installing. Making a site does not call
- * mapper-server: its domain appears when the first device is assigned.
+ * The app backend's sites (design §6): external id, name, which app users may enter; open one for
+ * its cable ends and their wires. Making a site does not call mapper-server: its domain appears
+ * when the first device is assigned.
  */
 export default function SitesPage() {
   const [sites, setSites] = useState<Site[] | null>(null);
@@ -31,7 +32,23 @@ export default function SitesPage() {
       ) : sites.length === 0 ? (
         <p className="text-sm text-gray-500 dark:text-gray-400">No sites yet.</p>
       ) : (
-        sites.map((s) => <SiteCard key={s.external_id} site={s} onChange={() => void reload()} />)
+        <Card>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
+                <th className="pr-4 pb-1 font-medium">Site</th>
+                <th className="pr-4 pb-1 font-medium">Members</th>
+                <th className="pr-4 pb-1 font-medium">Cable ends</th>
+                <th className="pb-1 font-medium">On mapper-server</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sites.map((s) => (
+                <SiteRow key={s.external_id} site={s} />
+              ))}
+            </tbody>
+          </table>
+        </Card>
       )}
     </div>
   );
@@ -92,154 +109,40 @@ function NewSite({ onDone }: { onDone: () => void }) {
   );
 }
 
-function SiteCard({ site, onChange }: { site: Site; onChange: () => void }) {
-  const [name, setName] = useState(site.name);
-  const [members, setMembers] = useState(site.members.join(', '));
-  const [ends, setEnds] = useState<SiteCableEnd[]>(site.cable_ends);
+function SiteRow({ site }: { site: Site }) {
   const [domain, setDomain] = useState<SiteDomain | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
   useEffect(() => {
     sim
       .siteDomain(site.external_id)
       .then(setDomain)
       .catch(() => setDomain(null));
   }, [site.external_id]);
-
-  const dirty =
-    name !== site.name || members !== site.members.join(', ') || JSON.stringify(ends) !== JSON.stringify(site.cable_ends);
-
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await sim.updateSite(site.external_id, { name: name.trim(), members: splitList(members), cable_ends: ends });
-      onChange();
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const remove = async () => {
-    if (
-      !window.confirm(
-        `Delete site ${site.external_id} from the simulator? Only the simulator's record goes: on mapper-server its domain, assignments and results stay.`,
-      )
-    )
-      return;
-    try {
-      await sim.deleteSite(site.external_id);
-      onChange();
-    } catch (e) {
-      setError(errorText(e));
-    }
-  };
-  const setEnd = (i: number, p: Partial<SiteCableEnd>) => setEnds(ends.map((e, k) => (k === i ? { ...e, ...p } : e)));
-
+  const heads = site.cable_ends.filter((e) => e.side === 'head').length;
+  const tails = site.cable_ends.filter((e) => e.side === 'tail').length;
   return (
-    <Card
-      header={
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="font-semibold text-gray-900 dark:text-white">{site.external_id}</span>
-          {domain === null ? (
-            <Badge tone="gray">domain: ?</Badge>
-          ) : domain.exists ? (
-            <Badge tone="success" title={`config_version ${domain.config_version}`}>
-              domain on mapper-server · {domain.devices} device{domain.devices === 1 ? '' : 's'}
-            </Badge>
-          ) : (
-            <Badge tone="warning" title="mapper-server makes it when the first device is assigned">
-              no domain on mapper-server yet
-            </Badge>
-          )}
-          <span className="ml-auto flex gap-2">
-            <Button size="xs" disabled={!dirty} loading={busy} onClick={() => void save()}>
-              Save
-            </Button>
-            <Button
-              size="xs"
-              variant="secondary"
-              disabled={!dirty}
-              onClick={() => {
-                setName(site.name);
-                setMembers(site.members.join(', '));
-                setEnds(site.cable_ends);
-              }}
-            >
-              Undo
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => void remove()}>
-              Delete
-            </Button>
-          </span>
-        </div>
-      }
-    >
-      <div className="space-y-4 text-sm">
-        <div className="flex flex-wrap gap-3">
-          <label className="flex flex-col gap-1">
-            Name
-            <input className={`${inputClass} w-56`} value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <label className="flex flex-col gap-1">
-            Members (user ids)
-            <input className={`${inputClass} w-72`} value={members} onChange={(e) => setMembers(e.target.value)} />
-          </label>
-        </div>
-        <div>
-          <div className="mb-1 font-medium text-gray-700 dark:text-gray-200">Cable ends to pick from</div>
-          <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
-            Like the breakers and panel feeds on the app&apos;s panel twin. Side and phases only preselect choices when installing.
-          </p>
-          <table className="text-sm">
-            <thead>
-              <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
-                <th className="pr-2 pb-1 font-medium">External id</th>
-                <th className="pr-2 pb-1 font-medium">Name</th>
-                <th className="pr-2 pb-1 font-medium">Side</th>
-                <th className="pr-2 pb-1 font-medium">Phases</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {ends.map((e, i) => (
-                <tr key={i}>
-                  <td className="pr-2 pb-1">
-                    <input className={`${inputClass} w-32`} value={e.external_id} onChange={(ev) => setEnd(i, { external_id: ev.target.value })} />
-                  </td>
-                  <td className="pr-2 pb-1">
-                    <input className={`${inputClass} w-48`} value={e.name} onChange={(ev) => setEnd(i, { name: ev.target.value })} />
-                  </td>
-                  <td className="pr-2 pb-1">
-                    <select className={inputClass} value={e.side ?? ''} onChange={(ev) => setEnd(i, { side: ev.target.value as SiteCableEnd['side'] })}>
-                      <option value="">either</option>
-                      <option value="head">head</option>
-                      <option value="tail">tail</option>
-                    </select>
-                  </td>
-                  <td className="pr-2 pb-1">
-                    <select className={inputClass} value={e.phases} onChange={(ev) => setEnd(i, { phases: Number(ev.target.value) as 1 | 3 })}>
-                      <option value={1}>1</option>
-                      <option value={3}>3</option>
-                    </select>
-                  </td>
-                  <td className="pb-1">
-                    <Button size="xs" variant="ghost" onClick={() => setEnds(ends.filter((_, k) => k !== i))}>
-                      Remove
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <Button size="xs" variant="soft" className="mt-1" onClick={() => setEnds([...ends, { external_id: '', name: '', side: '', phases: 1 }])}>
-            Add a cable end
-          </Button>
-        </div>
-        {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
-      </div>
-    </Card>
+    <tr className="border-t border-gray-100 dark:border-gray-800">
+      <td className="py-2 pr-4">
+        <Link to={`/sites/${encodeURIComponent(site.external_id)}`} className="font-medium text-brand-600 hover:underline dark:text-brand-400">
+          {site.name}
+        </Link>{' '}
+        <span className="font-mono text-xs text-gray-500">{site.external_id}</span>
+      </td>
+      <td className="py-2 pr-4">{site.members.join(', ') || '—'}</td>
+      <td className="py-2 pr-4">
+        {heads} head{heads === 1 ? '' : 's'} · {tails} tail{tails === 1 ? '' : 's'}
+        {site.cable_ends.length > heads + tails ? ` · ${site.cable_ends.length - heads - tails} either` : ''}
+      </td>
+      <td className="py-2">
+        {domain === null ? (
+          <Badge tone="gray">?</Badge>
+        ) : domain.exists ? (
+          <Badge tone="success">
+            domain · {domain.devices} device{domain.devices === 1 ? '' : 's'}
+          </Badge>
+        ) : (
+          <Badge tone="warning">no domain yet</Badge>
+        )}
+      </td>
+    </tr>
   );
 }

@@ -28,7 +28,7 @@ type Store struct {
 	sources map[string]*Source
 	// OnChange is called after a source changes (devices read the new one).
 	OnChange func(name string)
-	// UsedBy lists the channels using a source ("MAC:chN").
+	// UsedBy lists the wires on a source ("SITE: CABLE-END L1").
 	UsedBy func(name string) []string
 }
 
@@ -69,10 +69,55 @@ func (s *Store) Get(name string) *Source {
 	if !ok {
 		return nil
 	}
+	return copyOf(src)
+}
+
+func copyOf(src *Source) *Source {
 	c := *src
 	c.Harmonics = append([]Harmonic(nil), src.Harmonics...)
 	c.Load.Steps = append([]Step(nil), src.Load.Steps...)
+	if src.On != nil {
+		on := *src.On
+		c.On = &on
+	}
 	return &c
+}
+
+// Twins are the other sources with the same parameters: lines a run cannot
+// tell from this one.
+func (s *Store) Twins(name string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	src, ok := s.sources[name]
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, o := range s.listLocked() {
+		if o.Name != name && src.SameAs(o) {
+			out = append(out, o.Name)
+		}
+	}
+	return out
+}
+
+// Copy makes a new source with from's parameters; a varying load gets a
+// seed of its own (taken from the new name), so the copy looks alike but is
+// another line.
+func (s *Store) Copy(from, name string) (Source, error) {
+	src := s.Get(from)
+	if src == nil {
+		return Source{}, ErrNotFound
+	}
+	src.Name = name
+	if src.Load.Kind == "random" {
+		src.Load.Seed = 0
+	}
+	made, err := s.Create(*src, "")
+	if err != nil {
+		return Source{}, err
+	}
+	return made[0], nil
 }
 
 // Listed is a source as listed: with who uses it and what to look at.
@@ -80,6 +125,8 @@ type Listed struct {
 	Source
 	UsedBy   []string `json:"used_by"`
 	Warnings []string `json:"warnings"`
+	// Twins: other sources with the same parameters.
+	Twins []string `json:"twins"`
 }
 
 // List is every source, by name.
@@ -89,17 +136,15 @@ func (s *Store) List() []Listed {
 	s.mu.RUnlock()
 	out := make([]Listed, 0, len(list))
 	for _, src := range list {
-		l := Listed{Source: *src, UsedBy: []string{}, Warnings: []string{}}
+		l := Listed{Source: *src, UsedBy: []string{}, Warnings: []string{}, Twins: []string{}}
 		if s.UsedBy != nil {
 			l.UsedBy = s.UsedBy(src.Name)
 		}
 		for _, o := range list {
 			if o.Name != src.Name && src.SameAs(o) {
 				l.Warnings = append(l.Warnings, fmt.Sprintf("the same line as %s: a run cannot tell them apart", o.Name))
+				l.Twins = append(l.Twins, o.Name)
 			}
-		}
-		if src.Load.Kind == "constant" {
-			l.Warnings = append(l.Warnings, "a constant load: hard to tell from another constant load of the same size")
 		}
 		out = append(out, l)
 	}

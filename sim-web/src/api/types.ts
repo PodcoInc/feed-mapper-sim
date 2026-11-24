@@ -17,18 +17,11 @@ export interface DeviceStats {
   server_errors: number;
 }
 
-/** What one CT reads (simdevice.Channel). */
-export interface SimChannel {
-  /** The signal source (line) it reads; empty: no current. */
-  source: string;
-  /** Off: about 0 A, the source kept (a breaker tripped). */
-  current: boolean;
-  /** A wrong CT ratio, or part of the current. */
-  scale: number;
-  /** Clamped the wrong way round. */
-  invert: boolean;
-  /** auto | no_match | inconclusive | match:MAC:chN */
-  expect: string;
+/** A wire a CT is on: wire 1–3 (L1–L3) of a site's cable end (simdevice.Clamp). */
+export interface Clamp {
+  site: string;
+  cable_end: string;
+  wire: number;
 }
 
 /** A device's own measurement error (simdevice.Errors). */
@@ -47,7 +40,10 @@ export interface SimDevice {
   mac: string;
   label?: string;
   power: boolean;
-  channels: Three<SimChannel>;
+  /** What each CT is actually on (null: nothing). */
+  clamps: Three<Clamp | null>;
+  /** What the app's assignment says each channel is on. */
+  assigned: Three<Clamp | null>;
   errors: SimErrors;
   battery: number;
   has_token: boolean;
@@ -84,6 +80,8 @@ export interface SourceLoad {
 /** A signal source: one line's current (sources.Source). */
 export interface SignalSource {
   name: string;
+  /** Off: a tripped breaker; every wire on it reads nothing. */
+  on: boolean;
   freq_hz: number;
   rms_a: number;
   phase_deg: number;
@@ -92,9 +90,11 @@ export interface SignalSource {
 }
 
 export interface ListedSource extends SignalSource {
-  /** Channels on it, "MAC:chN". */
+  /** Wires carrying it, "SITE: CABLE-END L1". */
   used_by: string[];
   warnings: string[];
+  /** Other sources with the same parameters: a run cannot tell them apart. */
+  twins: string[];
 }
 
 export interface SourcePreview {
@@ -166,6 +166,17 @@ export interface SiteCableEnd {
   name: string;
   side?: 'head' | 'tail' | '';
   phases: 1 | 3;
+  /** The simulator's: one per phase (L1, L2, L3). */
+  wires?: Wire[];
+}
+
+/** A conductor of a cable end: the source it carries and what this end alone adds. */
+export interface Wire {
+  source: string;
+  scale?: number;
+  invert?: boolean;
+  noise_a?: number;
+  delay_us?: number;
 }
 
 /** A site of the app's backend (the sim-server). */
@@ -184,3 +195,51 @@ export interface SiteDomain {
   config_version?: number;
   devices: number;
 }
+
+/** A cable end as mapper-server shows it (the verdict's copy). */
+export interface VerdictEnd {
+  id: string;
+  side: 'head' | 'tail';
+  device_id: string;
+  external_id: string;
+  name: string;
+  user?: { id: string; name?: string };
+}
+
+export type VerdictKind = 'wrong' | 'missed' | 'undecided' | 'unexpected' | 'correct' | 'unknown';
+
+/** The simulator's verdict on one tail end. */
+export interface EndVerdict {
+  cable_end: VerdictEnd;
+  expected: { kind: 'match' | 'no_match' | 'inconclusive' | 'unknown'; head?: VerdictEnd; pairs?: [number, number][]; why: string };
+  outcome: string;
+  reason: string | null;
+  matched_end: VerdictEnd | null;
+  pairs?: [number, number][];
+  verdict: VerdictKind;
+  channel_ok?: boolean;
+  note: string;
+}
+
+export interface RunVerdict {
+  run_id: string;
+  domain: string;
+  user: { id: string; name?: string };
+  state: string;
+  queued_at: string;
+  failure_reason?: string | null;
+  counts: Record<VerdictKind, number>;
+  ends: EndVerdict[];
+}
+
+export interface VerdictSummary {
+  run_id: string;
+  user: { id: string; name?: string };
+  state: string;
+  queued_at: string;
+  tail_device_ids: string[];
+  failure_reason?: string | null;
+  counts?: Record<VerdictKind, number>;
+  error?: string;
+}
+

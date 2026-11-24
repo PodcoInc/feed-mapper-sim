@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
-import type { ListedSource, SimChannel, SimDevice, SimErrors, Three } from '../api/types';
-import { useSources } from '../context/useSources';
+import type { Site, SimDevice, SimErrors, Three } from '../api/types';
+import { sameClamp, sourceOf } from '../app/clamps';
 import { useSim } from '../context/SimContext';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner, Toggle, type Tone } from '../components/ui';
 
@@ -35,7 +35,10 @@ export default function DevicesPage() {
   const { devices, devicesLoaded, me } = useSim();
   const [error, setError] = useState<string | null>(null);
   const list = useMemo(() => [...devices.values()].sort((a, b) => a.mac.localeCompare(b.mac)), [devices]);
-  const { sources } = useSources();
+  const [sites, setSites] = useState<Site[]>([]);
+  useEffect(() => {
+    sim.sites().then(setSites).catch(() => setSites([]));
+  }, []);
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
@@ -52,11 +55,12 @@ export default function DevicesPage() {
             ) : (
               'Device approvals'
             )}{' '}
-            page. Each channel reads a{' '}
+            page. What each CT reads is set when it is installed in the app: it is clamped on the wires of the cable end it was
+            assigned to, each wire carrying a{' '}
             <Link className="text-brand-600 hover:underline dark:text-brand-400" to="/sources">
               signal source
             </Link>
-            : channels on the same source read the same line, each through its device's own small error, so they should match.
+            . A device not installed reads nothing.
           </p>
         </div>
       </div>
@@ -71,7 +75,7 @@ export default function DevicesPage() {
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
           {list.map((d) => (
-            <DeviceCard key={d.mac} d={d} all={list} sources={sources ?? []} onError={setError} />
+            <DeviceCard key={d.mac} d={d} sites={sites} onError={setError} />
           ))}
         </div>
       )}
@@ -122,7 +126,7 @@ function NewDevice({ taken, onError }: { taken: Set<string>; onError: (e: string
   );
 }
 
-function DeviceCard({ d, all, sources, onError }: { d: SimDevice; all: SimDevice[]; sources: ListedSource[]; onError: (e: string | null) => void }) {
+function DeviceCard({ d, sites, onError }: { d: SimDevice; sites: Site[]; onError: (e: string | null) => void }) {
   const { putDevice, dropDevice, me, setDrawer } = useSim();
   const [busy, setBusy] = useState<string | null>(null);
   const [faults, setFaults] = useState<string[]>([]);
@@ -232,7 +236,7 @@ function DeviceCard({ d, all, sources, onError }: { d: SimDevice; all: SimDevice
           </p>
         ))}
 
-        <Channels d={d} all={all} sources={sources} disabled={busy !== null} save={(channels) => act('channels', () => sim.updateDevice(d.mac, { channels }))} />
+        <Reads d={d} sites={sites} />
 
         <div className="flex flex-wrap items-center gap-4 text-sm">
           <NumberInput label="Battery %" value={d.battery} min={0} max={100} step={1} onSave={(battery) => act('battery', () => sim.updateDevice(d.mac, { battery }))} />
@@ -343,121 +347,34 @@ function NumberInput({
   );
 }
 
-const chName = (mac: string, ch: number) => `${mac}:ch${ch}`;
-
-/** Each channel: the source it reads, current on/off, scale, inverted, and what the server should conclude. */
-function Channels({
-  d,
-  all,
-  sources,
-  disabled,
-  save,
-}: {
-  d: SimDevice;
-  all: SimDevice[];
-  sources: ListedSource[];
-  disabled: boolean;
-  save: (channels: Three<SimChannel>) => Promise<void>;
-}) {
-  const set = (i: number, c: Partial<SimChannel>) => {
-    const channels = d.channels.map((x, j) => (j === i ? { ...x, ...c } : x)) as Three<SimChannel>;
-    void save(channels);
-  };
-  // Other devices' channels, for "should match …".
-  const targets = all.filter((o) => o.mac !== d.mac).flatMap((o) => [1, 2, 3].map((ch) => ({ o, ch })));
+/** What each CT reads: set by installing in the app (and installation mistakes there); shown only. */
+function Reads({ d, sites }: { d: SimDevice; sites: Site[] }) {
   return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
-          <th className="w-14 pb-1 font-medium">Channel</th>
-          <th className="pb-1 font-medium">Source</th>
-          <th className="w-16 pb-1 font-medium" title="Off: about 0 A, the source kept (a breaker tripped)">
-            Current
-          </th>
-          <th className="w-18 pb-1 font-medium" title="A wrong CT ratio, or part of the current (1: as is)">
-            ×
-          </th>
-          <th className="w-12 pb-1 font-medium" title="Clamped the wrong way round">
-            Inv.
-          </th>
-          <th className="w-28 pb-1 font-medium" title="What the server should conclude: the evidence its result is checked against. auto: from the sources">
-            Expect
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {d.channels.map((c, i) => (
-          <tr key={i}>
-            <td className="py-1 text-gray-700 dark:text-gray-300">ch{i + 1}</td>
-            <td className="py-1 pr-2">
-              <select
-                className={`${inputClass} w-full font-mono`}
-                value={c.source}
-                disabled={disabled}
-                onChange={(e) => set(i, { source: e.target.value })}
-                aria-label={`ch${i + 1} source`}
-              >
-                <option value="">— none</option>
-                {sources.map((s) => (
-                  <option key={s.name} value={s.name}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </td>
-            <td className="py-1">
-              <Toggle
-                on={c.current}
-                label={c.current ? `Turn ch${i + 1}'s current off` : `Turn ch${i + 1}'s current on`}
-                disabled={disabled}
-                onChange={(on) => set(i, { current: on })}
-              />
-            </td>
-            <td className="py-1 pr-2">
-              <ScaleInput value={c.scale} onSave={(scale) => set(i, { scale })} />
-            </td>
-            <td className="py-1">
-              <input type="checkbox" checked={c.invert} disabled={disabled} onChange={(e) => set(i, { invert: e.target.checked })} aria-label={`ch${i + 1} inverted`} />
-            </td>
-            <td className="py-1">
-              <select className={`${inputClass} w-full`} value={c.expect} disabled={disabled} onChange={(e) => set(i, { expect: e.target.value })} aria-label={`ch${i + 1} expected`}>
-                <option value="auto">auto</option>
-                <option value="no_match">no match</option>
-                <option value="inconclusive">can't tell</option>
-                {targets.map(({ o, ch }) => (
-                  <option key={chName(o.mac, ch)} value={`match:${chName(o.mac, ch)}`}>
-                    = {o.label || o.mac.slice(-5)} ch{ch}
-                    {o.channels[ch - 1].source ? ` (${o.channels[ch - 1].source})` : ''}
-                  </option>
-                ))}
-              </select>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function ScaleInput({ value, onSave }: { value: number; onSave: (v: number) => void }) {
-  const [draft, setDraft] = useDraft(String(value));
-  const save = () => {
-    const v = Number(draft);
-    if (Number.isFinite(v) && v > 0 && v <= 100 && v !== value) onSave(v);
-    else setDraft(String(value));
-  };
-  return (
-    <input
-      type="number"
-      className={`${inputClass} w-16`}
-      min={0.01}
-      max={100}
-      step={0.1}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => e.key === 'Enter' && save()}
-    />
+    <div className="text-sm">
+      <div className="mb-1 text-xs text-gray-500 dark:text-gray-400">Reads</div>
+      {d.clamps.every((c) => !c) ? (
+        <p className="text-gray-500">Not installed: its CTs are on nothing and read no current.</p>
+      ) : (
+        <ul className="space-y-0.5">
+          {d.clamps.map((c, i) => (
+            <li key={i} className="flex flex-wrap items-center gap-2">
+              <span className="w-8 text-gray-500">ch{i + 1}</span>
+              {c ? (
+                <>
+                  <Link className="text-brand-600 hover:underline dark:text-brand-400" to={`/sites/${encodeURIComponent(c.site)}`}>
+                    {c.site} / {c.cable_end} L{c.wire}
+                  </Link>
+                  <span className="font-mono text-xs text-gray-500">{sourceOf(sites, c) || 'no source'}</span>
+                </>
+              ) : (
+                <span className="text-gray-500">nothing</span>
+              )}
+              {!sameClamp(c, d.assigned[i]) && <Badge tone="warning">installation mistake</Badge>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

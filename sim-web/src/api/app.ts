@@ -101,14 +101,18 @@ export interface AssignmentBody {
   cable_ends: { external_id: string; name: string; channels: { channel: number; ct: string }[] }[];
 }
 
+/** GET/PUT /devices/{id}/assignment: the domain, its config version and the device's assignment there. */
 export interface Assignment {
-  device_id?: string;
   domain: DomainRef | null;
-  side: 'head' | 'tail' | null;
-  user?: UserRef | null;
-  cable_ends: { external_id: string; name: string; id?: string; channels: { channel: number; ct: string }[] }[];
-  changed?: boolean;
   config_version?: number;
+  assignment: {
+    device_id: string;
+    side: 'head' | 'tail';
+    user?: UserRef | null;
+    cable_ends: { cable_end_id?: string; external_id: string; name: string; channels: { channel: number; ct: string }[] }[];
+  } | null;
+  /** PUT only: whether anything changed. */
+  changed?: boolean;
 }
 
 export type RunState = 'queued' | 'preparing' | 'capturing' | 'uploading' | 'matching' | 'done' | 'failed' | 'cancelled';

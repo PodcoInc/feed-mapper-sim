@@ -7,7 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
+	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"feed-mapper-sim/internal/simdevice"
+	"feed-mapper-sim/internal/sites"
 	"feed-mapper-sim/internal/sources"
 	"feed-mapper-sim/internal/state"
 	"feed-mapper-sim/internal/trace"
@@ -35,60 +37,57 @@ type Manager struct {
 	state   *state.Dir
 	hub     *trace.Hub
 	sources *sources.Store
+	sites   *sites.Store
 	log     zerolog.Logger
 
 	mu      sync.Mutex
 	devices map[string]*simdevice.Device
 	saveMu  sync.Mutex
+
+	// OnCapture is called when a device starts a capture, with its config
+	// at that moment (set before Load).
+	OnCapture func(runID string, cfg simdevice.Config)
 }
 
-// New makes a manager; Load starts the saved devices. env's Source, Trace,
+// New makes a manager; Load starts the saved devices. env's Line, Trace,
 // OnConfig and OnChange are set by the manager.
-func New(env simdevice.Env, st *state.Dir, srcs *sources.Store, hub *trace.Hub, log zerolog.Logger) *Manager {
-	m := &Manager{env: env, state: st, hub: hub, sources: srcs, log: log, devices: map[string]*simdevice.Device{}}
-	m.env.Source = srcs.Get
-	srcs.UsedBy = m.usedBy
-	srcs.OnChange = m.sourceChanged
+func New(env simdevice.Env, st *state.Dir, srcs *sources.Store, siteStore *sites.Store, hub *trace.Hub, log zerolog.Logger) *Manager {
+	m := &Manager{env: env, state: st, hub: hub, sources: srcs, sites: siteStore, log: log, devices: map[string]*simdevice.Device{}}
+	m.env.Line = m.Line
+	srcs.OnChange = func(string) { m.refresh() }
+	siteStore.OnChange = m.refresh
 	return m
 }
 
-// saved is a device as in devices.json, with the fields of before signal
-// sources (conductor labels), read once to carry them over.
-type saved struct {
-	simdevice.Config
-	OldCurrent    *[3]bool `json:"current,omitempty"`
-	OldConductors any      `json:"conductors,omitempty"`
-	OldPPM        *float64 `json:"ppm,omitempty"`
+// Line is what a clamp reads: its wire's source with the wire's adjustments;
+// nil when there is no such wire, no source, or the source is off.
+func (m *Manager) Line(c simdevice.Clamp) *simdevice.Line {
+	w, ok := m.sites.Wire(c.Site, c.CableEnd, c.Wire)
+	if !ok || w.Source == "" {
+		return nil
+	}
+	src := m.sources.Get(w.Source)
+	if src == nil || !src.IsOn() {
+		return nil
+	}
+	return &simdevice.Line{Source: src, Scale: w.Scale, Invert: w.Invert, NoiseA: w.NoiseA, DelayUs: w.DelayUs}
+}
+
+// refresh: sources or wires changed; every device reads them anew at once.
+func (m *Manager) refresh() {
+	for _, d := range m.all() {
+		d.SourcesChanged()
+	}
 }
 
 // Load starts every saved device.
 func (m *Manager) Load() error {
-	var list []saved
+	var list []simdevice.Config
 	if err := m.state.Load(fileName, &list); err != nil {
 		return fmt.Errorf("reading %s: %w", fileName, err)
 	}
-	migrated := false
-	for _, s := range list {
-		cfg := s.Config
-		if s.OldPPM != nil || s.OldConductors != nil {
-			// Conductor labels are not sources: the channels start without one.
-			cfg.Channels = defaultChannels()
-			if s.OldCurrent != nil {
-				for i := range cfg.Channels {
-					cfg.Channels[i].Current = s.OldCurrent[i]
-				}
-			}
-			cfg.Errors = simdevice.DefaultErrors(cfg.MAC)
-			if s.OldPPM != nil {
-				cfg.Errors.ClockPPM = *s.OldPPM
-			}
-			migrated = true
-		}
+	for _, cfg := range list {
 		m.start(cfg)
-	}
-	if migrated {
-		m.save()
-		m.log.Info().Msg("devices.json carried over to signal sources: channels start without a source")
 	}
 	m.log.Info().Int("devices", len(list)).Msg("simulated devices loaded")
 	return nil
@@ -124,6 +123,11 @@ func (m *Manager) start(cfg simdevice.Config) *simdevice.Device {
 		})
 	}
 	env.OnConfig = func(simdevice.Config) { m.save() }
+	env.OnCapture = func(runID string, cfg simdevice.Config) {
+		if m.OnCapture != nil {
+			m.OnCapture(runID, cfg)
+		}
+	}
 	var d *simdevice.Device
 	var last string
 	var lastMu sync.Mutex
@@ -132,7 +136,8 @@ func (m *Manager) start(cfg simdevice.Config) *simdevice.Device {
 			return
 		}
 		s := d.Snapshot()
-		key := fmt.Sprintf("%s/%s/%t/%d/%v/%v/%v", s.State, s.Phase, s.Watched, s.PendingUploads, s.Faults, s.CtConfigOK, s.Power)
+		clamps, _ := json.Marshal([2]any{s.Clamps, s.Assigned})
+		key := fmt.Sprintf("%s/%s/%t/%d/%v/%v/%v/%s", s.State, s.Phase, s.Watched, s.PendingUploads, s.Faults, s.CtConfigOK, s.Power, clamps)
 		lastMu.Lock()
 		changed := key != last
 		last = key
@@ -176,36 +181,6 @@ func (m *Manager) get(mac string) (*simdevice.Device, error) {
 	return d, nil
 }
 
-// usedBy lists the channels ("MAC:chN") on a source.
-func (m *Manager) usedBy(name string) []string {
-	var out []string
-	for _, d := range m.all() {
-		cfg := d.Config()
-		for i, c := range cfg.Channels {
-			if c.Source == name {
-				out = append(out, fmt.Sprintf("%s:ch%d", cfg.MAC, i+1))
-			}
-		}
-	}
-	sort.Strings(out)
-	if out == nil {
-		out = []string{}
-	}
-	return out
-}
-
-// sourceChanged: the devices on it read the new parameters at once.
-func (m *Manager) sourceChanged(name string) {
-	for _, d := range m.all() {
-		for _, c := range d.Config().Channels {
-			if c.Source == name {
-				d.SourcesChanged()
-				break
-			}
-		}
-	}
-}
-
 // View is a device as shown: its snapshot and what to look at.
 type View struct {
 	simdevice.Snapshot
@@ -216,50 +191,20 @@ func (m *Manager) view(s simdevice.Snapshot) View {
 	return View{Snapshot: s, Warnings: m.warnings(s.Config)}
 }
 
-var expectRe = regexp.MustCompile(`^match:([0-9A-F]{2}(?:-[0-9A-F]{2}){5}):ch([1-3])$`)
-
-// warnings: settings that contradict each other, or are likely not meant
-// (design §10).
+// warnings: what is likely not meant (design §10).
 func (m *Manager) warnings(cfg simdevice.Config) []string {
 	out := []string{}
-	others := map[string]simdevice.Config{}
-	for _, d := range m.all() {
-		c := d.Config()
-		others[c.MAC] = c
-	}
-	shares := func(src, self string) bool {
-		for mac, c := range others {
-			for i, ch := range c.Channels {
-				if ch.Source == src && fmt.Sprintf("%s:ch%d", mac, i+1) != self {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	for i, c := range cfg.Channels {
-		self := fmt.Sprintf("%s:ch%d", cfg.MAC, i+1)
+	for i, c := range cfg.Clamps {
 		name := fmt.Sprintf("ch%d", i+1)
-		if c.Source != "" && m.sources.Get(c.Source) == nil {
-			out = append(out, fmt.Sprintf("%s: source %s does not exist", name, c.Source))
-		}
-		switch {
-		case c.Expect == "no_match" && c.Source != "" && shares(c.Source, self):
-			out = append(out, fmt.Sprintf("%s: expected to match nothing, but other channels read %s too", name, c.Source))
-		case strings.HasPrefix(c.Expect, "match:"):
-			mm := expectRe.FindStringSubmatch(c.Expect)
-			if mm == nil {
-				break
-			}
-			o, ok := others[mm[1]]
-			if !ok {
-				out = append(out, fmt.Sprintf("%s: expected to match %s, which is not a simulated device", name, mm[1]))
-				break
-			}
-			var n int
-			fmt.Sscanf(mm[2], "%d", &n)
-			if src := o.Channels[n-1].Source; src != c.Source || src == "" {
-				out = append(out, fmt.Sprintf("%s: expected to match %s:ch%d, which reads another source (%s, not %s)", name, mm[1], n, orNone(src), orNone(c.Source)))
+		if c != nil {
+			w, ok := m.sites.Wire(c.Site, c.CableEnd, c.Wire)
+			switch {
+			case !ok:
+				out = append(out, fmt.Sprintf("%s: %s has no wire L%d on site %s: it reads no current", name, c.CableEnd, c.Wire, c.Site))
+			case w.Source == "":
+				out = append(out, fmt.Sprintf("%s: %s L%d carries no source: it reads no current", name, c.CableEnd, c.Wire))
+			case m.sources.Get(w.Source) == nil:
+				out = append(out, fmt.Sprintf("%s: source %s does not exist", name, w.Source))
 			}
 		}
 		if g := cfg.Errors.GainErrPct[i]; g > 30 || g < -30 {
@@ -270,13 +215,6 @@ func (m *Manager) warnings(cfg simdevice.Config) []string {
 		}
 	}
 	return out
-}
-
-func orNone(s string) string {
-	if s == "" {
-		return "none"
-	}
-	return s
 }
 
 // List is every device, by MAC.
@@ -298,38 +236,6 @@ func (m *Manager) Get(mac string) (View, error) {
 	return m.view(d.Snapshot()), nil
 }
 
-func defaultChannels() [3]simdevice.Channel {
-	var c [3]simdevice.Channel
-	for i := range c {
-		c[i] = simdevice.Channel{Current: true, Scale: 1, Expect: "auto"}
-	}
-	return c
-}
-
-// checkChannels refuses sources that do not exist and malformed settings.
-func (m *Manager) checkChannels(chs [3]simdevice.Channel) error {
-	var problems []string
-	for i, c := range chs {
-		n := fmt.Sprintf("ch%d", i+1)
-		if c.Source != "" && m.sources.Get(c.Source) == nil {
-			problems = append(problems, fmt.Sprintf("%s: no source %q", n, c.Source))
-		}
-		if c.Scale <= 0 || c.Scale > 100 {
-			problems = append(problems, n+": scale is more than 0, at most 100")
-		}
-		switch {
-		case c.Expect == "auto", c.Expect == "no_match", c.Expect == "inconclusive":
-		case expectRe.MatchString(c.Expect):
-		default:
-			problems = append(problems, n+": expect is auto, no_match, inconclusive or match:AA-BB-CC-DD-EE-FF:chN")
-		}
-	}
-	if len(problems) > 0 {
-		return errors.New(strings.Join(problems, "; "))
-	}
-	return nil
-}
-
 func checkErrors(e simdevice.Errors) error {
 	bad := e.ClockPPM < -1000 || e.ClockPPM > 1000 || e.NoiseA < 0 || e.NoiseA > 100
 	for i := 0; i < 3; i++ {
@@ -344,16 +250,15 @@ func checkErrors(e simdevice.Errors) error {
 
 // NewDevice is what POST /sim/v1/devices takes.
 type NewDevice struct {
-	MAC      string                `json:"mac"`
-	Token    string                `json:"token"`
-	Label    string                `json:"label"`
-	Channels *[3]simdevice.Channel `json:"channels"`
-	Errors   *simdevice.Errors     `json:"errors"`
-	Battery  *uint8                `json:"battery"`
+	MAC     string            `json:"mac"`
+	Token   string            `json:"token"`
+	Label   string            `json:"label"`
+	Errors  *simdevice.Errors `json:"errors"`
+	Battery *uint8            `json:"battery"`
 }
 
 // Create starts a new device: without a token it asks to join (approve it in
-// the portal). Its channels read no source until given one.
+// the portal). Its CTs are on nothing until it is installed.
 func (m *Manager) Create(n NewDevice) (View, error) {
 	mac, ok := simdevice.NormalizeMAC(n.MAC)
 	if !ok {
@@ -364,21 +269,14 @@ func (m *Manager) Create(n NewDevice) (View, error) {
 	}
 	cfg := simdevice.Config{
 		MAC: mac, Token: n.Token, Label: n.Label, Power: true,
-		Channels: defaultChannels(),
-		Errors:   simdevice.DefaultErrors(mac),
-		Battery:  85,
-	}
-	if n.Channels != nil {
-		cfg.Channels = fillChannels(*n.Channels)
+		Errors:  simdevice.DefaultErrors(mac),
+		Battery: 85,
 	}
 	if n.Errors != nil {
 		cfg.Errors = *n.Errors
 	}
 	if n.Battery != nil {
 		cfg.Battery = min(*n.Battery, 100)
-	}
-	if err := m.checkChannels(cfg.Channels); err != nil {
-		return View{}, err
 	}
 	if err := checkErrors(cfg.Errors); err != nil {
 		return View{}, err
@@ -388,26 +286,13 @@ func (m *Manager) Create(n NewDevice) (View, error) {
 	return m.view(d.Snapshot()), nil
 }
 
-func fillChannels(chs [3]simdevice.Channel) [3]simdevice.Channel {
-	for i := range chs {
-		if chs[i].Scale == 0 {
-			chs[i].Scale = 1
-		}
-		if chs[i].Expect == "" {
-			chs[i].Expect = "auto"
-		}
-	}
-	return chs
-}
-
 // Patch is what PATCH /sim/v1/devices/{mac} takes; nil fields stay. Errors
 // is {"ideal": true} (all 0), {"default": true} (the device's own again), or
 // the fields to change.
 type Patch struct {
-	Label    *string               `json:"label"`
-	Channels *[3]simdevice.Channel `json:"channels"`
-	Errors   json.RawMessage       `json:"errors"`
-	Battery  *uint8                `json:"battery"`
+	Label   *string         `json:"label"`
+	Errors  json.RawMessage `json:"errors"`
+	Battery *uint8          `json:"battery"`
 }
 
 // Update changes a device's simulated world.
@@ -417,14 +302,6 @@ func (m *Manager) Update(mac string, p Patch) (View, error) {
 		return View{}, err
 	}
 	cur := d.Config()
-	var chs *[3]simdevice.Channel
-	if p.Channels != nil {
-		c := fillChannels(*p.Channels)
-		if err := m.checkChannels(c); err != nil {
-			return View{}, err
-		}
-		chs = &c
-	}
 	var errs *simdevice.Errors
 	if len(p.Errors) > 0 && string(p.Errors) != "null" {
 		var flags struct {
@@ -452,7 +329,7 @@ func (m *Manager) Update(mac string, p Patch) (View, error) {
 		b := min(*p.Battery, 100)
 		p.Battery = &b
 	}
-	d.Update(p.Label, chs, errs, p.Battery)
+	d.Update(p.Label, errs, p.Battery)
 	m.save()
 	return m.view(d.Snapshot()), nil
 }
@@ -515,4 +392,122 @@ func (m *Manager) Delete(mac string) error {
 	m.save()
 	m.hub.Publish(trace.Entry{Source: "sim", Kind: "device_deleted", Device: d.MAC()})
 	return nil
+}
+
+// AssignedEnd is a cable end of an app assignment and its channels, in the
+// order the app listed them.
+type AssignedEnd struct {
+	ExternalID string `json:"external_id"`
+	Channels   []struct {
+		Channel int `json:"channel"`
+	} `json:"channels"`
+}
+
+// AutoClamp clamps a device's CTs as the app assigned them: the first
+// channel listed for a cable end on its L1, the second on L2, the third on L3.
+// Mistakes made before are gone.
+func (m *Manager) AutoClamp(mac, site string, ends []AssignedEnd) {
+	d, err := m.get(mac)
+	if err != nil {
+		return // not a simulated device
+	}
+	var a [3]*simdevice.Clamp
+	for _, e := range ends {
+		for k, c := range e.Channels {
+			if c.Channel >= 1 && c.Channel <= 3 {
+				a[c.Channel-1] = &simdevice.Clamp{Site: site, CableEnd: e.ExternalID, Wire: k + 1}
+			}
+		}
+	}
+	d.SetClamps(a, a)
+	m.save()
+}
+
+// ClearClamps: the device was taken off; its CTs are on nothing.
+func (m *Manager) ClearClamps(mac string) {
+	d, err := m.get(mac)
+	if err != nil {
+		return
+	}
+	d.SetClamps([3]*simdevice.Clamp{}, [3]*simdevice.Clamp{})
+	m.save()
+}
+
+// ErrNotInstalled: installation mistakes need an installed device.
+var ErrNotInstalled = errors.New("the device is not installed: install it in the app first")
+
+// SetClamps makes installation mistakes: what each CT is actually on (nil:
+// nothing), on the site the device is installed at; auto: back to what the
+// app assigned.
+func (m *Manager) SetClamps(mac string, clamps [3]*simdevice.Clamp, auto bool) (View, error) {
+	d, err := m.get(mac)
+	if err != nil {
+		return View{}, err
+	}
+	cfg := d.Config()
+	site := ""
+	for _, a := range cfg.Assigned {
+		if a != nil {
+			site = a.Site
+		}
+	}
+	if site == "" {
+		return View{}, ErrNotInstalled
+	}
+	if auto {
+		clamps = cfg.Assigned
+	}
+	var problems []string
+	for i, c := range clamps {
+		if c == nil {
+			continue
+		}
+		c.Site = site
+		if _, ok := m.sites.Wire(site, c.CableEnd, c.Wire); !ok {
+			problems = append(problems, fmt.Sprintf("ch%d: %s has no wire L%d on site %s", i+1, c.CableEnd, c.Wire, site))
+		}
+	}
+	if len(problems) > 0 {
+		return View{}, errors.New(strings.Join(problems, "; "))
+	}
+	d.SetClamps(clamps, cfg.Assigned)
+	m.save()
+	return m.view(d.Snapshot()), nil
+}
+
+// AppCall follows the app's successful calls that move CTs: an assignment
+// clamps them as assigned; cancelling it or a release takes them off. path is
+// after /api/v1/.
+func (m *Manager) AppCall(method, path string, body []byte) {
+	parts := strings.Split(path, "/")
+	switch {
+	case len(parts) == 3 && parts[0] == "devices" && parts[2] == "assignment":
+		mac, err := url.PathUnescape(parts[1])
+		if err != nil {
+			return
+		}
+		switch method {
+		case http.MethodPut:
+			var a struct {
+				Domain struct {
+					ExternalID string `json:"external_id"`
+				} `json:"domain"`
+				CableEnds []AssignedEnd `json:"cable_ends"`
+			}
+			if json.Unmarshal(body, &a) == nil {
+				m.AutoClamp(mac, a.Domain.ExternalID, a.CableEnds)
+			}
+		case http.MethodDelete:
+			m.ClearClamps(mac)
+		}
+	case method == http.MethodPost && path == "devices/release":
+		var r struct {
+			DeviceIDs []string `json:"device_ids"`
+		}
+		if json.Unmarshal(body, &r) == nil {
+			for _, mac := range r.DeviceIDs {
+				m.ClearClamps(mac)
+			}
+		}
+	}
 }

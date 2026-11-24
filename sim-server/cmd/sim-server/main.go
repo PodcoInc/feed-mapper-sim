@@ -27,6 +27,7 @@ import (
 	"feed-mapper-sim/internal/sources"
 	"feed-mapper-sim/internal/state"
 	"feed-mapper-sim/internal/trace"
+	"feed-mapper-sim/internal/verdict"
 )
 
 func main() {
@@ -67,19 +68,30 @@ func main() {
 		log.Fatal().Err(err).Msg("sources")
 	}
 	hub := trace.New(5000)
-	mgr := devices.New(simdevice.Env{
-		WSURL:          client.DeviceWSURL(),
-		CTMaxCurrent:   client.MaxCurrent,
-		StatusOnChange: true,
-	}, st, srcs, hub, log)
-	if err := mgr.Load(); err != nil {
-		log.Fatal().Err(err).Msg("devices")
-	}
-
 	siteStore, err := sites.Open(st)
 	if err != nil {
 		log.Fatal().Err(err).Msg("sites")
 	}
+	siteStore.SourceExists = func(name string) bool { return srcs.Get(name) != nil }
+	srcs.UsedBy = siteStore.UsedBy
+	mgr := devices.New(simdevice.Env{
+		WSURL:          client.DeviceWSURL(),
+		CTMaxCurrent:   client.MaxCurrent,
+		StatusOnChange: true,
+	}, st, srcs, siteStore, hub, log)
+	answers, err := verdict.OpenLog(st)
+	if err != nil {
+		log.Fatal().Err(err).Msg("runs.jsonl")
+	}
+	mgr.OnCapture = func(runID string, cfg simdevice.Config) {
+		if err := answers.Capture(runID, cfg, verdict.Resolver{Wire: siteStore.Wire, Source: srcs.Get, Twins: srcs.Twins}); err != nil {
+			log.Error().Err(err).Str("run", runID).Msg("recording the answer key")
+		}
+	}
+	if err := mgr.Load(); err != nil {
+		log.Fatal().Err(err).Msg("devices")
+	}
+
 	users, err := appusers.Open(st, client, siteStore, hub, log)
 	if err != nil {
 		log.Fatal().Err(err).Msg("app users")
@@ -102,8 +114,9 @@ func main() {
 		Addr: cfg.Listen,
 		Handler: (&api.Server{
 			Devices: mgr, Sources: srcs, Hub: hub, Auth: signIn, Users: users, Sites: siteStore, Mapper: client,
-			Proxy:  &proxy.Proxy{Target: cfg.Target, Users: users, Hub: hub, Log: log, Client: &http.Client{Timeout: 30 * time.Second}},
-			Target: cfg.Target, PortalURL: cfg.PortalURL, Log: log,
+			Verdicts: &verdict.Service{Log: answers, Mapper: client},
+			Proxy:    &proxy.Proxy{Target: cfg.Target, Users: users, Hub: hub, Log: log, Client: &http.Client{Timeout: 30 * time.Second}, OnSuccess: mgr.AppCall},
+			Target:   cfg.Target, PortalURL: cfg.PortalURL, Log: log,
 		}).Router(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

@@ -1,0 +1,115 @@
+package verdict
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"feed-mapper-sim/internal/mapper"
+)
+
+// Errors the API maps to status codes.
+var (
+	// ErrNoRecord: no simulated device recorded in this run.
+	ErrNoRecord = errors.New("no simulated device recorded in this run")
+)
+
+// NotDone: the run has not ended yet.
+type NotDone struct{ State string }
+
+func (e *NotDone) Error() string { return "the run is " + e.State }
+
+// RunVerdict is the verdict on a run: on each tail end, or why there is none.
+type RunVerdict struct {
+	RunID         string            `json:"run_id"`
+	Domain        string            `json:"domain"`
+	User          mapper.UserRef    `json:"user"`
+	State         string            `json:"state"`
+	QueuedAt      time.Time         `json:"queued_at"`
+	FailureReason *string           `json:"failure_reason,omitempty"`
+	Counts        map[string]int    `json:"counts"`
+	Ends          []EndVerdict      `json:"ends"`
+	Records       map[string]Record `json:"records,omitempty"`
+}
+
+// Service works verdicts out when asked, and keeps those of ended runs
+// (their conclusions do not change).
+type Service struct {
+	Log    *Log
+	Mapper *mapper.Client
+
+	mu    sync.Mutex
+	cache map[string]*RunVerdict
+}
+
+// Run is the verdict on one run, read with the mapping key.
+func (s *Service) Run(ctx context.Context, domain, runID string) (*RunVerdict, error) {
+	recs := s.Log.Run(runID)
+	if recs == nil {
+		return nil, ErrNoRecord
+	}
+	s.mu.Lock()
+	v, ok := s.cache[runID]
+	s.mu.Unlock()
+	if ok && v.Domain == domain {
+		return v, nil
+	}
+	run, err := s.Mapper.Run(ctx, domain, runID)
+	if err != nil {
+		return nil, err
+	}
+	v = &RunVerdict{
+		RunID: run.ID, Domain: run.Domain, User: run.User, State: run.State,
+		QueuedAt: run.QueuedAt, FailureReason: run.FailureReason, Ends: []EndVerdict{}, Records: recs,
+	}
+	switch run.State {
+	case "done":
+		v.Ends = Judge(run, recs)
+	case "failed", "cancelled":
+	default:
+		return nil, &NotDone{State: run.State}
+	}
+	v.Counts = Count(v.Ends)
+	s.mu.Lock()
+	if s.cache == nil {
+		s.cache = map[string]*RunVerdict{}
+	}
+	s.cache[runID] = v
+	s.mu.Unlock()
+	return v, nil
+}
+
+// Summary is a run of a domain with its verdict counts (none until it ends).
+type Summary struct {
+	RunID         string         `json:"run_id"`
+	User          mapper.UserRef `json:"user"`
+	State         string         `json:"state"`
+	QueuedAt      time.Time      `json:"queued_at"`
+	TailDeviceIDs []string       `json:"tail_device_ids"`
+	FailureReason *string        `json:"failure_reason,omitempty"`
+	Counts        map[string]int `json:"counts,omitempty"`
+	Error         string         `json:"error,omitempty"`
+}
+
+// Domain lists the domain's newest runs that simulated devices recorded.
+func (s *Service) Domain(ctx context.Context, domain string, limit int) ([]Summary, error) {
+	runs, err := s.Mapper.Runs(ctx, domain, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := []Summary{}
+	for _, r := range runs {
+		if !s.Log.Has(r.ID) {
+			continue
+		}
+		sum := Summary{RunID: r.ID, User: r.User, State: r.State, QueuedAt: r.QueuedAt, TailDeviceIDs: r.TailDeviceIDs, FailureReason: r.FailureReason}
+		if v, err := s.Run(ctx, domain, r.ID); err == nil {
+			sum.State, sum.Counts = v.State, v.Counts
+		} else if nd := (*NotDone)(nil); !errors.As(err, &nd) {
+			sum.Error = err.Error()
+		}
+		out = append(out, sum)
+	}
+	return out, nil
+}

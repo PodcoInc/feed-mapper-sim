@@ -12,7 +12,7 @@ import { useSim } from '../../context/SimContext';
 
 /**
  * Steps 2, 6 and 8 of the app at one site, as one app user: the devices (live over the
- * WebSocket), warnings, the queue, this user's run; Run mapping, Add a mapper, take off.
+ * WebSocket), warnings, the queue, this user's run; Run mapping, Install a device, take off.
  */
 export default function SitePage() {
   const { user = '', site = '' } = useParams();
@@ -74,7 +74,7 @@ export default function SitePage() {
             Results
           </Link>
           <Button size="sm" variant="secondary" onClick={() => navigate(installUrl)}>
-            + Add a mapper
+            + Install a device
           </Button>
           <Button
             size="sm"
@@ -183,7 +183,7 @@ export default function SitePage() {
               Pick up all
             </Button>
           </div>
-          {state.devices.length === 0 && <p className="text-sm text-gray-500">No mappers at this site.</p>}
+          {state.devices.length === 0 && <p className="text-sm text-gray-500">No devices at this site.</p>}
           <div className="grid gap-3 lg:grid-cols-2">
             {state.devices.map((x) => (
               <DeviceCard
@@ -249,11 +249,11 @@ function ConnProblem({ conn, onReconnect, installUrl }: { conn: Conn; onReconnec
       <Card>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span>
-            mapper-server has no domain for this site yet (GET 404): it makes one when the first mapper is assigned. Add a mapper, then this page
+            mapper-server has no domain for this site yet (GET 404): it makes one when the first device is assigned. Install a device, then this page
             connects.
           </span>
           <Button size="sm" onClick={() => navigate(installUrl)}>
-            + Add a mapper
+            + Install a device
           </Button>
         </div>
       </Card>

@@ -22,6 +22,7 @@ import (
 	"feed-mapper-sim/internal/sites"
 	"feed-mapper-sim/internal/sources"
 	"feed-mapper-sim/internal/trace"
+	"feed-mapper-sim/internal/verdict"
 )
 
 // Server holds what the handlers use.
@@ -34,6 +35,7 @@ type Server struct {
 	Sites     *sites.Store
 	Mapper    *mapper.Client
 	Proxy     *proxy.Proxy
+	Verdicts  *verdict.Service
 	Target    string
 	PortalURL string
 	Log       zerolog.Logger
@@ -74,12 +76,16 @@ func (s *Server) Router() *gin.Engine {
 	v1.POST("/devices/:mac/faults", s.pushFault)
 	v1.DELETE("/devices/:mac/faults", s.device(func(mac string, _ *gin.Context) (devices.View, error) { return s.Devices.ClearFaults(mac) }))
 	v1.DELETE("/devices/:mac", s.deleteDevice)
+	v1.PUT("/devices/:mac/clamps", s.putClamps)
 	v1.GET("/sources", func(c *gin.Context) { c.JSON(http.StatusOK, s.Sources.List()) })
 	v1.POST("/sources", s.createSource)
+	v1.POST("/sources/preview", s.previewDraft)
 	v1.PATCH("/sources/:name", s.patchSource)
 	v1.DELETE("/sources/:name", s.deleteSource)
 	v1.GET("/sources/:name/preview", s.previewSource)
 	v1.GET("/trace", s.trace)
+	v1.GET("/verdicts", s.domainVerdicts)
+	v1.GET("/verdicts/:domain/:run", s.runVerdict)
 
 	r.Any("/app/u/:user/api/v1/*path", s.Auth.Require(), s.Proxy.Handle)
 	return r
@@ -97,6 +103,8 @@ func failFor(c *gin.Context, err error) {
 		fail(c, http.StatusNotFound, "sim_device_not_found", err.Error())
 	case errors.Is(err, devices.ErrExists):
 		fail(c, http.StatusConflict, "sim_device_exists", err.Error())
+	case errors.Is(err, devices.ErrNotInstalled):
+		fail(c, http.StatusConflict, "sim_not_installed", err.Error())
 	case errors.Is(err, devices.ErrBadMAC):
 		fail(c, http.StatusUnprocessableEntity, "sim_mac_invalid", err.Error())
 	case errors.Is(err, sources.ErrNotFound):
@@ -284,8 +292,18 @@ func (s *Server) createSource(c *gin.Context) {
 	var body struct {
 		sources.Source
 		Template string `json:"template"`
+		CopyOf   string `json:"copy_of"`
 	}
 	if !bind(c, &body) {
+		return
+	}
+	if body.CopyOf != "" {
+		made, err := s.Sources.Copy(body.CopyOf, body.Name)
+		if err != nil {
+			failFor(c, err)
+			return
+		}
+		c.JSON(http.StatusCreated, []sources.Source{made})
 		return
 	}
 	made, err := s.Sources.Create(body.Source, body.Template)
@@ -326,6 +344,28 @@ func (s *Server) previewSource(c *gin.Context) {
 		failFor(c, sources.ErrNotFound)
 		return
 	}
+	s.preview(c, src)
+}
+
+// previewDraft previews parameters not saved yet (the body), as they are
+// being edited.
+func (s *Server) previewDraft(c *gin.Context) {
+	var src sources.Source
+	if !bind(c, &src) {
+		return
+	}
+	if src.Name == "" {
+		src.Name = "draft"
+	}
+	src.Defaults()
+	if err := src.Validate(); err != nil {
+		failFor(c, err)
+		return
+	}
+	s.preview(c, &src)
+}
+
+func (s *Server) preview(c *gin.Context, src *sources.Source) {
 	ms, from := 1000, simdevice.NowUs()
 	if v := c.Query("ms"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -344,4 +384,22 @@ func (s *Server) previewSource(c *gin.Context) {
 		from = n
 	}
 	c.JSON(http.StatusOK, sources.MakePreview(src, from, ms))
+}
+
+// putClamps: installation mistakes, {"clamps": [{cable_end, wire} | null ×3]},
+// or {"auto": true} for the clamps the app assigned.
+func (s *Server) putClamps(c *gin.Context) {
+	var body struct {
+		Clamps [3]*simdevice.Clamp `json:"clamps"`
+		Auto   bool                `json:"auto"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	v, err := s.Devices.SetClamps(c.Param("mac"), body.Clamps, body.Auto)
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, v)
 }
