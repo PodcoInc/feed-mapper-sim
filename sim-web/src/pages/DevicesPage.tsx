@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
-import type { SimDevice } from '../api/types';
+import type { ListedSource, SimChannel, SimDevice, SimErrors, Three } from '../api/types';
+import { useSources } from '../context/useSources';
 import { useSim } from '../context/SimContext';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner, Toggle, type Tone } from '../components/ui';
 
@@ -33,8 +35,7 @@ export default function DevicesPage() {
   const { devices, devicesLoaded, me } = useSim();
   const [error, setError] = useState<string | null>(null);
   const list = useMemo(() => [...devices.values()].sort((a, b) => a.mac.localeCompare(b.mac)), [devices]);
-  // Conductors in use, offered when placing a channel.
-  const conductors = useMemo(() => [...new Set(list.flatMap((d) => d.conductors).filter(Boolean))].sort(), [list]);
+  const { sources } = useSources();
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
@@ -51,17 +52,16 @@ export default function DevicesPage() {
             ) : (
               'Device approvals'
             )}{' '}
-            page. Channels on the same conductor read the same current, so they match.
+            page. Each channel reads a{' '}
+            <Link className="text-brand-600 hover:underline dark:text-brand-400" to="/sources">
+              signal source
+            </Link>
+            : channels on the same source read the same line, each through its device's own small error, so they should match.
           </p>
         </div>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       <NewDevice taken={new Set(devices.keys())} onError={setError} />
-      <datalist id="conductors">
-        {conductors.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
       {!devicesLoaded ? (
         <div className="flex justify-center py-12 text-gray-500">
           <Spinner />
@@ -71,7 +71,7 @@ export default function DevicesPage() {
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
           {list.map((d) => (
-            <DeviceCard key={d.mac} d={d} onError={setError} />
+            <DeviceCard key={d.mac} d={d} all={list} sources={sources ?? []} onError={setError} />
           ))}
         </div>
       )}
@@ -122,7 +122,7 @@ function NewDevice({ taken, onError }: { taken: Set<string>; onError: (e: string
   );
 }
 
-function DeviceCard({ d, onError }: { d: SimDevice; onError: (e: string | null) => void }) {
+function DeviceCard({ d, all, sources, onError }: { d: SimDevice; all: SimDevice[]; sources: ListedSource[]; onError: (e: string | null) => void }) {
   const { putDevice, dropDevice, me, setDrawer } = useSim();
   const [busy, setBusy] = useState<string | null>(null);
   const [faults, setFaults] = useState<string[]>([]);
@@ -226,57 +226,19 @@ function DeviceCard({ d, onError }: { d: SimDevice; onError: (e: string | null) 
           </p>
         )}
 
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
-              <th className="w-16 pb-1 font-medium">Channel</th>
-              <th className="w-20 pb-1 font-medium">Current</th>
-              <th className="pb-1 font-medium">Conductor</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[0, 1, 2].map((i) => (
-              <tr key={i}>
-                <td className="py-1 text-gray-700 dark:text-gray-300">ch{i + 1}</td>
-                <td className="py-1">
-                  <Toggle
-                    on={d.current[i]}
-                    label={d.current[i] ? `Turn ch${i + 1}'s current off` : `Turn ch${i + 1}'s current on`}
-                    disabled={busy !== null}
-                    onChange={(on) => {
-                      const current = [...d.current] as SimDevice['current'];
-                      current[i] = on;
-                      void act('current', () => sim.updateDevice(d.mac, { current }));
-                    }}
-                  />
-                </td>
-                <td className="py-1">
-                  <ConductorInput
-                    value={d.conductors[i]}
-                    onSave={(c) => {
-                      const conductors = [...d.conductors] as SimDevice['conductors'];
-                      conductors[i] = c;
-                      return act('conductor', () => sim.updateDevice(d.mac, { conductors }));
-                    }}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {(d.warnings ?? []).map((w) => (
+          <p key={w} className="rounded-lg bg-warning-50 px-3 py-1.5 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+            {w}
+          </p>
+        ))}
+
+        <Channels d={d} all={all} sources={sources} disabled={busy !== null} save={(channels) => act('channels', () => sim.updateDevice(d.mac, { channels }))} />
 
         <div className="flex flex-wrap items-center gap-4 text-sm">
           <NumberInput label="Battery %" value={d.battery} min={0} max={100} step={1} onSave={(battery) => act('battery', () => sim.updateDevice(d.mac, { battery }))} />
-          <NumberInput
-            label="Current ×"
-            title="Multiplies the conductor current this device reads (1: as is)"
-            value={d.scale}
-            min={0.01}
-            max={100}
-            step={0.1}
-            onSave={(scale) => act('scale', () => sim.updateDevice(d.mac, { scale }))}
-          />
         </div>
+
+        <ErrorsPanel d={d} save={(errors) => act('errors', () => sim.updateDevice(d.mac, { errors }))} />
 
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-xs text-gray-500 dark:text-gray-400" title="Applied to the next message it concerns">
@@ -307,8 +269,7 @@ function DeviceCard({ d, onError }: { d: SimDevice; onError: (e: string | null) 
         <p className="text-xs text-gray-500 dark:text-gray-400">
           ct_config {d.stats.ct_configs} · prepares {d.stats.prepares} · captures {d.stats.captures} · aborts {d.stats.aborts} ·
           uploads {d.stats.upload_ok}/{d.stats.uploads_sent} (retries {d.stats.upload_retry}) · watches {d.stats.watches} ·
-          reconnects {d.stats.reconnects} · clock {d.ppm > 0 ? '+' : ''}
-          {d.ppm} ppm
+          reconnects {d.stats.reconnects}
           {d.last_error && <span className="block text-error-700 dark:text-error-300">Last error: {d.last_error}</span>}
         </p>
       </div>
@@ -337,25 +298,6 @@ function LabelInput({ d, onSave }: { d: SimDevice; onSave: (label: string) => Pr
       onBlur={save}
       onKeyDown={(e) => e.key === 'Enter' && save()}
       aria-label="Label"
-    />
-  );
-}
-
-function ConductorInput({ value, onSave }: { value: string; onSave: (c: string) => Promise<void> }) {
-  const [draft, setDraft] = useDraft(value);
-  const save = () => {
-    if (draft.trim() !== value) void onSave(draft.trim());
-  };
-  return (
-    <input
-      className={`${inputClass} w-full font-mono`}
-      list="conductors"
-      placeholder="No conductor: no current"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => e.key === 'Enter' && save()}
-      aria-label="Conductor"
     />
   );
 }
@@ -398,5 +340,188 @@ function NumberInput({
         onKeyDown={(e) => e.key === 'Enter' && save()}
       />
     </label>
+  );
+}
+
+const chName = (mac: string, ch: number) => `${mac}:ch${ch}`;
+
+/** Each channel: the source it reads, current on/off, scale, inverted, and what the server should conclude. */
+function Channels({
+  d,
+  all,
+  sources,
+  disabled,
+  save,
+}: {
+  d: SimDevice;
+  all: SimDevice[];
+  sources: ListedSource[];
+  disabled: boolean;
+  save: (channels: Three<SimChannel>) => Promise<void>;
+}) {
+  const set = (i: number, c: Partial<SimChannel>) => {
+    const channels = d.channels.map((x, j) => (j === i ? { ...x, ...c } : x)) as Three<SimChannel>;
+    void save(channels);
+  };
+  // Other devices' channels, for "should match …".
+  const targets = all.filter((o) => o.mac !== d.mac).flatMap((o) => [1, 2, 3].map((ch) => ({ o, ch })));
+  return (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
+          <th className="w-14 pb-1 font-medium">Channel</th>
+          <th className="pb-1 font-medium">Source</th>
+          <th className="w-16 pb-1 font-medium" title="Off: about 0 A, the source kept (a breaker tripped)">
+            Current
+          </th>
+          <th className="w-18 pb-1 font-medium" title="A wrong CT ratio, or part of the current (1: as is)">
+            ×
+          </th>
+          <th className="w-12 pb-1 font-medium" title="Clamped the wrong way round">
+            Inv.
+          </th>
+          <th className="w-28 pb-1 font-medium" title="What the server should conclude: the evidence its result is checked against. auto: from the sources">
+            Expect
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {d.channels.map((c, i) => (
+          <tr key={i}>
+            <td className="py-1 text-gray-700 dark:text-gray-300">ch{i + 1}</td>
+            <td className="py-1 pr-2">
+              <select
+                className={`${inputClass} w-full font-mono`}
+                value={c.source}
+                disabled={disabled}
+                onChange={(e) => set(i, { source: e.target.value })}
+                aria-label={`ch${i + 1} source`}
+              >
+                <option value="">— none</option>
+                {sources.map((s) => (
+                  <option key={s.name} value={s.name}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </td>
+            <td className="py-1">
+              <Toggle
+                on={c.current}
+                label={c.current ? `Turn ch${i + 1}'s current off` : `Turn ch${i + 1}'s current on`}
+                disabled={disabled}
+                onChange={(on) => set(i, { current: on })}
+              />
+            </td>
+            <td className="py-1 pr-2">
+              <ScaleInput value={c.scale} onSave={(scale) => set(i, { scale })} />
+            </td>
+            <td className="py-1">
+              <input type="checkbox" checked={c.invert} disabled={disabled} onChange={(e) => set(i, { invert: e.target.checked })} aria-label={`ch${i + 1} inverted`} />
+            </td>
+            <td className="py-1">
+              <select className={`${inputClass} w-full`} value={c.expect} disabled={disabled} onChange={(e) => set(i, { expect: e.target.value })} aria-label={`ch${i + 1} expected`}>
+                <option value="auto">auto</option>
+                <option value="no_match">no match</option>
+                <option value="inconclusive">can't tell</option>
+                {targets.map(({ o, ch }) => (
+                  <option key={chName(o.mac, ch)} value={`match:${chName(o.mac, ch)}`}>
+                    = {o.label || o.mac.slice(-5)} ch{ch}
+                    {o.channels[ch - 1].source ? ` (${o.channels[ch - 1].source})` : ''}
+                  </option>
+                ))}
+              </select>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ScaleInput({ value, onSave }: { value: number; onSave: (v: number) => void }) {
+  const [draft, setDraft] = useDraft(String(value));
+  const save = () => {
+    const v = Number(draft);
+    if (Number.isFinite(v) && v > 0 && v <= 100 && v !== value) onSave(v);
+    else setDraft(String(value));
+  };
+  return (
+    <input
+      type="number"
+      className={`${inputClass} w-16`}
+      min={0.01}
+      max={100}
+      step={0.1}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => e.key === 'Enter' && save()}
+    />
+  );
+}
+
+/** The device's own measurement error, folded away: small and always there unless ideal. */
+function ErrorsPanel({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors> | { ideal: true } | { default: true }) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const e = d.errors;
+  const ideal = e.clock_ppm === 0 && e.noise_a === 0 && [...e.gain_err_pct, ...e.phase_err_deg, ...e.offset_a].every((v) => v === 0);
+  const per = (key: 'gain_err_pct' | 'phase_err_deg' | 'offset_a', i: number, v: number) => {
+    const arr = [...e[key]] as Three<number>;
+    arr[i] = v;
+    return save({ [key]: arr });
+  };
+  return (
+    <div className="rounded-xl border border-gray-100 dark:border-gray-800">
+      <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm" aria-expanded={open}>
+        <span className={['text-xs text-gray-500 transition-transform', open ? 'rotate-90' : ''].join(' ')}>▶</span>
+        <span className="font-medium text-gray-800 dark:text-gray-100">Measurement error</span>
+        <span className="text-xs text-gray-500 dark:text-gray-400">
+          {ideal
+            ? 'ideal device'
+            : `clock ${e.clock_ppm > 0 ? '+' : ''}${e.clock_ppm} ppm · gain ${e.gain_err_pct.map((g) => `${g > 0 ? '+' : ''}${g}%`).join(' ')} · noise ${e.noise_a} A`}
+        </span>
+      </button>
+      {open && (
+        <div className="space-y-3 border-t border-gray-100 px-3 py-3 dark:border-gray-800">
+          <div className="flex flex-wrap items-center gap-4">
+            <NumberInput label="Clock (ppm)" value={e.clock_ppm} min={-1000} max={1000} step={1} onSave={(clock_ppm) => save({ clock_ppm })} />
+            <NumberInput label="Noise (A)" value={e.noise_a} min={0} max={100} step={0.01} onSave={(noise_a) => save({ noise_a })} />
+            <Button variant="secondary" size="xs" onClick={() => void save({ ideal: true })} title="Every error 0">
+              Ideal device
+            </Button>
+            <Button variant="ghost" size="xs" onClick={() => void save({ default: true })} title="This device's own small error again">
+              Back to its own
+            </Button>
+          </div>
+          <table className="text-xs">
+            <thead>
+              <tr className="text-left text-gray-500 dark:text-gray-400">
+                <th className="pr-3 pb-1 font-medium" />
+                <th className="pr-3 pb-1 font-medium">Gain (%)</th>
+                <th className="pr-3 pb-1 font-medium">Phase (°)</th>
+                <th className="pb-1 font-medium">Offset (A)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[0, 1, 2].map((i) => (
+                <tr key={i}>
+                  <td className="pr-3 text-gray-700 dark:text-gray-300">ch{i + 1}</td>
+                  <td className="pr-3 py-0.5">
+                    <NumberInput label="" value={e.gain_err_pct[i]} min={-99} max={1000} step={0.1} onSave={(v) => per('gain_err_pct', i, v)} />
+                  </td>
+                  <td className="pr-3 py-0.5">
+                    <NumberInput label="" value={e.phase_err_deg[i]} min={-180} max={180} step={0.1} onSave={(v) => per('phase_err_deg', i, v)} />
+                  </td>
+                  <td className="py-0.5">
+                    <NumberInput label="" value={e.offset_a[i]} min={-100} max={100} step={0.01} onSave={(v) => per('offset_a', i, v)} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }

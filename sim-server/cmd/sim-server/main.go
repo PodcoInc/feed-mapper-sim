@@ -19,6 +19,7 @@ import (
 	"feed-mapper-sim/internal/devices"
 	"feed-mapper-sim/internal/mapper"
 	"feed-mapper-sim/internal/simdevice"
+	"feed-mapper-sim/internal/sources"
 	"feed-mapper-sim/internal/state"
 	"feed-mapper-sim/internal/trace"
 )
@@ -47,12 +48,16 @@ func main() {
 		log.Fatal().Err(err).Msg("state directory")
 	}
 
+	srcs, err := sources.Open(st)
+	if err != nil {
+		log.Fatal().Err(err).Msg("sources")
+	}
 	hub := trace.New(5000)
 	mgr := devices.New(simdevice.Env{
 		WSURL:          client.DeviceWSURL(),
 		CTMaxCurrent:   client.MaxCurrent,
 		StatusOnChange: true,
-	}, st, hub, log)
+	}, st, srcs, hub, log)
 	if err := mgr.Load(); err != nil {
 		log.Fatal().Err(err).Msg("devices")
 	}
@@ -60,7 +65,7 @@ func main() {
 	srv := &http.Server{
 		Addr: cfg.Listen,
 		Handler: (&api.Server{
-			Devices: mgr, Hub: hub, Target: cfg.Target, PortalURL: cfg.PortalURL, Log: log,
+			Devices: mgr, Sources: srcs, Hub: hub, Target: cfg.Target, PortalURL: cfg.PortalURL, Log: log,
 		}).Router(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

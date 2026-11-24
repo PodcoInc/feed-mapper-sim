@@ -17,19 +17,39 @@ export interface DeviceStats {
   server_errors: number;
 }
 
-/** A simulated device (simdevice.Snapshot). */
+/** What one CT reads (simdevice.Channel). */
+export interface SimChannel {
+  /** The signal source (line) it reads; empty: no current. */
+  source: string;
+  /** Off: about 0 A, the source kept (a breaker tripped). */
+  current: boolean;
+  /** A wrong CT ratio, or part of the current. */
+  scale: number;
+  /** Clamped the wrong way round. */
+  invert: boolean;
+  /** auto | no_match | inconclusive | match:MAC:chN */
+  expect: string;
+}
+
+/** A device's own measurement error (simdevice.Errors). */
+export interface SimErrors {
+  clock_ppm: number;
+  gain_err_pct: [number, number, number];
+  phase_err_deg: [number, number, number];
+  offset_a: [number, number, number];
+  noise_a: number;
+}
+
+export type Three<T> = [T, T, T];
+
+/** A simulated device (devices.View). */
 export interface SimDevice {
   mac: string;
   label?: string;
   power: boolean;
-  /** Current on channels 1–3. */
-  current: [boolean, boolean, boolean];
-  /** Conductor of channels 1–3: CTs on the same one read the same current. */
-  conductors: [string, string, string];
+  channels: Three<SimChannel>;
+  errors: SimErrors;
   battery: number;
-  /** Multiplies the conductor current this device reads. */
-  scale: number;
-  ppm: number;
   has_token: boolean;
   state: DeviceState;
   phase: DevicePhase;
@@ -41,6 +61,50 @@ export interface SimDevice {
   pending_uploads: number;
   stats: DeviceStats;
   last_error?: string;
+  /** Settings that contradict each other, or are likely not meant. */
+  warnings?: string[];
+}
+
+export interface Harmonic {
+  order: number;
+  pct: number;
+  phase_deg: number;
+}
+
+export interface SourceLoad {
+  kind: 'constant' | 'random' | 'steps';
+  slot_ms?: number;
+  min_pct?: number;
+  max_pct?: number;
+  seed?: number;
+  period_s?: number;
+  steps?: { at_s: number; pct: number }[];
+}
+
+/** A signal source: one line's current (sources.Source). */
+export interface SignalSource {
+  name: string;
+  freq_hz: number;
+  rms_a: number;
+  phase_deg: number;
+  harmonics: Harmonic[];
+  load: SourceLoad;
+}
+
+export interface ListedSource extends SignalSource {
+  /** Channels on it, "MAC:chN". */
+  used_by: string[];
+  warnings: string[];
+}
+
+export interface SourcePreview {
+  from_us: number;
+  ms: number;
+  wave_hz: number;
+  /** Amps at wave_hz over the first 200 ms at most. */
+  wave: number[];
+  /** RMS amps of each cycle over the whole stretch. */
+  rms: number[];
 }
 
 export interface Me {

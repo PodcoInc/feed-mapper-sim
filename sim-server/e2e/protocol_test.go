@@ -26,6 +26,7 @@ import (
 
 	"feed-mapper-sim/internal/mapper"
 	"feed-mapper-sim/internal/simdevice"
+	"feed-mapper-sim/internal/sources"
 )
 
 func env(name, def string) string {
@@ -137,18 +138,44 @@ type simDev struct {
 	mac string
 }
 
-func startDevice(t *testing.T, client *mapper.Client, conductor string) *simDev {
+// The signal sources of the check: one line per feeder, each varying in its
+// own way. Devices read them while others are being started.
+var (
+	linesMu sync.Mutex
+	lines   = map[string]*sources.Source{}
+)
+
+func line(name string) *sources.Source {
+	linesMu.Lock()
+	defer linesMu.Unlock()
+	if l, ok := lines[name]; ok {
+		return l
+	}
+	l := &sources.Source{Name: name, RmsA: 20}
+	l.Defaults()
+	lines[name] = l
+	return l
+}
+
+// startDevice: channel 1 on the line source, with the device's own small error.
+func startDevice(t *testing.T, client *mapper.Client, source string) *simDev {
 	t.Helper()
 	mac := "02-53-49-E2-" + randHex(1) + "-" + randHex(1)
 	rec := &recorder{}
+	line(source)
 	cfg := simdevice.Config{
-		MAC: mac, Power: true, Current: [3]bool{true, true, true},
-		Conductors: [3]string{conductor, mac + ":ch2", mac + ":ch3"},
-		Battery:    90, Scale: 1, PPM: 12,
+		MAC: mac, Power: true, Battery: 90,
+		Channels: [3]simdevice.Channel{
+			{Source: source, Current: true, Scale: 1, Expect: "auto"},
+			{Current: true, Scale: 1, Expect: "auto"},
+			{Current: true, Scale: 1, Expect: "auto"},
+		},
+		Errors: simdevice.DefaultErrors(mac),
 	}
 	d := simdevice.New(cfg, simdevice.Env{
 		WSURL: client.DeviceWSURL(), CTMaxCurrent: client.MaxCurrent,
-		Trace: rec.add, StatusOnChange: true,
+		Source: line,
+		Trace:  rec.add, StatusOnChange: true,
 	})
 	d.Start()
 	t.Cleanup(d.Stop)
@@ -253,7 +280,7 @@ func tailOutcome(run map[string]any, mac string) (string, string) {
 func TestProtocol(t *testing.T) {
 	client := mapper.New(target, mappingKey)
 	tag := randHex(3)
-	// Two feeders; the tail is on the second.
+	// Two feeders; the tail is on the second (each device reads it with its own error).
 	h1 := startDevice(t, client, "E2E-"+tag+"-F1")
 	h2 := startDevice(t, client, "E2E-"+tag+"-F2")
 	tail := startDevice(t, client, "E2E-"+tag+"-F2")

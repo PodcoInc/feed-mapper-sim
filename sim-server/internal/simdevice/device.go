@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"feed-mapper-sim/internal/sources"
 )
 
 // Config is how a simulated device runs: what it keeps in flash (token) and the
@@ -23,17 +25,40 @@ type Config struct {
 	// Power off: disconnected and not reconnecting; token, unsent captures and
 	// settings are kept.
 	Power bool `json:"power"`
-	// Current on channels 1–3. Off: the channel reads about 0 A (no CT, or a
-	// cable without load).
-	Current [3]bool `json:"current"`
-	// Conductor label of channels 1–3; CTs on the same label read the same
-	// current. Empty: no current.
-	Conductors [3]string `json:"conductors"`
-	Battery    uint8     `json:"battery"`
-	// Scale multiplies the conductor current this device reads (1: as is).
+	// Channels 1–3: which line each CT reads, and how it is installed.
+	Channels [3]Channel `json:"channels"`
+	// The device's own measurement error, applied as it samples.
+	Errors  Errors `json:"errors"`
+	Battery uint8  `json:"battery"`
+}
+
+// Channel is what one CT reads.
+type Channel struct {
+	// Source is the signal source (the line) it reads; empty: no current.
+	Source string `json:"source"`
+	// Current off: it reads about 0 A but keeps its source (a breaker tripped).
+	Current bool `json:"current"`
+	// Scale multiplies what it reads: a wrong CT ratio, or part of the current.
 	Scale float64 `json:"scale"`
-	// PPM is this device's ADC crystal error.
-	PPM float64 `json:"ppm"`
+	// Invert: the CT is clamped the wrong way round.
+	Invert bool `json:"invert"`
+	// Expect is what the server should conclude for this channel: auto,
+	// no_match, inconclusive or match:MAC:chN. The sim-server reads it; the
+	// device does not.
+	Expect string `json:"expect"`
+}
+
+// Errors is a device's measurement error: small, and always there unless the
+// device is ideal.
+type Errors struct {
+	// ClockPPM: the ADC crystal runs fast (+) or slow (−).
+	ClockPPM float64 `json:"clock_ppm"`
+	// Per channel: gain (%), phase (degrees, applied as a delay) and offset (A).
+	GainErrPct  [3]float64 `json:"gain_err_pct"`
+	PhaseErrDeg [3]float64 `json:"phase_err_deg"`
+	OffsetA     [3]float64 `json:"offset_a"`
+	// NoiseA: random noise on each sample (new on every capture).
+	NoiseA float64 `json:"noise_a"`
 }
 
 // Env is what a device needs from its host.
@@ -42,6 +67,8 @@ type Env struct {
 	WSURL string
 	// Trace gets every message in and out, and connection events.
 	Trace func(TraceEvent)
+	// Source looks up a signal source by name (a copy; nil if there is none).
+	Source func(name string) *sources.Source
 	// CTMaxCurrent looks up a CT model's max_current (GET /ct-types).
 	CTMaxCurrent func(model string) (float64, bool)
 	// OnConfig is called when the config changes on its own (a token
@@ -158,8 +185,13 @@ func New(cfg Config, env Env) *Device {
 	if env.OnChange == nil {
 		env.OnChange = func() {}
 	}
-	if cfg.Scale <= 0 {
-		cfg.Scale = 1
+	for i := range cfg.Channels {
+		if cfg.Channels[i].Scale == 0 {
+			cfg.Channels[i].Scale = 1
+		}
+		if cfg.Channels[i].Expect == "" {
+			cfg.Channels[i].Expect = "auto"
+		}
 	}
 	return &Device{
 		env:        env,
@@ -250,30 +282,35 @@ func (d *Device) SetPower(on bool) {
 // Drop closes the connection; the device reconnects.
 func (d *Device) Drop() { signal(d.dropCh) }
 
-// Update changes the physical world: current, conductors, battery, scale,
-// label. A nil field is left as is.
-func (d *Device) Update(label *string, current *[3]bool, conductors *[3]string, battery *uint8, scale *float64) {
+// Update changes the physical world: the channels, the measurement error, the
+// battery, the label. A nil field is left as is.
+func (d *Device) Update(label *string, channels *[3]Channel, errs *Errors, battery *uint8) {
 	d.mu.Lock()
 	if label != nil {
 		d.cfg.Label = *label
 	}
-	if current != nil {
-		d.cfg.Current = *current
+	if channels != nil {
+		d.cfg.Channels = *channels
 	}
-	if conductors != nil {
-		d.cfg.Conductors = *conductors
+	if errs != nil {
+		d.cfg.Errors = *errs
 	}
 	if battery != nil {
 		d.cfg.Battery = *battery
 	}
-	if scale != nil && *scale > 0 {
-		d.cfg.Scale = *scale
-	}
 	d.mu.Unlock()
-	if d.env.StatusOnChange && (current != nil || conductors != nil || battery != nil || scale != nil) {
-		signal(d.poke)
+	if channels != nil || errs != nil || battery != nil {
+		d.SourcesChanged()
 	}
 	d.env.OnChange()
+}
+
+// SourcesChanged: what the channels read changed (a source's parameters, say):
+// a status goes now, if the host wants it.
+func (d *Device) SourcesChanged() {
+	if d.env.StatusOnChange {
+		signal(d.poke)
+	}
 }
 
 // PushFault queues a fault for the next message it applies to.
@@ -959,15 +996,21 @@ func (s *session) sampleRate() uint32 {
 	return s.cts.SampleRateHz
 }
 
-// label of channel ch (1–3) as it reads now: empty without current.
-func (d *Device) labelOf(ch uint8) (string, float64) {
+// readingOf is how channel ch (1–3) reads now; nil when it reads no current.
+func (d *Device) readingOf(ch uint8) *reading {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	i := int(ch) - 1
-	if i < 0 || i > 2 || !d.cfg.Current[i] {
-		return "", d.cfg.Scale
+	if i < 0 || i > 2 {
+		d.mu.Unlock()
+		return nil
 	}
-	return d.cfg.Conductors[i], d.cfg.Scale
+	c, e := d.cfg.Channels[i], d.cfg.Errors
+	d.mu.Unlock()
+	var src *sources.Source
+	if c.Current && c.Source != "" && d.env.Source != nil {
+		src = d.env.Source(c.Source)
+	}
+	return newReading(src, c, e, i)
 }
 
 func (d *Device) capturing() bool {
@@ -992,8 +1035,7 @@ func (d *Device) sendStatus(s *session) error {
 	chans := make([]statusChannel, 3)
 	for i := range chans {
 		ch := uint8(i + 1)
-		label, scale := d.labelOf(ch)
-		amps := rmsAmps(label, now-1_000_000, 1_000_000, s.mains(), scale)
+		amps := d.readingOf(ch).rms(now-1_000_000, 1_000_000)
 		chans[i] = statusChannel{ch, uint32(math.Round(amps / d.aPerCountOf(s, ch)))}
 	}
 	d.mu.Lock()
@@ -1025,11 +1067,11 @@ func (d *Device) sendLive(s *session) error {
 	chans := make([]liveChannel, 3)
 	for i := range chans {
 		ch := uint8(i + 1)
-		label, scale := d.labelOf(ch)
+		r := d.readingOf(ch)
 		k := d.aPerCountOf(s, ch)
 		vals := make([]uint32, n)
 		for j := range vals {
-			vals[j] = uint32(math.Round(rmsAmps(label, w.next+int64(j)*window, window, s.mains(), scale) / k))
+			vals[j] = uint32(math.Round(r.rms(w.next+int64(j)*window, window) / k))
 		}
 		chans[i] = liveChannel{ch, vals}
 	}
@@ -1112,12 +1154,12 @@ func (d *Device) onStart(s *session, m *serverMsg, re *uint32) error {
 		scales[i] = d.aPerCountOf(s, ch)
 	}
 	d.set(func() { d.phase = "capturing"; d.prep = nil; d.capturingRun = p.runID })
-	go d.record(s, p, scales, s.sampleRate(), s.mains(), fault, *re)
+	go d.record(s, p, scales, s.sampleRate(), fault, *re)
 	return nil
 }
 
 // record captures for duration_ms, then queues the upload.
-func (d *Device) record(s *session, p *prepared, scales []float64, rate, mains uint32, fault Fault, startID uint32) {
+func (d *Device) record(s *session, p *prepared, scales []float64, rate uint32, fault Fault, startID uint32) {
 	if fault == FaultLate {
 		time.Sleep(lateStart)
 	}
@@ -1139,12 +1181,11 @@ func (d *Device) record(s *session, p *prepared, scales []float64, rate, mains u
 	}
 	n := int(uint64(p.durationMs) * uint64(rate) / 1000)
 	d.mu.Lock()
-	ppm := d.cfg.PPM
+	ppm := d.cfg.Errors.ClockPPM
 	d.mu.Unlock()
 	counts := make([][]int32, len(p.channels))
 	for i, ch := range p.channels {
-		label, scale := d.labelOf(ch)
-		counts[i] = sampleCounts(label, startTs, n, rate, ppm, scales[i], scale, mains)
+		counts[i] = d.readingOf(ch).sample(startTs, n, rate, ppm, scales[i])
 	}
 	payload := encodeSamples(counts)
 	d.set(func() {

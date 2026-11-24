@@ -3,7 +3,10 @@ import { useSim } from '../context/SimContext';
 import { useTheme } from '../context/ThemeContext';
 import { TraceDrawer } from '../trace/TraceDrawer';
 
-const NAV = [{ to: '/devices', label: 'Devices' }];
+const NAV = [
+  { to: '/devices', label: 'Devices' },
+  { to: '/sources', label: 'Signal sources' },
+];
 
 export function Layout() {
   const { me, drawer } = useSim();

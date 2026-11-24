@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"math"
 	"testing"
+
+	"feed-mapper-sim/internal/sources"
 )
 
 func TestNormalizeMAC(t *testing.T) {
@@ -68,24 +70,47 @@ func TestEncodeEnvelope(t *testing.T) {
 	}
 }
 
-func TestWaveSameLabelSameCurrent(t *testing.T) {
-	const tUs = 1_793_608_860_123_456
-	if Amps("A", tUs, 50) != Amps("A", tUs, 50) {
-		t.Fatal("same label, same time, different current")
+func TestReadingAppliesTheDeviceError(t *testing.T) {
+	src := &sources.Source{Name: "F1", RmsA: 20, Load: sources.Load{Kind: "constant"}}
+	src.Defaults()
+	const tUs = 1_793_608_860_123_456.0
+	ideal := newReading(src, Channel{Current: true, Scale: 1}, Errors{}, 0)
+	if ideal.value(tUs) != src.Amps(tUs) {
+		t.Fatal("an ideal device does not read the source as it is")
 	}
-	if Amps("A", tUs, 50) == Amps("B", tUs, 50) {
-		t.Fatal("different labels, same current")
+	if r := ideal.rms(1_793_608_860_000_000, 1_000_000); math.Abs(r-20) > 0.2 {
+		t.Fatalf("rms %v, want 20", r)
 	}
-	if Amps("", tUs, 50) != 0 {
-		t.Fatal("empty label carries current")
+	e := Errors{}
+	e.GainErrPct[0] = 10
+	if g := newReading(src, Channel{Current: true, Scale: 2, Invert: true}, e, 0).value(tUs); math.Abs(g-(-2.2*src.Amps(tUs))) > 1e-9 {
+		t.Fatalf("scale × gain error × invert: %v", g)
 	}
-	// One mains period later the envelope moved only a little.
-	a0, a1 := Amps("A", tUs, 50), Amps("A", tUs+20_000, 50)
-	if math.Abs(a0-a1) >= 0.2*math.Max(math.Abs(a0), 1) {
-		t.Fatalf("%v vs %v", a0, a1)
+	e = Errors{}
+	e.PhaseErrDeg[0] = 18 // a twentieth of a cycle: 1 ms at 50 Hz
+	if d := newReading(src, Channel{Current: true, Scale: 1}, e, 0).value(tUs); math.Abs(d-src.Amps(tUs-1000)) > 1e-9 {
+		t.Fatal("the phase error is not a delay")
 	}
-	if r := rmsAmps("A", tUs, 1_000_000, 50, 1); r < 2 || r > 100 {
-		t.Fatalf("rms %v A out of the expected range", r)
+	if newReading(nil, Channel{}, Errors{OffsetA: [3]float64{0.5}}, 0).value(tUs) != 0.5 {
+		t.Fatal("no source: only the offset")
+	}
+}
+
+func TestDefaultErrors(t *testing.T) {
+	a, b := DefaultErrors("02-53-49-00-00-01"), DefaultErrors("02-53-49-00-00-01")
+	if a != b {
+		t.Fatal("not the same for the same MAC")
+	}
+	if a == DefaultErrors("02-53-49-00-00-02") {
+		t.Fatal("the same for two MACs")
+	}
+	if math.Abs(a.ClockPPM) > 50 || a.NoiseA != 0.02 {
+		t.Fatalf("%+v", a)
+	}
+	for i := 0; i < 3; i++ {
+		if math.Abs(a.GainErrPct[i]) > 0.5 || a.PhaseErrDeg[i] < 0 || a.PhaseErrDeg[i] > 0.5 || math.Abs(a.OffsetA[i]) > 0.05 {
+			t.Fatalf("%+v", a)
+		}
 	}
 }
 

@@ -1,0 +1,246 @@
+// Package sources is the simulator's signal sources: the current on one line,
+// as a function of absolute time. Channels of simulated devices pick a source
+// by name; two channels on the same source read the same line (each through its
+// device's own measurement error), so they should match.
+package sources
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"strings"
+)
+
+// Harmonic is one harmonic of the fundamental.
+type Harmonic struct {
+	Order    int     `json:"order"`     // 2–25
+	Pct      float64 `json:"pct"`       // amplitude, % of the fundamental
+	PhaseDeg float64 `json:"phase_deg"` // its phase
+}
+
+// Step is one level of a steps load: from AtS seconds into each period.
+type Step struct {
+	AtS float64 `json:"at_s"`
+	Pct float64 `json:"pct"`
+}
+
+// Load is how the current varies over time, as a % of RmsA.
+type Load struct {
+	// constant | random | steps
+	Kind string `json:"kind"`
+	// random: a new level every SlotMs, between MinPct and MaxPct, smoothly
+	// joined; Seed picks the levels (0: taken from the source's name).
+	SlotMs int     `json:"slot_ms,omitempty"`
+	MinPct float64 `json:"min_pct,omitempty"`
+	MaxPct float64 `json:"max_pct,omitempty"`
+	Seed   int64   `json:"seed,omitempty"`
+	// steps: Steps repeated every PeriodS seconds.
+	PeriodS float64 `json:"period_s,omitempty"`
+	Steps   []Step  `json:"steps,omitempty"`
+}
+
+// Source is one line's current. Measurement error belongs to the devices that
+// read it, not here.
+type Source struct {
+	Name      string     `json:"name"`
+	FreqHz    float64    `json:"freq_hz"`
+	RmsA      float64    `json:"rms_a"`
+	PhaseDeg  float64    `json:"phase_deg"`
+	Harmonics []Harmonic `json:"harmonics"`
+	Load      Load       `json:"load"`
+}
+
+var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// Defaults fills what is left out.
+func (s *Source) Defaults() {
+	if s.FreqHz == 0 {
+		s.FreqHz = 50
+	}
+	if s.RmsA == 0 {
+		s.RmsA = 20
+	}
+	if s.Harmonics == nil {
+		s.Harmonics = []Harmonic{}
+	}
+	if s.Load.Kind == "" {
+		s.Load.Kind = "random"
+	}
+	switch s.Load.Kind {
+	case "random":
+		if s.Load.SlotMs == 0 {
+			s.Load.SlotMs = 200
+		}
+		if s.Load.MinPct == 0 && s.Load.MaxPct == 0 {
+			s.Load.MinPct, s.Load.MaxPct = 30, 170
+		}
+	case "steps":
+		if s.Load.PeriodS == 0 {
+			s.Load.PeriodS = 10
+		}
+		if len(s.Load.Steps) == 0 {
+			s.Load.Steps = []Step{{AtS: 0, Pct: 100}, {AtS: s.Load.PeriodS / 2, Pct: 20}}
+		}
+	}
+}
+
+// Validate checks the parameters (after Defaults).
+func (s *Source) Validate() error {
+	var problems []string
+	if !nameRe.MatchString(s.Name) {
+		problems = append(problems, "name: 1–64 letters, digits, '.', '_' or '-', starting with a letter or digit")
+	}
+	if s.FreqHz < 40 || s.FreqHz > 70 {
+		problems = append(problems, "freq_hz: 40–70")
+	}
+	if s.RmsA < 0 || s.RmsA > 5000 {
+		problems = append(problems, "rms_a: 0–5000")
+	}
+	for _, h := range s.Harmonics {
+		if h.Order < 2 || h.Order > 25 || h.Pct < 0 || h.Pct > 100 {
+			problems = append(problems, "harmonics: order 2–25, pct 0–100")
+			break
+		}
+	}
+	switch s.Load.Kind {
+	case "constant":
+	case "random":
+		if s.Load.SlotMs < 20 || s.Load.SlotMs > 60_000 {
+			problems = append(problems, "load.slot_ms: 20–60000")
+		}
+		if s.Load.MinPct < 0 || s.Load.MaxPct < s.Load.MinPct || s.Load.MaxPct > 1000 {
+			problems = append(problems, "load: 0 ≤ min_pct ≤ max_pct ≤ 1000")
+		}
+	case "steps":
+		if s.Load.PeriodS <= 0 || s.Load.PeriodS > 3600 {
+			problems = append(problems, "load.period_s: more than 0, at most 3600")
+		}
+		for _, st := range s.Load.Steps {
+			if st.AtS < 0 || st.AtS >= s.Load.PeriodS || st.Pct < 0 || st.Pct > 1000 {
+				problems = append(problems, "load.steps: 0 ≤ at_s < period_s, pct 0–1000")
+				break
+			}
+		}
+	default:
+		problems = append(problems, "load.kind: constant, random or steps")
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+func hash64(s string, k uint64) uint64 {
+	h := uint64(0xcbf29ce484222325)
+	for i := 0; i < len(s); i++ {
+		h = (h ^ uint64(s[i])) * 0x100000001b3
+	}
+	z := h ^ (k * 0x9e3779b97f4a7c15)
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	return z ^ (z >> 31)
+}
+
+// unit is uniform in [0, 1), the same for the same key and k.
+func unit(key string, k uint64) float64 { return float64(hash64(key, k)>>11) / float64(uint64(1)<<53) }
+
+func floorDiv(a, b int64) int64 {
+	q := a / b
+	if a%b != 0 && (a < 0) != (b < 0) {
+		q--
+	}
+	return q
+}
+
+// seedKey is what picks a random load's levels.
+func (s *Source) seedKey() string {
+	if s.Load.Seed != 0 {
+		return fmt.Sprintf("seed:%d", s.Load.Seed)
+	}
+	return "name:" + s.Name
+}
+
+// LoadPct is the load at tUs (µs since the epoch), as a fraction of RmsA.
+func (s *Source) LoadPct(tUs float64) float64 {
+	switch s.Load.Kind {
+	case "random":
+		slotUs := int64(s.Load.SlotMs) * 1000
+		t := int64(math.Floor(tUs))
+		slot := floorDiv(t, slotUs)
+		f := (tUs - float64(slot*slotUs)) / float64(slotUs)
+		key := s.seedKey()
+		level := func(n int64) float64 {
+			return (s.Load.MinPct + (s.Load.MaxPct-s.Load.MinPct)*unit(key, uint64(n))) / 100
+		}
+		smooth := f * f * (3 - 2*f)
+		return level(slot) + (level(slot+1)-level(slot))*smooth
+	case "steps":
+		period := s.Load.PeriodS * 1e6
+		pos := math.Mod(tUs, period) / 1e6
+		if pos < 0 {
+			pos += s.Load.PeriodS
+		}
+		pct := 100.0
+		best := -1.0
+		for _, st := range s.Load.Steps {
+			if st.AtS <= pos && st.AtS > best {
+				best, pct = st.AtS, st.Pct
+			}
+		}
+		if best < 0 { // before the first step: the last one of the previous period
+			for _, st := range s.Load.Steps {
+				if st.AtS > best {
+					best, pct = st.AtS, st.Pct
+				}
+			}
+		}
+		return pct / 100
+	default:
+		return 1
+	}
+}
+
+// cycles is the fundamental's phase at tUs, in cycles, continuous over
+// absolute time: whole seconds and the rest are taken apart so that float64
+// keeps it exact enough for epoch-sized times.
+func (s *Source) cycles(tUs float64) float64 {
+	sec := math.Floor(tUs / 1e6)
+	rest := tUs - sec*1e6
+	whole := math.Mod(s.FreqHz*sec, 1)
+	return whole + s.FreqHz*rest/1e6
+}
+
+// norm makes RmsA the RMS of the whole waveform, harmonics included.
+func (s *Source) norm() float64 {
+	sum := 1.0
+	for _, h := range s.Harmonics {
+		sum += (h.Pct / 100) * (h.Pct / 100)
+	}
+	return math.Sqrt(2) / math.Sqrt(sum)
+}
+
+// Amps is the line's current at tUs (µs since the epoch, fractions allowed).
+func (s *Source) Amps(tUs float64) float64 {
+	if s.RmsA == 0 {
+		return 0
+	}
+	w := 2 * math.Pi * s.cycles(tUs)
+	ph := s.PhaseDeg * math.Pi / 180
+	v := math.Sin(w + ph)
+	for _, h := range s.Harmonics {
+		v += h.Pct / 100 * math.Sin(float64(h.Order)*(w+ph)+h.PhaseDeg*math.Pi/180)
+	}
+	return s.RmsA * s.LoadPct(tUs) * s.norm() * v
+}
+
+// SameAs: the same line in all but name (and so they cannot be told apart).
+func (s *Source) SameAs(o *Source) bool {
+	a, b := *s, *o
+	a.Name, b.Name = "", ""
+	if a.Load.Kind == "random" && a.Load.Seed == 0 || b.Load.Kind == "random" && b.Load.Seed == 0 {
+		// Seeds taken from different names differ.
+		return false
+	}
+	return fmt.Sprint(a) == fmt.Sprint(b)
+}

@@ -1,4 +1,4 @@
-import type { ErrorBody, Me, SimDevice } from './types';
+import type { ErrorBody, ListedSource, Me, SignalSource, SimChannel, SimDevice, SimErrors, SourcePreview, Three } from './types';
 
 export class ApiError extends Error {
   status: number;
@@ -41,17 +41,25 @@ export const sim = {
   me: () => call<Me>('GET', '/sim/v1/me'),
   faults: () => call<string[]>('GET', '/sim/v1/faults'),
   devices: () => call<SimDevice[]>('GET', '/sim/v1/devices'),
-  createDevice: (body: { mac: string; label?: string; conductors?: [string, string, string] }) =>
+  createDevice: (body: { mac: string; label?: string; channels?: Three<SimChannel> }) =>
     call<SimDevice>('POST', '/sim/v1/devices', body),
   updateDevice: (
     mac: string,
-    patch: Partial<Pick<SimDevice, 'label' | 'current' | 'conductors' | 'battery' | 'scale'>>,
+    patch: { label?: string; channels?: Three<SimChannel>; battery?: number; errors?: Partial<SimErrors> | { ideal: true } | { default: true } },
   ) => call<SimDevice>('PATCH', dev(mac), patch),
   power: (mac: string, on: boolean) => call<SimDevice>('POST', `${dev(mac)}/power`, { on }),
   drop: (mac: string) => call<SimDevice>('POST', `${dev(mac)}/drop`),
   pushFault: (mac: string, kind: string) => call<SimDevice>('POST', `${dev(mac)}/faults`, { kind }),
   clearFaults: (mac: string) => call<SimDevice>('DELETE', `${dev(mac)}/faults`),
   deleteDevice: (mac: string) => call<void>('DELETE', dev(mac)),
+  sources: () => call<ListedSource[]>('GET', '/sim/v1/sources'),
+  createSource: (body: Partial<SignalSource> & { name: string; template?: string }) =>
+    call<SignalSource[]>('POST', '/sim/v1/sources', body),
+  updateSource: (name: string, patch: Partial<SignalSource>) =>
+    call<SignalSource>('PATCH', `/sim/v1/sources/${encodeURIComponent(name)}`, patch),
+  deleteSource: (name: string) => call<void>('DELETE', `/sim/v1/sources/${encodeURIComponent(name)}`),
+  preview: (name: string, ms: number, from?: number) =>
+    call<SourcePreview>('GET', `/sim/v1/sources/${encodeURIComponent(name)}/preview?ms=${ms}${from ? `&from=${from}` : ''}`),
 };
 
 /** The ws:// URL of a path on this origin. */

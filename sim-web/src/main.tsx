@@ -5,6 +5,7 @@ import { SimProvider } from './context/SimContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { Layout } from './layout/Layout';
 import DevicesPage from './pages/DevicesPage';
+import SourcesPage from './pages/SourcesPage';
 import './index.css';
 
 const router = createBrowserRouter([
@@ -14,6 +15,7 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/devices" replace /> },
       { path: 'devices', element: <DevicesPage /> },
+      { path: 'sources', element: <SourcesPage /> },
     ],
   },
 ]);

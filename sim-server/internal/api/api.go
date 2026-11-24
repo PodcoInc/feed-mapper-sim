@@ -15,12 +15,14 @@ import (
 
 	"feed-mapper-sim/internal/devices"
 	"feed-mapper-sim/internal/simdevice"
+	"feed-mapper-sim/internal/sources"
 	"feed-mapper-sim/internal/trace"
 )
 
 // Server holds what the handlers use.
 type Server struct {
 	Devices   *devices.Manager
+	Sources   *sources.Store
 	Hub       *trace.Hub
 	Target    string
 	PortalURL string
@@ -40,13 +42,18 @@ func (s *Server) Router() *gin.Engine {
 	v1.GET("/faults", func(c *gin.Context) { c.JSON(http.StatusOK, simdevice.Faults()) })
 	v1.GET("/devices", func(c *gin.Context) { c.JSON(http.StatusOK, s.Devices.List()) })
 	v1.POST("/devices", s.createDevice)
-	v1.GET("/devices/:mac", s.device(func(mac string, _ *gin.Context) (simdevice.Snapshot, error) { return s.Devices.Get(mac) }))
+	v1.GET("/devices/:mac", s.device(func(mac string, _ *gin.Context) (devices.View, error) { return s.Devices.Get(mac) }))
 	v1.PATCH("/devices/:mac", s.patchDevice)
 	v1.POST("/devices/:mac/power", s.power)
-	v1.POST("/devices/:mac/drop", s.device(func(mac string, _ *gin.Context) (simdevice.Snapshot, error) { return s.Devices.Drop(mac) }))
+	v1.POST("/devices/:mac/drop", s.device(func(mac string, _ *gin.Context) (devices.View, error) { return s.Devices.Drop(mac) }))
 	v1.POST("/devices/:mac/faults", s.pushFault)
-	v1.DELETE("/devices/:mac/faults", s.device(func(mac string, _ *gin.Context) (simdevice.Snapshot, error) { return s.Devices.ClearFaults(mac) }))
+	v1.DELETE("/devices/:mac/faults", s.device(func(mac string, _ *gin.Context) (devices.View, error) { return s.Devices.ClearFaults(mac) }))
 	v1.DELETE("/devices/:mac", s.deleteDevice)
+	v1.GET("/sources", func(c *gin.Context) { c.JSON(http.StatusOK, s.Sources.List()) })
+	v1.POST("/sources", s.createSource)
+	v1.PATCH("/sources/:name", s.patchSource)
+	v1.DELETE("/sources/:name", s.deleteSource)
+	v1.GET("/sources/:name/preview", s.previewSource)
 	v1.GET("/trace", s.trace)
 	return r
 }
@@ -65,6 +72,12 @@ func failFor(c *gin.Context, err error) {
 		fail(c, http.StatusConflict, "sim_device_exists", err.Error())
 	case errors.Is(err, devices.ErrBadMAC):
 		fail(c, http.StatusUnprocessableEntity, "sim_mac_invalid", err.Error())
+	case errors.Is(err, sources.ErrNotFound):
+		fail(c, http.StatusNotFound, "sim_source_not_found", err.Error())
+	case errors.Is(err, sources.ErrExists):
+		fail(c, http.StatusConflict, "sim_source_exists", err.Error())
+	case errors.Is(err, sources.ErrInUse):
+		fail(c, http.StatusConflict, "sim_source_in_use", err.Error())
 	default:
 		fail(c, http.StatusUnprocessableEntity, "sim_invalid", err.Error())
 	}
@@ -97,7 +110,7 @@ func (s *Server) me(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"name": "local", "auth": "off", "target": s.Target, "portal_url": s.PortalURL})
 }
 
-func (s *Server) device(fn func(mac string, c *gin.Context) (simdevice.Snapshot, error)) gin.HandlerFunc {
+func (s *Server) device(fn func(mac string, c *gin.Context) (devices.View, error)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		snap, err := fn(c.Param("mac"), c)
 		if err != nil {
@@ -242,4 +255,70 @@ func (s *Server) trace(c *gin.Context) {
 			return
 		}
 	}
+}
+
+func (s *Server) createSource(c *gin.Context) {
+	var body struct {
+		sources.Source
+		Template string `json:"template"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	made, err := s.Sources.Create(body.Source, body.Template)
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, made)
+}
+
+func (s *Server) patchSource(c *gin.Context) {
+	raw, err := c.GetRawData()
+	if err != nil || !json.Valid(raw) {
+		fail(c, http.StatusUnprocessableEntity, "sim_body_invalid", "the body is a JSON object")
+		return
+	}
+	src, err := s.Sources.Update(c.Param("name"), raw)
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, src)
+}
+
+func (s *Server) deleteSource(c *gin.Context) {
+	if err := s.Sources.Delete(c.Param("name")); err != nil {
+		failFor(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// previewSource: ?ms= (default 1000, at most 60000) from ?from= (µs since the
+// epoch; default now).
+func (s *Server) previewSource(c *gin.Context) {
+	src := s.Sources.Get(c.Param("name"))
+	if src == nil {
+		failFor(c, sources.ErrNotFound)
+		return
+	}
+	ms, from := 1000, simdevice.NowUs()
+	if v := c.Query("ms"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 20 || n > 60000 {
+			fail(c, http.StatusBadRequest, "sim_query_invalid", "ms is 20–60000")
+			return
+		}
+		ms = n
+	}
+	if v := c.Query("from"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			fail(c, http.StatusBadRequest, "sim_query_invalid", "from is µs since the epoch")
+			return
+		}
+		from = n
+	}
+	c.JSON(http.StatusOK, sources.MakePreview(src, from, ms))
 }
