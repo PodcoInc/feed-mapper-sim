@@ -13,8 +13,13 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/rs/zerolog"
 
+	"feed-mapper-sim/internal/appusers"
+	"feed-mapper-sim/internal/auth"
 	"feed-mapper-sim/internal/devices"
+	"feed-mapper-sim/internal/mapper"
+	"feed-mapper-sim/internal/proxy"
 	"feed-mapper-sim/internal/simdevice"
+	"feed-mapper-sim/internal/sites"
 	"feed-mapper-sim/internal/sources"
 	"feed-mapper-sim/internal/trace"
 )
@@ -24,6 +29,11 @@ type Server struct {
 	Devices   *devices.Manager
 	Sources   *sources.Store
 	Hub       *trace.Hub
+	Auth      *auth.Auth
+	Users     *appusers.Store
+	Sites     *sites.Store
+	Mapper    *mapper.Client
+	Proxy     *proxy.Proxy
 	Target    string
 	PortalURL string
 	Log       zerolog.Logger
@@ -37,8 +47,23 @@ func (s *Server) Router() *gin.Engine {
 	r.HandleMethodNotAllowed = true
 	r.NoRoute(func(c *gin.Context) { fail(c, http.StatusNotFound, "sim_not_found", "no such endpoint") })
 
-	v1 := r.Group("/sim/v1")
-	v1.GET("/me", s.me)
+	open := r.Group("/sim/v1")
+	open.GET("/me", s.me)
+	open.POST("/login", s.login)
+	open.POST("/logout", s.logout)
+
+	v1 := r.Group("/sim/v1", s.Auth.Require())
+	v1.GET("/app/users", func(c *gin.Context) { c.JSON(http.StatusOK, s.Users.List()) })
+	v1.GET("/app/users/:id", s.getUser)
+	v1.DELETE("/app/users/:id", s.deleteUser)
+	v1.POST("/app/users/:id/token", s.issueToken)
+	v1.DELETE("/app/users/:id/token", s.dropToken)
+	v1.GET("/sites", func(c *gin.Context) { c.JSON(http.StatusOK, s.Sites.List(c.Query("user"))) })
+	v1.POST("/sites", s.createSite)
+	v1.GET("/sites/:id", s.getSite)
+	v1.PATCH("/sites/:id", s.patchSite)
+	v1.DELETE("/sites/:id", s.deleteSite)
+	v1.GET("/sites/:id/domain", s.siteDomain)
 	v1.GET("/faults", func(c *gin.Context) { c.JSON(http.StatusOK, simdevice.Faults()) })
 	v1.GET("/devices", func(c *gin.Context) { c.JSON(http.StatusOK, s.Devices.List()) })
 	v1.POST("/devices", s.createDevice)
@@ -55,6 +80,8 @@ func (s *Server) Router() *gin.Engine {
 	v1.DELETE("/sources/:name", s.deleteSource)
 	v1.GET("/sources/:name/preview", s.previewSource)
 	v1.GET("/trace", s.trace)
+
+	r.Any("/app/u/:user/api/v1/*path", s.Auth.Require(), s.Proxy.Handle)
 	return r
 }
 
@@ -98,16 +125,12 @@ func (s *Server) logRequests() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		c.Next()
-		if c.FullPath() == "/sim/v1/trace" {
+		if c.FullPath() == "/sim/v1/trace" || c.FullPath() == "/app/u/:user/api/v1/*path" {
 			return
 		}
 		s.Log.Debug().Str("method", c.Request.Method).Str("path", c.Request.URL.Path).
 			Int("status", c.Writer.Status()).Dur("took", time.Since(start)).Msg("request")
 	}
-}
-
-func (s *Server) me(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"name": "local", "auth": "off", "target": s.Target, "portal_url": s.PortalURL})
 }
 
 func (s *Server) device(fn func(mac string, c *gin.Context) (devices.View, error)) gin.HandlerFunc {

@@ -7,6 +7,7 @@ const KEEP = 5000;
 
 interface SimContextValue {
   me: Me | null;
+  reloadMe: () => void;
   /** By MAC. */
   devices: Map<string, SimDevice>;
   devicesLoaded: boolean;
@@ -37,9 +38,10 @@ export function SimProvider({ children }: { children: ReactNode }) {
   const [drawer, setDrawerState] = useState(() => ({ open: readDrawerOpen(), device: '' }));
   const buffer = useRef<TraceEntry[]>([]);
 
-  useEffect(() => {
+  const reloadMe = useCallback(() => {
     sim.me().then(setMe).catch(() => setMe(null));
   }, []);
+  useEffect(() => reloadMe(), [reloadMe]);
 
   useEffect(() => {
     let stopped = false;
@@ -133,8 +135,8 @@ export function SimProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ me, devices, devicesLoaded, putDevice, dropDevice, entries, traceConnected, drawer, setDrawer }),
-    [me, devices, devicesLoaded, putDevice, dropDevice, entries, traceConnected, drawer, setDrawer],
+    () => ({ me, reloadMe, devices, devicesLoaded, putDevice, dropDevice, entries, traceConnected, drawer, setDrawer }),
+    [me, reloadMe, devices, devicesLoaded, putDevice, dropDevice, entries, traceConnected, drawer, setDrawer],
   );
   return <SimContext.Provider value={value}>{children}</SimContext.Provider>;
 }

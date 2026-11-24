@@ -5,6 +5,11 @@ import { SimProvider } from './context/SimContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { Layout } from './layout/Layout';
 import DevicesPage from './pages/DevicesPage';
+import HomePage from './pages/HomePage';
+import SitesPage from './pages/SitesPage';
+import InstallPage from './pages/app/InstallPage';
+import RunPage from './pages/app/RunPage';
+import SitePage from './pages/app/SitePage';
 import SourcesPage from './pages/SourcesPage';
 import './index.css';
 
@@ -13,9 +18,14 @@ const router = createBrowserRouter([
     path: '/',
     element: <Layout />,
     children: [
-      { index: true, element: <Navigate to="/devices" replace /> },
+      { index: true, element: <HomePage /> },
+      { path: 'sites', element: <SitesPage /> },
+      { path: 'u/:user/sites/:site', element: <SitePage /> },
+      { path: 'u/:user/sites/:site/install', element: <InstallPage /> },
+      { path: 'u/:user/sites/:site/runs/:runId', element: <RunPage /> },
       { path: 'devices', element: <DevicesPage /> },
       { path: 'sources', element: <SourcesPage /> },
+      { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
 ]);

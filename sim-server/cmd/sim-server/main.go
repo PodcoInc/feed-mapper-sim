@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
@@ -15,16 +16,29 @@ import (
 	"github.com/rs/zerolog"
 
 	"feed-mapper-sim/internal/api"
+	"feed-mapper-sim/internal/appusers"
+	"feed-mapper-sim/internal/auth"
 	"feed-mapper-sim/internal/config"
 	"feed-mapper-sim/internal/devices"
 	"feed-mapper-sim/internal/mapper"
+	"feed-mapper-sim/internal/proxy"
 	"feed-mapper-sim/internal/simdevice"
+	"feed-mapper-sim/internal/sites"
 	"feed-mapper-sim/internal/sources"
 	"feed-mapper-sim/internal/state"
 	"feed-mapper-sim/internal/trace"
 )
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "hash-password" {
+		h, err := auth.Hash(os.Args[2])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(h)
+		return
+	}
 	log := zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.TimeOnly}).With().Timestamp().Logger()
 	if os.Getenv("SIM_LOG_LEVEL") == "debug" {
 		zerolog.SetGlobalLevel(zerolog.DebugLevel)
@@ -62,10 +76,34 @@ func main() {
 		log.Fatal().Err(err).Msg("devices")
 	}
 
+	siteStore, err := sites.Open(st)
+	if err != nil {
+		log.Fatal().Err(err).Msg("sites")
+	}
+	users, err := appusers.Open(st, client, siteStore, hub, log)
+	if err != nil {
+		log.Fatal().Err(err).Msg("app users")
+	}
+	renewCtx, stopRenew := context.WithCancel(context.Background())
+	defer stopRenew()
+	go users.RenewLoop(renewCtx)
+	var signIn *auth.Auth
+	if cfg.Auth {
+		list, err := auth.ParseUsers(cfg.Users)
+		if err != nil {
+			log.Fatal().Err(err).Msg("settings")
+		}
+		signIn = auth.New(true, list)
+	} else {
+		signIn = auth.New(false, nil)
+	}
+
 	srv := &http.Server{
 		Addr: cfg.Listen,
 		Handler: (&api.Server{
-			Devices: mgr, Sources: srcs, Hub: hub, Target: cfg.Target, PortalURL: cfg.PortalURL, Log: log,
+			Devices: mgr, Sources: srcs, Hub: hub, Auth: signIn, Users: users, Sites: siteStore, Mapper: client,
+			Proxy:  &proxy.Proxy{Target: cfg.Target, Users: users, Hub: hub, Log: log, Client: &http.Client{Timeout: 30 * time.Second}},
+			Target: cfg.Target, PortalURL: cfg.PortalURL, Log: log,
 		}).Router(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

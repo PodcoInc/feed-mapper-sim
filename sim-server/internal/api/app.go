@@ -1,0 +1,198 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"feed-mapper-sim/internal/appusers"
+	"feed-mapper-sim/internal/auth"
+	"feed-mapper-sim/internal/mapper"
+	"feed-mapper-sim/internal/sites"
+)
+
+// The tester's sign-in, the app users and their tokens, and the sites
+// (design §5, §6).
+
+func (s *Server) login(c *gin.Context) {
+	var body struct {
+		Name     string `json:"name"`
+		Password string `json:"password"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	if !s.Auth.On {
+		c.JSON(http.StatusOK, s.meBody("local"))
+		return
+	}
+	id, err := s.Auth.Login(body.Name, body.Password)
+	if err != nil {
+		fail(c, http.StatusUnauthorized, "sim_signin_failed", err.Error())
+		return
+	}
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name: auth.Cookie, Value: id, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: c.Request.TLS != nil, MaxAge: int(auth.SessionTTL / time.Second),
+	})
+	c.JSON(http.StatusOK, s.meBody(body.Name))
+}
+
+func (s *Server) logout(c *gin.Context) {
+	if ck, err := c.Request.Cookie(auth.Cookie); err == nil {
+		s.Auth.Logout(ck.Value)
+	}
+	http.SetCookie(c.Writer, &http.Cookie{Name: auth.Cookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) meBody(name string) gin.H {
+	mode := "off"
+	if s.Auth.On {
+		mode = "on"
+	}
+	var who any = name
+	if name == "" {
+		who = nil
+	}
+	return gin.H{"name": who, "auth": mode, "target": s.Target, "portal_url": s.PortalURL}
+}
+
+// me: name is null when the sign-in is on and nobody is signed in.
+func (s *Server) me(c *gin.Context) {
+	c.JSON(http.StatusOK, s.meBody(s.Auth.Who(c.Request)))
+}
+
+func failUsers(c *gin.Context, err error) {
+	var he *mapper.HTTPError
+	switch {
+	case errors.As(err, &he):
+		// mapper-server's answer as it is.
+		c.Data(he.Status, "application/json", he.Body)
+		c.Abort()
+	case errors.Is(err, appusers.ErrNotFound):
+		fail(c, http.StatusNotFound, "sim_user_not_found", err.Error())
+	case errors.Is(err, appusers.ErrNoSites):
+		fail(c, http.StatusConflict, "sim_no_sites", err.Error())
+	case errors.Is(err, appusers.ErrBadID), errors.Is(err, appusers.ErrBadBody):
+		fail(c, http.StatusUnprocessableEntity, "sim_invalid", err.Error())
+	default:
+		fail(c, http.StatusBadGateway, "sim_target_unreachable", err.Error())
+	}
+}
+
+func (s *Server) issueToken(c *gin.Context) {
+	var body appusers.TokenRequest
+	if !bind(c, &body) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+	v, err := s.Users.Issue(ctx, c.Param("id"), body)
+	if err != nil {
+		failUsers(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, v)
+}
+
+func (s *Server) dropToken(c *gin.Context) {
+	if err := s.Users.DropToken(c.Param("id")); err != nil {
+		failUsers(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) deleteUser(c *gin.Context) {
+	if err := s.Users.Delete(c.Param("id")); err != nil {
+		failUsers(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) getUser(c *gin.Context) {
+	v, err := s.Users.Get(c.Param("id"))
+	if err != nil {
+		failUsers(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, v)
+}
+
+func failSites(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, sites.ErrNotFound):
+		fail(c, http.StatusNotFound, "sim_site_not_found", err.Error())
+	case errors.Is(err, sites.ErrExists):
+		fail(c, http.StatusConflict, "sim_site_exists", err.Error())
+	default:
+		fail(c, http.StatusUnprocessableEntity, "sim_invalid", err.Error())
+	}
+}
+
+func (s *Server) createSite(c *gin.Context) {
+	var body sites.Site
+	if !bind(c, &body) {
+		return
+	}
+	site, err := s.Sites.Create(body)
+	if err != nil {
+		failSites(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, site)
+}
+
+func (s *Server) getSite(c *gin.Context) {
+	site, err := s.Sites.Get(c.Param("id"))
+	if err != nil {
+		failSites(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, site)
+}
+
+func (s *Server) patchSite(c *gin.Context) {
+	var p sites.Patch
+	if !bind(c, &p) {
+		return
+	}
+	site, err := s.Sites.Update(c.Param("id"), p)
+	if err != nil {
+		failSites(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, site)
+}
+
+func (s *Server) deleteSite(c *gin.Context) {
+	if err := s.Sites.Delete(c.Param("id")); err != nil {
+		failSites(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// siteDomain tells whether mapper-server has the site's domain yet (read with
+// the mapping key: this is the backend's own check, not the app's).
+func (s *Server) siteDomain(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	d, err := s.Mapper.Domain(ctx, c.Param("id"))
+	if err != nil {
+		var he *mapper.HTTPError
+		if errors.As(err, &he) {
+			c.Data(he.Status, "application/json", he.Body)
+			c.Abort()
+			return
+		}
+		fail(c, http.StatusBadGateway, "sim_target_unreachable", err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, d)
+}

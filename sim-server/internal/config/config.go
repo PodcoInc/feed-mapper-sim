@@ -19,6 +19,7 @@ type Config struct {
 	Auth           bool   // SIM_AUTH
 	StateDir       string // SIM_STATE_DIR
 	PortalURL      string // SIM_PORTAL_URL
+	Users          string // SIM_USERS: name:bcrypt,… (SIM_AUTH=on)
 }
 
 func env(name, def string) string {
@@ -36,6 +37,7 @@ func Load() (*Config, error) {
 		APIKey:    os.Getenv("SIM_API_KEY"),
 		StateDir:  env("SIM_STATE_DIR", "./state"),
 		PortalURL: env("SIM_PORTAL_URL", "http://localhost:5180/feed-mapper"),
+		Users:     os.Getenv("SIM_USERS"),
 	}
 	for _, h := range strings.Split(env("SIM_ALLOWED_TARGETS", "localhost,127.0.0.1"), ",") {
 		if h = strings.TrimSpace(h); h != "" {
@@ -72,7 +74,10 @@ func (c *Config) check() error {
 		return fmt.Errorf("SIM_API_KEY is required (a mapping key)")
 	}
 	if c.Auth {
-		return fmt.Errorf("SIM_AUTH=on is not implemented yet")
+		if strings.TrimSpace(c.Users) == "" {
+			return fmt.Errorf("SIM_AUTH=on needs SIM_USERS (name:bcrypt-hash,…; sim-server hash-password makes a hash)")
+		}
+		return nil
 	}
 	if !isLoopback(c.Listen) {
 		return fmt.Errorf("SIM_AUTH=off only listens on a loopback address, not %q", c.Listen)

@@ -3,10 +3,13 @@
 package mapper
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -109,4 +112,106 @@ func (c *Client) MaxCurrent(model string) (float64, bool) {
 	c.ctsLoaded = time.Now()
 	v, ok = c.cts[model]
 	return v, ok
+}
+
+// Base is mapper-server's address.
+func (c *Client) Base() string { return c.base }
+
+// TokenRequest is POST /auth/token's body. Domains nil: every domain.
+type TokenRequest struct {
+	User    UserRef  `json:"user"`
+	Domains []string `json:"domains,omitempty"`
+	TTLs    int      `json:"ttl_s,omitempty"`
+}
+
+// UserRef is {id, name}.
+type UserRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// TokenResponse is POST /auth/token's answer.
+type TokenResponse struct {
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expires_at"`
+	ExpiresIn int       `json:"expires_in"`
+	User      UserRef   `json:"user"`
+	Domains   []string  `json:"domains,omitempty"`
+}
+
+// HTTPError is mapper-server's answer when it is not a success: its status and
+// body, to pass on as they are.
+type HTTPError struct {
+	Status int
+	Body   []byte
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("mapper-server: HTTP %d: %s", e.Status, e.Body)
+}
+
+// IssueToken gets a user token, as the app's backend does.
+func (c *Client) IssueToken(ctx context.Context, r TokenRequest) (*TokenResponse, error) {
+	body, err := json.Marshal(r)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/auth/token", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, &HTTPError{Status: resp.StatusCode, Body: b}
+	}
+	var t TokenResponse
+	if err := json.Unmarshal(b, &t); err != nil {
+		return nil, fmt.Errorf("mapper-server: token response: %w", err)
+	}
+	return &t, nil
+}
+
+// DomainInfo is what the site pages show of a domain.
+type DomainInfo struct {
+	Exists        bool   `json:"exists"`
+	Name          string `json:"name,omitempty"`
+	ConfigVersion int    `json:"config_version,omitempty"`
+	Devices       int    `json:"devices"`
+}
+
+// Domain tells whether mapper-server has a domain for this external id yet.
+func (c *Client) Domain(ctx context.Context, externalID string) (DomainInfo, error) {
+	resp, err := c.get(ctx, "/domains/"+url.PathEscape(externalID))
+	if err != nil {
+		return DomainInfo{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return DomainInfo{}, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		return DomainInfo{}, &HTTPError{Status: resp.StatusCode, Body: b}
+	}
+	var d struct {
+		Domain struct {
+			Name string `json:"name"`
+		} `json:"domain"`
+		ConfigVersion int               `json:"config_version"`
+		Devices       []json.RawMessage `json:"devices"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&d); err != nil {
+		return DomainInfo{}, err
+	}
+	return DomainInfo{Exists: true, Name: d.Domain.Name, ConfigVersion: d.ConfigVersion, Devices: len(d.Devices)}, nil
 }

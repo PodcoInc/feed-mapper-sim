@@ -38,7 +38,7 @@ function arrow(e: TraceEntry): string {
 /** Whether it went wrong: worth seeing among many. */
 function isProblem(e: TraceEntry): boolean {
   if (e.kind === 'error' || e.kind === 'upload_retry' || e.kind === 'capture_failed' || e.kind === 'capture_abort') return true;
-  if (e.kind === 'closed' || e.kind === 'refused' || e.kind === 'fault' || e.kind === 'upload_timeout') return true;
+  if (e.kind === 'closed' || e.kind === 'refused' || e.kind === 'ws_refused' || e.kind === 'fault' || e.kind === 'upload_timeout') return true;
   if (e.msg && e.msg.ok === false) return true;
   return (e.status ?? 0) >= 400;
 }
@@ -60,7 +60,7 @@ export function TraceDrawer() {
     const k = kind.trim().toLowerCase();
     const out = entries.filter(
       (e) =>
-        (!drawer.device || e.device === drawer.device) &&
+        (!drawer.device || (drawer.device.startsWith('user:') ? e.user === drawer.device.slice(5) : e.device === drawer.device)) &&
         (showNoisy || !NOISY.has(e.kind)) &&
         (!k || e.kind.toLowerCase().includes(k)) &&
         (!problemsOnly || isProblem(e)),
@@ -73,6 +73,8 @@ export function TraceDrawer() {
     const el = list.current;
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [filtered, drawer.open]);
+
+  const users = useMemo(() => [...new Set(entries.flatMap((e) => (e.user ? [e.user] : [])))].sort(), [entries]);
 
   const name = (mac?: string) => {
     if (!mac) return '';
@@ -103,9 +105,14 @@ export function TraceDrawer() {
               className={`${inputClass} ml-2`}
               value={drawer.device}
               onChange={(e) => setDrawer({ device: e.target.value })}
-              aria-label="Device"
+              aria-label="Device or app user"
             >
-              <option value="">All devices</option>
+              <option value="">Everything</option>
+              {users.map((u) => (
+                <option key={u} value={`user:${u}`}>
+                  app user {u}
+                </option>
+              ))}
               {[...devices.values()].map((d) => (
                 <option key={d.mac} value={d.mac}>
                   {name(d.mac)}
@@ -161,7 +168,7 @@ export function TraceDrawer() {
                     {e.source}
                   </Badge>
                   <span className="w-44 shrink-0 truncate text-gray-500 dark:text-gray-400" title={e.device ?? e.user}>
-                    {name(e.device) || e.user}
+                    {name(e.device) || (e.user ? `user ${e.user}` : '')}
                   </span>
                   <span className="w-3 shrink-0 text-center">{arrow(e)}</span>
                   <span className="w-36 shrink-0 truncate font-semibold">{e.kind}</span>

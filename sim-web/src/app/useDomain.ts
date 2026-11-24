@@ -1,0 +1,181 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { appApi, AppError, type DomainState, type RunProgress, type RunSummary, type ServerMessage, type WatchState } from '../api/app';
+import { sim } from '../api/client';
+
+/** Live sets kept per watched device (5 a second: about 20 s). */
+const LIVE_KEEP = 100;
+
+export type Conn =
+  | { kind: 'connecting' }
+  | { kind: 'open' }
+  /** mapper-server has no domain for this site yet (404): assign the first device. */
+  | { kind: 'not_found' }
+  /** Closed for good until the tester acts: the token expired, is missing, or does not allow this domain. */
+  | { kind: 'stopped'; code: number; reason: string }
+  /** Closed; trying again. */
+  | { kind: 'retrying'; code: number; reason: string; inMs: number };
+
+export interface Watch {
+  state: WatchState;
+  reason?: string;
+  run_id?: string;
+}
+
+export interface LiveSet {
+  t: number;
+  amps: number[];
+}
+
+/**
+ * One site's live state as the app sees it: connect the WebSocket, then read GET /domains/{id},
+ * then apply what is pushed (app-api.html, IV.1). Events that arrive before the GET answers wait
+ * and are applied after it.
+ */
+export function useDomain(user: string, site: string) {
+  const api = useMemo(() => appApi(user), [user]);
+  const [conn, setConn] = useState<Conn>({ kind: 'connecting' });
+  const [state, setState] = useState<DomainState | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [run, setRun] = useState<{ run: RunSummary; progress: RunProgress | null } | null>(null);
+  const [watches, setWatches] = useState<Map<string, Watch>>(new Map());
+  const [live, setLive] = useState<Map<string, LiveSet[]>>(new Map());
+  const [attempt, setAttempt] = useState(0);
+  const ws = useRef<WebSocket | null>(null);
+  /** Devices this page watches: sent again after a reconnect. */
+  const wanted = useRef<Set<string>>(new Set());
+
+  const apply = useCallback((m: ServerMessage) => {
+    switch (m.type) {
+      case 'device':
+        setState((s) => s && { ...s, devices: s.devices.map((d) => (d.device_id === m.device.device_id ? m.device : d)) });
+        break;
+      case 'warnings':
+        setState((s) => s && { ...s, warnings: m.warnings });
+        break;
+      case 'queue':
+        setState((s) => s && { ...s, queue: m.queue, active_run: m.active_run });
+        break;
+      case 'run':
+        setRun({ run: m.run, progress: m.progress });
+        break;
+      case 'watch_status':
+        setWatches((w) => new Map(w).set(m.device_id, { state: m.state, reason: m.reason, run_id: m.run_id }));
+        break;
+      case 'live': {
+        const start = Date.parse(m.start);
+        const sets = m.samples.map((amps, i) => ({ t: start + i * m.window_ms, amps }));
+        setLive((l) => {
+          const cur = l.get(m.device_id) ?? [];
+          return new Map(l).set(m.device_id, [...cur, ...sets].slice(-LIVE_KEEP));
+        });
+        break;
+      }
+    }
+  }, []);
+
+  const reload = useCallback(async () => {
+    try {
+      const s = await api.domain(site);
+      setState(s);
+      setLoadError(null);
+      return s;
+    } catch (e) {
+      if (e instanceof AppError && e.status === 404) setConn({ kind: 'not_found' });
+      setLoadError(e);
+      return null;
+    }
+  }, [api, site]);
+
+  useEffect(() => {
+    let closed = false;
+    let loaded = false;
+    let pending: ServerMessage[] = [];
+    let retry: number | undefined;
+    setConn({ kind: 'connecting' });
+    const sock = new WebSocket(api.eventsUrl(site));
+    ws.current = sock;
+    sock.onopen = () => {
+      setConn({ kind: 'open' });
+      for (const mac of wanted.current) sock.send(JSON.stringify({ type: 'watch', device_id: mac, on: true }));
+      void reload().then((s) => {
+        loaded = true;
+        for (const m of pending) apply(m);
+        pending = [];
+        // The page may open while this user's run is already going: its progress comes only with
+        // the next change, so read it once.
+        const mine = s && [...(s.active_run ? [s.active_run] : []), ...s.queue].find((r) => r.user.id === user);
+        if (mine) {
+          api
+            .run(site, mine.run_id)
+            .then((r) => setRun((cur) => (cur && cur.run.id === r.id ? cur : { run: r, progress: null })))
+            .catch(() => undefined);
+        }
+      });
+    };
+    sock.onmessage = (ev) => {
+      let m: ServerMessage;
+      try {
+        m = JSON.parse(ev.data as string) as ServerMessage;
+      } catch {
+        return;
+      }
+      if (loaded) apply(m);
+      else pending.push(m);
+    };
+    sock.onclose = (ev) => {
+      if (closed) return;
+      const code = ev.code;
+      const reason = ev.reason;
+      if (code === 4404) {
+        // The domain does not exist yet (or the sim-server refused: sim_*).
+        if (reason === 'not_found') setConn({ kind: 'not_found' });
+        else setConn({ kind: 'stopped', code, reason });
+        return;
+      }
+      if (code === 4401) {
+        // The token expired or is missing. With auto renew the sim-server has a new one: go on.
+        void sim
+          .user(user)
+          .then((u) => {
+            if (closed) return;
+            if (u.token && Date.parse(u.token.expires_at) > Date.now() + 5000) setAttempt((a) => a + 1);
+            else setConn({ kind: 'stopped', code, reason: reason || 'token_expired' });
+          })
+          .catch(() => setConn({ kind: 'stopped', code, reason }));
+        return;
+      }
+      if (code === 4403 || code === 4422 || code === 4400) {
+        setConn({ kind: 'stopped', code, reason });
+        return;
+      }
+      // 4002 lagged: at once. Anything else: back off.
+      const inMs = code === 4002 ? 0 : 2000;
+      setConn({ kind: 'retrying', code, reason, inMs });
+      retry = window.setTimeout(() => setAttempt((a) => a + 1), inMs);
+    };
+    return () => {
+      closed = true;
+      window.clearTimeout(retry);
+      sock.close();
+      if (ws.current === sock) ws.current = null;
+      // Watches end with the connection.
+      setWatches(new Map());
+    };
+  }, [api, site, user, attempt, apply, reload]);
+
+  const watch = useCallback((mac: string, on: boolean) => {
+    if (on) wanted.current.add(mac);
+    else wanted.current.delete(mac);
+    const sock = ws.current;
+    if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: 'watch', device_id: mac, on }));
+    if (!on) setLive((l) => {
+      const n = new Map(l);
+      n.delete(mac);
+      return n;
+    });
+  }, []);
+
+  const reconnect = useCallback(() => setAttempt((a) => a + 1), []);
+
+  return { api, conn, state, loadError, reload, run, setRun, watches, live, watch, reconnect };
+}

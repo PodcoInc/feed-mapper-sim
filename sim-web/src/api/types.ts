@@ -108,7 +108,8 @@ export interface SourcePreview {
 }
 
 export interface Me {
-  name: string;
+  /** The signed-in tester; null when sign-in is on and nobody is signed in. */
+  name: string | null;
   auth: 'on' | 'off';
   /** mapper-server's address. */
   target: string;
@@ -142,4 +143,44 @@ export interface TraceEntry {
 
 export interface ErrorBody {
   error: { code: string; message: string };
+}
+
+/** An app user the simulator acts as; the token itself never reaches the browser. */
+export interface AppUser {
+  id: string;
+  name: string;
+  ttl_s?: number;
+  auto_renew?: boolean;
+  token: {
+    expires_at: string;
+    /** null: every domain. */
+    domains: string[] | null;
+    /** sites: the sites the user is a member of; all; list: given. */
+    scope: 'sites' | 'all' | 'list';
+    auto_renew: boolean;
+  } | null;
+}
+
+export interface SiteCableEnd {
+  external_id: string;
+  name: string;
+  side?: 'head' | 'tail' | '';
+  phases: 1 | 3;
+}
+
+/** A site of the app's backend (the sim-server). */
+export interface Site {
+  external_id: string;
+  name: string;
+  members: string[];
+  cable_ends: SiteCableEnd[];
+  created_at: string;
+}
+
+/** Whether mapper-server has the site's domain yet. */
+export interface SiteDomain {
+  exists: boolean;
+  name?: string;
+  config_version?: number;
+  devices: number;
 }

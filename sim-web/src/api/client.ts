@@ -1,4 +1,7 @@
-import type { ErrorBody, ListedSource, Me, SignalSource, SimChannel, SimDevice, SimErrors, SourcePreview, Three } from './types';
+import type { AppUser, ErrorBody, ListedSource, Me, Site, SiteDomain, SignalSource, SimChannel, SimDevice, SimErrors, SourcePreview, Three } from './types';
+
+/** On every request that changes something (the sim-server refuses it without, when sign-in is on). */
+export const csrfHeaders = { 'X-Requested-With': 'sim-web' };
 
 export class ApiError extends Error {
   status: number;
@@ -16,7 +19,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   try {
     res = await fetch(path, {
       method,
-      headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(method === 'GET' ? {} : csrfHeaders),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -37,8 +44,25 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 const dev = (mac: string) => `/sim/v1/devices/${encodeURIComponent(mac)}`;
 
+const site = (id: string) => `/sim/v1/sites/${encodeURIComponent(id)}`;
+const user = (id: string) => `/sim/v1/app/users/${encodeURIComponent(id)}`;
+
 export const sim = {
   me: () => call<Me>('GET', '/sim/v1/me'),
+  login: (name: string, password: string) => call<Me>('POST', '/sim/v1/login', { name, password }),
+  logout: () => call<void>('POST', '/sim/v1/logout'),
+  users: () => call<AppUser[]>('GET', '/sim/v1/app/users'),
+  user: (id: string) => call<AppUser>('GET', user(id)),
+  deleteUser: (id: string) => call<void>('DELETE', user(id)),
+  issueToken: (id: string, body: { name?: string; ttl_s?: number; auto_renew?: boolean; domains?: 'all' | string[] }) =>
+    call<AppUser>('POST', `${user(id)}/token`, body),
+  dropToken: (id: string) => call<void>('DELETE', `${user(id)}/token`),
+  sites: (member?: string) => call<Site[]>('GET', `/sim/v1/sites${member ? `?user=${encodeURIComponent(member)}` : ''}`),
+  site: (id: string) => call<Site>('GET', site(id)),
+  createSite: (body: Omit<Site, 'created_at'>) => call<Site>('POST', '/sim/v1/sites', body),
+  updateSite: (id: string, patch: Partial<Omit<Site, 'external_id' | 'created_at'>>) => call<Site>('PATCH', site(id), patch),
+  deleteSite: (id: string) => call<void>('DELETE', site(id)),
+  siteDomain: (id: string) => call<SiteDomain>('GET', `${site(id)}/domain`),
   faults: () => call<string[]>('GET', '/sim/v1/faults'),
   devices: () => call<SimDevice[]>('GET', '/sim/v1/devices'),
   createDevice: (body: { mac: string; label?: string; channels?: Three<SimChannel> }) =>
