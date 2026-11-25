@@ -266,7 +266,12 @@ type RunSummary struct {
 type Run struct {
 	RunSummary
 	Devices []RunDevice `json:"devices"`
-	Result  *struct {
+	// Thresholds the run matched with; MinAmps: below it a channel carries
+	// no usable current (nil: an older server).
+	Thresholds *struct {
+		MinAmps *float64 `json:"min_amps"`
+	} `json:"thresholds"`
+	Result *struct {
 		Ends []struct {
 			CableEnd   EndInfo  `json:"cable_end"`
 			Outcome    string   `json:"outcome"`

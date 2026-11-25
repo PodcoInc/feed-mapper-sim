@@ -9,9 +9,10 @@ import (
 	"feed-mapper-sim/internal/mapper"
 )
 
-// MinAmps is the smallest current the server compares: below it a channel
-// reads no current.
-const MinAmps = 2.0
+// DefaultMinAmps is mapper-server's default min_amps: below it (RMS over
+// the capture) a channel carries no usable current. A run's own thresholds
+// say what it used.
+const DefaultMinAmps = 0.5
 
 // Expected kinds.
 const (
@@ -45,15 +46,19 @@ type chRef struct {
 
 // runChannels: every bound channel of the run by side, with its cable end.
 type runChannels struct {
-	end   map[chRef]mapper.EndInfo
-	heads []chRef
-	tails map[string][]chRef // tail end id → its channels
-	tailE map[string]mapper.EndInfo
-	order []string // tail end ids, in the run's order
+	minAmps float64
+	end     map[chRef]mapper.EndInfo
+	heads   []chRef
+	tails   map[string][]chRef // tail end id → its channels
+	tailE   map[string]mapper.EndInfo
+	order   []string // tail end ids, in the run's order
 }
 
 func channelsOf(run *mapper.Run) runChannels {
-	rc := runChannels{end: map[chRef]mapper.EndInfo{}, tails: map[string][]chRef{}, tailE: map[string]mapper.EndInfo{}}
+	rc := runChannels{minAmps: DefaultMinAmps, end: map[chRef]mapper.EndInfo{}, tails: map[string][]chRef{}, tailE: map[string]mapper.EndInfo{}}
+	if run.Thresholds != nil && run.Thresholds.MinAmps != nil {
+		rc.minAmps = *run.Thresholds.MinAmps
+	}
 	for _, d := range run.Devices {
 		for _, c := range d.Channels {
 			k := chRef{d.DeviceID, c.Channel}
@@ -88,11 +93,7 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 		return one{kind: ExpectUnknown, why: k.mac + " is not a simulated device"}
 	}
 	c := rec.Channels[k.ch-1]
-	scale := 1.0
-	if c.Slot != nil && c.Slot.Scale != 0 {
-		scale = c.Slot.Scale
-	}
-	if c.Line == nil || !c.Line.On || c.Line.Source.RmsA*scale < MinAmps {
+	if c.Line == nil || !c.Line.On || c.RmsA() < rc.minAmps {
 		why := "no current"
 		switch {
 		case c.Clamp == nil:
@@ -101,6 +102,8 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 			why += fmt.Sprintf(": %s L%d carries nothing", c.Clamp.Terminal, c.Clamp.Slot)
 		case !c.Line.On:
 			why += fmt.Sprintf(": %s is off", c.Line.Name)
+		default:
+			why += fmt.Sprintf(": %.2f A over the capture, under the server's %g A", c.RmsA(), rc.minAmps)
 		}
 		return one{kind: ExpectInconclusive, why: why}
 	}

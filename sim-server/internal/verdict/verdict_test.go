@@ -247,3 +247,27 @@ func TestLevelFor(t *testing.T) {
 		t.Fatal("level for 1.25 s: steady yes, steps yes, a fast random load no")
 	}
 }
+
+func TestMinAmps(t *testing.T) {
+	// Below the run's min_amps over the capture: no current; above it: a match.
+	low := func(name string, a float64) ChannelRecord { c := on(name); c.CaptureRmsA = a; return c }
+	b := runJSON(t, 1, "inconclusive", "", nil)
+	if v := judgeOne(t, b, rec(h1, low("F1", 0.3)), rec(h2, on("F2")), rec(t1, low("F1", 0.3))); v.Expected.Kind != ExpectInconclusive || v.Verdict != Correct {
+		t.Fatalf("0.3 A: %s / %s (%s)", v.Expected.Kind, v.Verdict, v.Expected.Why)
+	}
+	m := runJSON(t, 1, "matched", "CB-1", [][2]int{{1, 1}})
+	if v := judgeOne(t, m, rec(h1, low("F1", 0.8)), rec(h2, on("F2")), rec(t1, low("F1", 0.8))); v.Expected.Kind != ExpectMatch || v.Verdict != Correct {
+		t.Fatalf("0.8 A: %s / %s", v.Expected.Kind, v.Verdict)
+	}
+	// A run's own threshold wins.
+	var run mapper.Run
+	_ = json.Unmarshal(m, &run)
+	one := 1.0
+	run.Thresholds = &struct {
+		MinAmps *float64 `json:"min_amps"`
+	}{&one}
+	v := Judge(&run, map[string]Record{h1: rec(h1, low("F1", 0.8)), h2: rec(h2, on("F2")), t1: rec(t1, low("F1", 0.8))})[0]
+	if v.Expected.Kind != ExpectInconclusive {
+		t.Fatalf("min_amps 1 A: %s", v.Expected.Kind)
+	}
+}

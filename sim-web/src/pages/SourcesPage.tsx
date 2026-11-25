@@ -158,6 +158,9 @@ function peakOf(d: Pick<Draft, 'rms_a' | 'harmonics' | 'load'>): number {
   return Math.max(1, d.rms_a * maxLoad(d.load) * Math.SQRT2 * (sum / rms));
 }
 
+/** mapper-server's default min_amps: below it, RMS over a capture, a channel carries no usable current. */
+const SERVER_MIN_AMPS = 0.5;
+
 const amps = (v: number) => `${v >= 10 ? Math.round(v) : Math.round(v * 10) / 10} A`;
 
 /** The lowest the current gets with its load. */
@@ -188,6 +191,23 @@ function actualText(d: Pick<Draft, 'rms_a' | 'load'>): string {
     return `${parts.join(', then ')}, again every ${period} s`;
   }
   return `always ${amps(d.rms_a)}`;
+}
+
+/**
+ * What a harmonic does at the sine's peak (90°): adds to it (points it), takes from it (flattens
+ * it), or nothing there, leaning the wave to one side instead.
+ */
+function peakEffect(h: Harmonic): string {
+  const v = Math.sin(((h.order * 90 + h.phase_deg) * Math.PI) / 180);
+  if (v > 0.7) return 'points the peak';
+  if (v < -0.7) return 'flattens the peak';
+  return 'tilts the wave';
+}
+
+/** The phase angle that makes a harmonic of this order point or flatten the peak. */
+function angleFor(order: number, want: 'pointed' | 'flat'): number {
+  const a = ((want === 'pointed' ? 90 : 270) - order * 90) % 360;
+  return a < 0 ? a + 360 : a;
 }
 
 /** √(sum of %²): the harmonics together against the fundamental. */
@@ -406,6 +426,9 @@ function Editor({
   const L = draft.load;
   const setLoad = (p: Partial<SourceLoad>) => setDraft({ ...draft, load: { ...L, ...p } });
   const loadInfo = LOADS.find((x) => x.kind === L.kind)!;
+  // Steps instances lie at most half a period apart (round the period): within the server's slide
+  // (3.75 s of a 5 s capture), none can be told apart.
+  const stepsNeverApart = L.kind === 'steps' && (L.period_s ?? 10) / 2 <= 3.75;
   // The parts can be drawn for one curve only: one instance (L1 of a three-phase one).
   const showParts = parts && show === 'one' && shown.harmonics.length > 0;
   const thd = thdOf(draft.harmonics);
@@ -471,17 +494,17 @@ function Editor({
       </div>
       {/* Each group of parameters, then the chart it shows in, full width. */}
       <div className="space-y-3">
-        <div className="grid items-start gap-3 lg:grid-cols-2">
+        <div className="grid items-start gap-3 lg:grid-cols-[2fr_3fr]">
           <Section n={1} title="Waveform: sine">
             <div className="flex flex-wrap items-end gap-3">
               <Num label="Base current (A rms, at 100 % load)" value={draft.rms_a} step={1} onChange={(v) => setDraft({ ...draft, rms_a: v })} />
               <Num label="Frequency (Hz)" value={draft.freq_hz} step={0.01} onChange={(v) => setDraft({ ...draft, freq_hz: v })} />
-              <Num label="Phase (°)" value={draft.phase_deg} step={5} onChange={(v) => setDraft({ ...draft, phase_deg: v })} />
+              <Num label="Phase angle (°)" value={draft.phase_deg} step={5} onChange={(v) => setDraft({ ...draft, phase_deg: v })} />
               <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-                Conductors
+                Phases
                 <select className={inputClass} value={draft.phases} onChange={(e) => setDraft({ ...draft, phases: Number(e.target.value) as 1 | 3 })}>
-                  <option value={1}>1 · single-phase</option>
-                  <option value={3}>3 · L1–L3, 120° apart</option>
+                  <option value={1}>Single-phase</option>
+                  <option value={3}>Three-phase (L1, L2, L3, 120° apart)</option>
                 </select>
               </label>
             </div>
@@ -500,31 +523,43 @@ function Editor({
               </p>
             )}
             {draft.harmonics.length > 0 && (
-              <div className="grid grid-cols-[3.5rem_4rem_3.5rem_3.5rem_auto] items-center gap-x-1.5 gap-y-1 text-xs">
-                <span className="cursor-help text-gray-500" title={`How many times ${draft.freq_hz} Hz (1 is the sine itself, so from 2)`}>
-                  Order
-                </span>
+              <div className="grid grid-cols-[0.75rem_3.5rem_4rem_4.5rem_4.5rem_auto_auto] items-center gap-x-1.5 gap-y-1 text-xs whitespace-nowrap">
                 <span />
+                <span className="cursor-help text-gray-500" title={`The nth harmonic: n × ${draft.freq_hz} Hz, also called its order (1 is the sine itself, so from 2)`}>
+                  Harmonic
+                </span>
+                <span className="text-gray-500">Frequency</span>
                 <span className="cursor-help text-gray-500" title="Its size against the sine">
-                  %
+                  % of sine
                 </span>
-                <span className="cursor-help text-gray-500" title="Where it sits on the sine: turns the peaks pointed or flat">
-                  Phase °
+                <span className="cursor-help text-gray-500" title="Phase angle: where it sits on the sine, which turns the peak pointed or flat">
+                  Angle (°)
                 </span>
+                <span className="text-gray-500">Effect on the peak</span>
                 <span />
                 {draft.harmonics.map((h, i) => {
                   const set = (p: Partial<Harmonic>) => setDraft({ ...draft, harmonics: draft.harmonics.map((x, j) => (j === i ? { ...x, ...p } : x)) });
                   return (
                     <Fragment key={i}>
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ background: COMPONENT_COLORS[i % COMPONENT_COLORS.length] }}
+                        title="Its colour under the waveform (Show components)"
+                      />
                       <SmallNum value={h.order} min={2} max={25} onChange={(v) => set({ order: Math.round(v) })} />
-                      <span className="font-mono text-gray-500">= {Math.round(h.order * draft.freq_hz)} Hz</span>
+                      <span className="font-mono text-gray-500">{Math.round(h.order * draft.freq_hz)} Hz</span>
                       <SmallNum value={h.pct} min={0} max={100} step={5} onChange={(v) => set({ pct: v })} />
                       <SmallNum value={h.phase_deg} min={-360} max={360} step={15} onChange={(v) => set({ phase_deg: v })} />
+                      <span className="flex items-center gap-1.5">
+                        <span className={['w-24', peakEffect(h) === 'tilts the wave' ? 'text-gray-500' : 'text-gray-700 dark:text-gray-200'].join(' ')}>{peakEffect(h)}</span>
+                        <Chip onClick={() => set({ phase_deg: angleFor(h.order, 'pointed') })}>pointed</Chip>
+                        <Chip onClick={() => set({ phase_deg: angleFor(h.order, 'flat') })}>flat</Chip>
+                      </span>
                       <button type="button" className="cursor-pointer justify-self-start px-1 text-gray-500 hover:text-error-500" onClick={() => setDraft({ ...draft, harmonics: draft.harmonics.filter((_, j) => j !== i) })} aria-label="Remove">
                         ✕
                       </button>
                       {h.order % 2 === 0 && (
-                        <p className="col-span-5 text-warning-700 dark:text-warning-400">
+                        <p className="col-span-7 text-warning-700 dark:text-warning-400">
                           Even orders are rare in practice: they make the positive and negative halves differ (a fault, or half-wave rectifying).
                         </p>
                       )}
@@ -580,7 +615,7 @@ function Editor({
             <div className="mt-1.5">
               <WaveScope feeds={feeds} series={series} clock={clock} freq={shown.freq_hz} peak={peak} steady={steady} components={showParts ? shown.harmonics : null} height={240} />
             </div>
-            <Legend series={series} />
+            <Legend series={showParts ? series.slice(0, 1) : series} />
             {showParts && (
               <div className="mt-1 flex flex-wrap gap-3 text-xs text-gray-500">
                 <span>made of:</span>
@@ -591,7 +626,7 @@ function Editor({
                 {shown.harmonics.map((h, n) => (
                   <span key={n} className="flex items-center gap-1.5">
                     <span className="inline-block h-[2px] w-3.5 rounded" style={{ background: COMPONENT_COLORS[n % COMPONENT_COLORS.length] }} />
-                    order {h.order} · {Math.round(h.order * shown.freq_hz)} Hz · {h.pct} % · {h.phase_deg}°
+                    harmonic {h.order} · {Math.round(h.order * shown.freq_hz)} Hz · {h.pct} % · {h.phase_deg}°
                   </span>
                 ))}
                 <span>— the thick line is their sum</span>
@@ -632,10 +667,12 @@ function Editor({
                 </div>
                 <p className="mt-1.5 text-xs">
                   <span
-                    className={['cursor-help', loadInfo.apart ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'].join(' ')}
+                    className={['cursor-help', loadInfo.apart && !stepsNeverApart ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'].join(' ')}
                     title={loadInfo.why.charAt(0).toUpperCase() + loadInfo.why.slice(1)}
                   >
-                    {loadInfo.says ?? (loadInfo.apart ? 'Instances can be told apart' : 'Instances cannot be told apart')}
+                    {stepsNeverApart
+                      ? 'Instances cannot be told apart: on a period this short they switch less than 3.75 s apart'
+                      : (loadInfo.says ?? (loadInfo.apart ? 'Instances can be told apart' : 'Instances cannot be told apart'))}
                   </span>
                 </p>
               </div>
@@ -653,8 +690,10 @@ function Editor({
                 <p className="text-xs text-gray-600 dark:text-gray-300">
                   <b>Actual:</b> {actualText(draft)}
                 </p>
-                {actualLow(draft) < 2 && (
-                  <p className="mt-1 text-xs text-warning-700 dark:text-warning-400">Under 2 A the server does not compare: at its lowest this line reads as no current.</p>
+                {actualLow(draft) < SERVER_MIN_AMPS && (
+                  <p className="mt-1 text-xs text-warning-700 dark:text-warning-400">
+                    Under {SERVER_MIN_AMPS} A (the server&apos;s min_amps) a channel carries no usable current: at its lowest this line is below it.
+                  </p>
                 )}
               </div>
             </div>

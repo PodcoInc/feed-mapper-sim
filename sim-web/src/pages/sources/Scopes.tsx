@@ -172,7 +172,8 @@ export function WaveScope({
     }
     series.forEach((s, i) => {
       const f = feeds.current[s.feed];
-      if (!f) return;
+      // Taken apart, the first curve alone: the others would hide its components.
+      if (!f || (components && i > 0)) return;
       g.strokeStyle = cssColor(c, SERIES_COLORS[i % SERIES_COLORS.length]);
       g.lineWidth = components ? 2.6 : 1.8;
       g.beginPath();

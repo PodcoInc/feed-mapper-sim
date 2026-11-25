@@ -580,7 +580,7 @@ function InstanceNode({
               key={c}
               className="flex h-5 w-11 cursor-crosshair items-center justify-center rounded-full font-mono text-[11px] text-white"
               style={{ background: i.color, opacity: 0.85 }}
-              title={`Drag onto a slot: conductor L${c}`}
+              title={`Drag onto a slot: phase L${c}`}
               onPointerDown={(e) => onPlug(e, c)}
             >
               L{c}
@@ -742,7 +742,7 @@ function InstanceEditor({
   onDelete: () => void;
 }) {
   const sib = all.filter((o) => o.source === i.source);
-  const used = terminals.flatMap((t) => t.slots.flatMap((s, k) => (s.instance === i.id ? [`${t.id} L${k + 1} (${t.side}${source?.phases === 3 ? `, conductor L${s.conductor ?? 1}` : ''})`] : [])));
+  const used = terminals.flatMap((t) => t.slots.flatMap((s, k) => (s.instance === i.id ? [`${t.id} L${k + 1} (${t.side}${source?.phases === 3 ? `, phase L${s.conductor ?? 1}` : ''})`] : [])));
   const [seed, setSeed] = useState(String(i.seed));
   useEffect(() => setSeed(String(i.seed)), [i.seed]);
   const kind = source?.load.kind;
@@ -857,7 +857,7 @@ function Lines({ ws, site, phases }: { ws: WS; site: Site; phases: (i: Instance)
       header={
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">Lines</span>
-          <span className="text-xs text-gray-500 dark:text-gray-400">one instance (one conductor of a three-phase one) = one line</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">one instance (one phase of a three-phase one) = one line</span>
         </div>
       }
     >

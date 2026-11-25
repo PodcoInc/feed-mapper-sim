@@ -35,6 +35,9 @@ type ChannelRecord struct {
 	// compare only that level stretch, where nothing tells the line from
 	// another with such a stretch.
 	Flat bool `json:"flat,omitempty"`
+	// CaptureRmsA: the RMS the slot carried over the capture (its load as it
+	// went, times the slot's scale); 0 in older records.
+	CaptureRmsA float64 `json:"capture_rms_a,omitempty"`
 
 	// v0.3 records: a wire and the source it carried (the source was the
 	// line).
@@ -124,6 +127,7 @@ func (l *Log) Capture(runID string, cfg simdevice.Config, durationMs uint32, res
 				cr.Slot, cr.Line = &sl, ln
 				if ln != nil {
 					cr.Twins = res.Twins(c.Site, ln, LagUs(durationMs))
+					cr.CaptureRmsA = rmsOver(ln.Source, float64(r.At.UnixMicro()), float64(durationMs)*1000) * scaleOf(&sl)
 					cr.Flat = levelFor(ln.Source, float64(r.At.UnixMicro()), float64(durationMs)*1000, LagMinUs(durationMs))
 				}
 			}
@@ -201,3 +205,39 @@ func LagUs(durationMs uint32) float64 { return float64(durationMs) * 1000 * (1 -
 // LagMinUs: the shortest stretch two captures of durationMs must still share
 // when the server slides them.
 func LagMinUs(durationMs uint32) float64 { return float64(durationMs) * 1000 * MinOverlap }
+
+// RmsA is the current the channel read over the capture: as recorded, or (in
+// older records and the workspace's answers) the line's base current times
+// the slot's scale.
+func (c ChannelRecord) RmsA() float64 {
+	if c.Line == nil || c.Line.Source == nil {
+		return 0
+	}
+	if c.CaptureRmsA > 0 {
+		return c.CaptureRmsA
+	}
+	return c.Line.Source.RmsA * scaleOf(c.Slot)
+}
+
+func scaleOf(sl *sites.Slot) float64 {
+	if sl == nil || sl.Scale == 0 {
+		return 1
+	}
+	return sl.Scale
+}
+
+// rmsOver is a line's RMS over [fromUs, fromUs+durUs): its base current times
+// the root mean square of its load, looked at every 20 ms.
+func rmsOver(src *sources.Source, fromUs, durUs float64) float64 {
+	if src == nil || durUs <= 0 {
+		return 0
+	}
+	var sq float64
+	n := 0
+	for t := 0.0; t <= durUs; t += 20_000 {
+		p := src.LoadPct(fromUs + t)
+		sq += p * p
+		n++
+	}
+	return src.RmsA * math.Sqrt(sq/float64(n))
+}

@@ -97,13 +97,17 @@ async function step(f: Feed, clock: Clock) {
 
 /** The waveform of conductor k at t (µs), or null where there is no data yet. */
 export function sampleAt(f: Feed, k: number, t: number): number | null {
-  for (const c of f.chunks) {
+  for (let n = 0; n < f.chunks.length; n++) {
+    const c = f.chunks[n];
     const x = ((t - c.from) * c.hz) / 1e6;
     const line = c.lines[k];
-    if (!line || x < 0 || x > line.length - 1) continue;
+    // Up to one sample past the last: a chunk ends one sample before the next begins.
+    if (!line || x < 0 || x >= line.length) continue;
     const i = Math.floor(x);
     const a = line[i];
-    const b = line[Math.min(i + 1, line.length - 1)];
+    // Past the last sample, towards the next chunk's first (when it follows on).
+    const next = f.chunks[n + 1];
+    const b = i + 1 < line.length ? line[i + 1] : next && Math.abs(next.from - (c.from + (line.length * 1e6) / c.hz)) < 1 ? next.lines[k]?.[0] ?? a : a;
     return a + (b - a) * (x - i);
   }
   return null;

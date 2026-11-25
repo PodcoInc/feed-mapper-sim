@@ -51,11 +51,18 @@ export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: M
   const [paused, setPaused] = useState(false);
   const [zoom, setZoom] = useState<{ start: number; end: number } | null>(null);
   const [shot, setShot] = useState<{ data: uPlot.AlignedData; over: uPlot.AlignedData } | null>(null);
+  // The conductors of one three-phase instance share its load: L1 alone shows the whole 5 s clearly,
+  // L2 and L3 can be switched on (toggles above the chart) to see the phases when zoomed in.
+  const phasesOfOne = series.length > 1 && series.every((x) => x.feed === series[0].feed);
+  const [visible, setVisible] = useState<boolean[]>(() => series.map((_, i) => !phasesOfOne || i === 0));
 
   useEffect(() => {
     setPaused(false);
     setZoom(null);
     setShot(null);
+    setVisible(series.map((_, i) => !phasesOfOne || i === 0));
+    // Only when the curves themselves change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
   useEffect(() => {
     if (paused) return;
@@ -106,8 +113,10 @@ export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: M
       </div>
       {shot && fits && (
         <>
-          <div className="mt-2">
-            <UPlotChart
+          {zoom && (
+            <div className="mt-2">
+              <p className="mb-1 text-xs text-gray-500 dark:text-gray-400">The whole 5 s; the box is where the chart below is zoomed.</p>
+              <UPlotChart
               data={shot.over}
               series={overCfg}
               axes={[{ scale: 'A', label: 'A', side: 3, range }]}
@@ -116,9 +125,11 @@ export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: M
               xMode="time"
               mode="historical"
               timeRange={all}
-              regions={zoom ? [{ from: zoom.start, to: zoom.end, color: 'rgba(253,176,34,0.35)' }] : undefined}
+              seriesVisibility={visible.flatMap((v) => [v, v])}
+              regions={[{ from: zoom.start, to: zoom.end, color: 'rgba(253,176,34,0.35)' }]}
             />
-          </div>
+            </div>
+          )}
           <UPlotChart
             data={shot.data}
             series={cfg}
@@ -127,6 +138,8 @@ export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: M
             xMode="time"
             mode="historical"
             minRange={0.02}
+            seriesVisibility={visible.length === series.length ? visible : undefined}
+            onSeriesToggle={series.length > 1 ? (i) => setVisible((v) => v.map((x, j) => (j === i ? !x : x))) : undefined}
             timeRange={zoom ?? all}
             onZoom={(min, max) => {
               setPaused(true);
