@@ -16,11 +16,19 @@ import { useConfirm } from '../components/ui/Confirm';
  * an example.
  */
 
-type Draft = Pick<SignalSource, 'name' | 'phases' | 'imbalance_pct' | 'freq_hz' | 'rms_a' | 'phase_deg' | 'harmonics' | 'phase_harmonics' | 'load'>;
+type Draft = Pick<SignalSource, 'name' | 'phases' | 'imbalance_pct' | 'freq_hz' | 'rms_a' | 'phase_deg' | 'harmonics' | 'phase_harmonics' | 'load' | 'phase_loads'>;
 
 /** Phase k's harmonics (0–2): its own on a source shaped per phase, else the shared ones. */
 const harmonicsOf = (d: Pick<Draft, 'phases' | 'harmonics' | 'phase_harmonics'>, k: number): Harmonic[] =>
   d.phases === 3 && d.phase_harmonics?.length === 3 ? d.phase_harmonics[k] : d.harmonics;
+
+/** Each phase's load: its own on a source loaded per phase, else the shared one once. */
+const loadsOf = (d: Pick<Draft, 'phases' | 'load' | 'phase_loads'>): SourceLoad[] =>
+  d.phases === 3 && d.phase_loads?.length === 3 ? d.phase_loads : [d.load];
+const loadOf = (d: Pick<Draft, 'phases' | 'load' | 'phase_loads'>, k: number): SourceLoad => {
+  const l = loadsOf(d);
+  return l[k] ?? l[0];
+};
 
 const draftOf = (s: SignalSource): Draft => ({
   name: s.name,
@@ -32,6 +40,7 @@ const draftOf = (s: SignalSource): Draft => ({
   phase_harmonics: s.phase_harmonics ?? null,
   harmonics: s.harmonics,
   load: s.load,
+  phase_loads: s.phase_loads ?? null,
 });
 const payload = ({ name: _n, ...rest }: Draft): Partial<SignalSource> => rest;
 
@@ -111,6 +120,26 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     why: 'L1–L3 at 0°, 120°, 240°: a shared load, and each phase wandering ±20 % on its own, as a real feeder’s phases carry different loads.',
     src: { phases: 3, imbalance_pct: 20, freq_hz: 50, rms_a: 30, phase_deg: 0, harmonics: [], load: { kind: 'random', slot_ms: 400, min_pct: 50, max_pct: 150 } },
   },
+  {
+    key: 'mixed',
+    label: 'Mixed three-phase feeder',
+    name: 'Mixed-3P',
+    why: 'Each phase its own loads: L1 lighting (LED, steady), L2 computers (pointed, varying), L3 an air conditioner (a clean sine, its compressor switching on and off).',
+    src: {
+      phases: 3,
+      freq_hz: 50,
+      rms_a: 20,
+      phase_deg: 0,
+      harmonics: [],
+      phase_harmonics: [LED_H, [{ order: 3, pct: 50, phase_deg: 180 }, { order: 5, pct: 25, phase_deg: 0 }], []],
+      load: { kind: 'random', slot_ms: 400, min_pct: 50, max_pct: 150 },
+      phase_loads: [
+        { kind: 'constant' },
+        { kind: 'random', slot_ms: 300, min_pct: 40, max_pct: 120 },
+        { kind: 'steps', period_s: 20, steps: [{ at_s: 0, pct: 150 }, { at_s: 8, pct: 15 }] },
+      ],
+    },
+  },
 ];
 
 const HARM_PRESETS: { label: string; h: Harmonic[] }[] = [
@@ -159,13 +188,21 @@ function maxLoad(l: SourceLoad): number {
   if (l.kind === 'steps') return Math.max(1, ...(l.steps ?? []).map((s) => s.pct)) / 100;
   return 1;
 }
+/** The highest load of any phase, as a fraction of rms_a (imbalance included). */
+function maxLoadOf(d: Pick<Draft, 'load'> & Partial<Pick<Draft, 'phases' | 'phase_loads' | 'imbalance_pct'>>): number {
+  const own = d.phases === 3 && d.phase_loads?.length === 3;
+  const wander = own ? 1 : 1 + (d.imbalance_pct ?? 0) / 100;
+  return Math.max(...loadsOf({ phases: d.phases ?? 1, load: d.load, phase_loads: d.phase_loads }).map(maxLoad)) * wander;
+}
 /** The highest instantaneous current, roughly: the scopes' scale. */
-function peakOf(d: Pick<Draft, 'rms_a' | 'harmonics' | 'load'> & Partial<Pick<Draft, 'phases' | 'phase_harmonics' | 'imbalance_pct'>>): number {
-  // The most pointed phase, at its highest load.
+function peakOf(d: Pick<Draft, 'rms_a' | 'harmonics' | 'load'> & Partial<Pick<Draft, 'phases' | 'phase_harmonics' | 'imbalance_pct' | 'phase_loads'>>): number {
+  // The phase most pointed at its highest load.
   const crest = (hs: Harmonic[]) => hs.reduce((a, h) => a + h.pct / 100, 1) / Math.sqrt(hs.reduce((a, h) => a + (h.pct / 100) ** 2, 1));
-  const phases = d.phases === 3 && d.phase_harmonics?.length === 3 ? d.phase_harmonics : [d.harmonics];
-  const wander = 1 + (d.imbalance_pct ?? 0) / 100;
-  return Math.max(1, d.rms_a * maxLoad(d.load) * wander * Math.SQRT2 * Math.max(...phases.map(crest)));
+  const n = d.phases === 3 ? 3 : 1;
+  const x = { phases: d.phases ?? 1, harmonics: d.harmonics, phase_harmonics: d.phase_harmonics, load: d.load, phase_loads: d.phase_loads };
+  const wander = d.phases === 3 && d.phase_loads?.length === 3 ? 1 : 1 + (d.imbalance_pct ?? 0) / 100;
+  const each = Array.from({ length: n }, (_, k) => maxLoad(loadOf(x, k)) * wander * crest(harmonicsOf(x, k)));
+  return Math.max(1, d.rms_a * Math.SQRT2 * Math.max(...each));
 }
 
 /** mapper-server's default min_amps: below it, RMS over a capture, a channel carries no usable current. */
@@ -174,16 +211,15 @@ const SERVER_MIN_AMPS = 0.5;
 const amps = (v: number) => `${v >= 10 ? Math.round(v) : Math.round(v * 10) / 10} A`;
 
 /** The lowest the current gets with its load. */
-function actualLow(d: Pick<Draft, 'rms_a' | 'load'>): number {
-  const l = d.load;
-  if (l.kind === 'random') return (d.rms_a * (l.min_pct ?? 30)) / 100;
-  if (l.kind === 'steps') return (d.rms_a * Math.min(100, ...(l.steps ?? []).map((s) => s.pct))) / 100;
-  return d.rms_a;
+function actualLow(rmsA: number, l: SourceLoad): number {
+  if (l.kind === 'random') return (rmsA * (l.min_pct ?? 30)) / 100;
+  if (l.kind === 'steps') return (rmsA * Math.min(100, ...(l.steps ?? []).map((s) => s.pct))) / 100;
+  return rmsA;
 }
 
 /** What the current really is with its load: the base current only sets 100 %. */
-function actualText(d: Pick<Draft, 'rms_a' | 'load'>): string {
-  const l = d.load;
+function actualText(rmsA: number, l: SourceLoad): string {
+  const d = { rms_a: rmsA };
   if (l.kind === 'random') {
     const lo = l.min_pct ?? 30;
     const hi = l.max_pct ?? 170;
@@ -320,13 +356,13 @@ export default function SourcesPage() {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <b className="text-sm break-all">{s.name}</b>
                     {s.phases === 3 && <Badge tone="violet">3-phase</Badge>}
-                    <Badge tone="brand">{loadName(s.load.kind)}</Badge>
+                    <Badge tone="brand">{loadsOf(s).map((l) => loadName(l.kind)).join(' · ')}</Badge>
                     {thdText(s) && <Badge tone="gray">THD {thdText(s)}</Badge>}
                     <span className="ml-auto shrink-0 text-xs text-gray-500">{s.rms_a} A</span>
                   </div>
                   <div className="mt-1 grid grid-cols-[3fr_7fr] gap-2">
                     <Shape src={s} />
-                    <Spark values={t?.rms ?? []} hi={s.rms_a * maxLoad(s.load) * 1.1 || 1} />
+                    <Spark values={t?.rms ?? []} hi={s.rms_a * maxLoadOf(s) * 1.1 || 1} />
                   </div>
                   <div className="text-xs text-gray-500">{s.used_by.length ? `${s.used_by.length} instance${s.used_by.length > 1 ? 's' : ''}` : 'no instance yet'}</div>
                 </button>
@@ -380,6 +416,7 @@ function Editor({
   const [parts, setParts] = useState(false);
   const [phaseTab, setPhaseTab] = useState(0);
   const perPhase = draft.phases === 3 && draft.phase_harmonics?.length === 3;
+  const perPhaseLoad = draft.phases === 3 && draft.phase_loads?.length === 3;
   const clock = useMemo(() => new Clock(), []);
   const saved = JSON.stringify(draftOf(s));
   const dirty = JSON.stringify(draft) !== saved;
@@ -434,14 +471,16 @@ function Editor({
       { s: 30, label: 'last 30 s' },
       { s: 120, label: 'last 2 min' },
     ];
-    if (shown.load.kind === 'steps') {
-      const two = Math.min(600, Math.max(1, Math.round(2 * (shown.load.period_s ?? 10))));
+    const steps = loadsOf(shown).filter((l) => l.kind === 'steps');
+    if (steps.length) {
+      const two = Math.min(600, Math.max(1, Math.round(2 * Math.max(...steps.map((l) => l.period_s ?? 10)))));
       if (!list.some((r) => r.s === two)) list.push({ s: two, label: `last ${two >= 120 ? `${Math.round((two / 60) * 10) / 10} min` : `${two} s`} (two periods)` });
       else list.find((r) => r.s === two)!.label += ' (two periods)';
       list.sort((a, b) => a.s - b.s);
     }
     return list;
-  }, [shown.load.kind, shown.load.period_s]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(loadsOf(shown).map((l) => [l.kind, l.period_s]))]);
   useEffect(() => {
     if (!ranges.some((r) => r.s === seconds)) setSeconds(30);
   }, [ranges, seconds]);
@@ -454,7 +493,7 @@ function Editor({
     return () => window.clearInterval(t);
   }, [feeds]);
   const peak = Math.max(peakOf(shown), other ? peakOf(other) : 0);
-  const hi = Math.max(shown.rms_a * maxLoad(shown.load), other ? other.rms_a * maxLoad(other.load) : 0) * 1.1 || 1;
+  const hi = Math.max(shown.rms_a * maxLoadOf(shown), other ? other.rms_a * maxLoadOf(other) : 0) * 1.1 || 1;
 
   const act = async (what: string, fn: () => Promise<unknown>, after: () => void) => {
     setBusy(what);
@@ -468,8 +507,11 @@ function Editor({
       setBusy(null);
     }
   };
-  const L = draft.load;
-  const setLoad = (p: Partial<SourceLoad>) => setDraft({ ...draft, load: { ...L, ...p } });
+  // The load being edited: the shared one, or the chosen phase's own.
+  const L = perPhaseLoad ? draft.phase_loads![phaseTab] : draft.load;
+  const putLoad = (l: SourceLoad) =>
+    setDraft(perPhaseLoad ? { ...draft, phase_loads: draft.phase_loads!.map((x, k) => (k === phaseTab ? l : x)) } : { ...draft, load: l });
+  const setLoad = (p: Partial<SourceLoad>) => putLoad({ ...L, ...p });
   const loadInfo = LOADS.find((x) => x.kind === L.kind)!;
   // Steps instances lie at most half a period apart (round the period): within the server's slide
   // (3.75 s of a 5 s capture), none can be told apart.
@@ -477,7 +519,7 @@ function Editor({
     L.kind === 'steps' && ((L.period_s ?? 10) / 2 <= 3.75 || new Set((L.steps ?? []).map((x) => x.pct)).size <= 1);
   // The parts can be drawn for one curve only: one instance (L1 of a three-phase one).
   // Editing one phase's shape: the charts follow it (bold, and taken apart).
-  const focus = perPhase && show === 'one' ? phaseTab : null;
+  const focus = (perPhase || perPhaseLoad) && show === 'one' ? phaseTab : null;
   const fi = focus ?? 0;
   const showParts = parts && show === 'one' && harmonicsOf(shown, fi).length > 0;
 
@@ -544,7 +586,7 @@ function Editor({
           )}
           <span className="text-gray-500 dark:text-gray-400">the line itself, before any device&apos;s measurement error{dirty ? '; showing the changes not saved yet' : ''}</span>
         </div>
-        {show === 'three' && L.kind !== 'random' && <p className="text-xs text-warning-700 dark:text-warning-400">Not a varying load: the three instances lie on top of each other.</p>}
+        {show === 'three' && loadOf(draft, 0).kind !== 'random' && <p className="text-xs text-warning-700 dark:text-warning-400">Not a varying load: the three instances lie on top of each other.</p>}
       </div>
       {/* Each group of parameters, then the chart it shows in, full width. */}
       <div className="space-y-3">
@@ -561,14 +603,20 @@ function Editor({
                   value={draft.phases}
                   onChange={(e) => {
                     const phases = Number(e.target.value) as 1 | 3;
-                    setDraft({ ...draft, phases, imbalance_pct: phases === 3 ? draft.imbalance_pct || 20 : 0, phase_harmonics: phases === 3 ? draft.phase_harmonics : null });
+                    setDraft({
+                      ...draft,
+                      phases,
+                      imbalance_pct: phases === 3 ? draft.imbalance_pct || 20 : 0,
+                      phase_harmonics: phases === 3 ? draft.phase_harmonics : null,
+                      phase_loads: phases === 3 ? draft.phase_loads : null,
+                    });
                   }}
                 >
                   <option value={1}>Single-phase</option>
                   <option value={3}>Three-phase (L1, L2, L3, 120° apart)</option>
                 </select>
               </label>
-              {draft.phases === 3 && (
+              {draft.phases === 3 && !perPhaseLoad && (
                 <span title="Each phase's load wanders on its own up to ± this % around the load the three share: a real feeder's phases carry different loads. 0: the three share one load exactly">
                   <Num label="Phase imbalance (± %)" value={draft.imbalance_pct ?? 0} step={5} onChange={(v) => setDraft({ ...draft, imbalance_pct: Math.max(0, Math.min(100, v)) })} />
                 </span>
@@ -590,21 +638,7 @@ function Editor({
                   />{' '}
                   per phase
                 </label>
-                {perPhase && (
-                  <span className="inline-flex overflow-hidden rounded-lg border border-gray-300 dark:border-gray-700">
-                    {[0, 1, 2].map((k) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => setPhaseTab(k)}
-                        className={['cursor-pointer px-3 py-0.5', phaseTab === k ? 'text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800'].join(' ')}
-                        style={phaseTab === k ? { background: SERIES_COLORS[k] } : undefined}
-                      >
-                        L{k + 1}
-                      </button>
-                    ))}
-                  </span>
-                )}
+                {perPhase && <PhaseTabs tab={phaseTab} onTab={setPhaseTab} />}
               </div>
             )}
             {perPhase ? (
@@ -674,8 +708,33 @@ function Editor({
             )}
           </div>
           <Section n={3} title="Load (RMS)">
+            {draft.phases === 3 && (
+              <div className="mb-2.5 flex flex-wrap items-center gap-3 text-xs">
+                <span className="text-gray-500">Load</span>
+                <label className="flex items-center gap-1.5" title="One load on every phase, each wandering on its own by the phase imbalance: a three-phase machine, or a fairly even feeder">
+                  <input type="radio" checked={!perPhaseLoad} onChange={() => setDraft({ ...draft, phase_loads: null })} /> same on all phases
+                </label>
+                <label className="flex items-center gap-1.5" title="Each phase its own load: a feeder whose phases carry different single-phase loads (lighting steady on one, an air conditioner switching on another)">
+                  <input
+                    type="radio"
+                    checked={perPhaseLoad}
+                    onChange={() => setDraft({ ...draft, phase_loads: [0, 1, 2].map(() => ({ ...draft.load, steps: draft.load.steps?.map((x) => ({ ...x })) })) })}
+                  />{' '}
+                  per phase
+                </label>
+                {perPhaseLoad && <PhaseTabs tab={phaseTab} onTab={setPhaseTab} />}
+              </div>
+            )}
             {/* One row: the kind of load, its settings, what the current then is. */}
-            <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+            <div
+              className={['flex flex-wrap items-start gap-x-6 gap-y-3', perPhaseLoad ? 'rounded-lg border-2 p-2.5' : ''].join(' ')}
+              style={perPhaseLoad ? { borderColor: SERIES_COLORS[phaseTab] } : undefined}
+            >
+              {perPhaseLoad && (
+                <p className="w-full text-xs font-semibold" style={{ color: SERIES_COLORS[phaseTab] }}>
+                  Editing L{phaseTab + 1}
+                </p>
+              )}
               <div className="w-72">
                 <div className="flex gap-2">
                   {LOADS.map((l) => (
@@ -683,15 +742,13 @@ function Editor({
                       key={l.kind}
                       type="button"
                       onClick={() =>
-                        setDraft({
-                          ...draft,
-                          load:
-                            l.kind === 'random'
-                              ? { kind: 'random', slot_ms: 200, min_pct: 30, max_pct: 170 }
-                              : l.kind === 'steps'
-                                ? { kind: 'steps', period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 5 }] }
-                                : { kind: 'constant' },
-                        })
+                        putLoad(
+                          l.kind === 'random'
+                            ? { kind: 'random', slot_ms: 200, min_pct: 30, max_pct: 170 }
+                            : l.kind === 'steps'
+                              ? { kind: 'steps', period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 5 }] }
+                              : { kind: 'constant' },
+                        )
                       }
                       className={[
                         'flex-1 cursor-pointer rounded-xl border px-2 pt-1.5 pb-1 text-xs',
@@ -730,12 +787,12 @@ function Editor({
                   </div>
                 </>
               )}
-              {L.kind === 'steps' && <StepsEditor load={L} onChange={setLoad} />}
+              {L.kind === 'steps' && <StepsEditor key={perPhaseLoad ? phaseTab : -1} load={L} onChange={setLoad} />}
               <div className="max-w-xs self-end pb-2">
                 <p className="text-xs text-gray-600 dark:text-gray-300">
-                  <b>Actual:</b> {actualText(draft)}
+                  <b>Actual{perPhaseLoad ? ` (L${phaseTab + 1})` : ''}:</b> {actualText(draft.rms_a, L)}
                 </p>
-                {actualLow(draft) < SERVER_MIN_AMPS && (
+                {actualLow(draft.rms_a, L) < SERVER_MIN_AMPS && (
                   <p className="mt-1 text-xs text-warning-700 dark:text-warning-400">
                     Under {SERVER_MIN_AMPS} A (the server&apos;s min_amps) a channel carries no usable current: at its lowest this line is below it.
                   </p>
@@ -768,7 +825,7 @@ function Editor({
               </select>
             </div>
             <div className="mt-1.5">
-              <RmsScope feeds={feeds} series={series} hi={hi} seconds={seconds} cycles={cycles} height={200} />
+              <RmsScope feeds={feeds} series={series} hi={hi} seconds={seconds} cycles={cycles} focus={focus} height={200} />
             </div>
           </div>
       </div>
@@ -888,7 +945,7 @@ function Thumb({ src }: { src: Omit<Draft, 'name'> }) {
           />
         ))}
       </svg>
-      <Spark values={(p?.rms ?? []).filter((_, i) => i % 5 === 0)} hi={src.rms_a * maxLoad(src.load) * 1.1} height={H} />
+      <Spark values={(p?.rms ?? []).filter((_, i) => i % 5 === 0)} hi={src.rms_a * maxLoadOf(src) * 1.1} height={H} />
     </div>
   );
 }
@@ -968,6 +1025,25 @@ function StepsEditor({ load, onChange }: { load: SourceLoad; onChange: (p: Parti
 }
 
 /** One group of parameters, titled as the chart it shows in. */
+/** L1–L3, in the phases' colours: which phase the per-phase settings show (one choice for all of them). */
+function PhaseTabs({ tab, onTab }: { tab: number; onTab: (k: number) => void }) {
+  return (
+    <span className="inline-flex overflow-hidden rounded-lg border border-gray-300 dark:border-gray-700">
+      {[0, 1, 2].map((k) => (
+        <button
+          key={k}
+          type="button"
+          onClick={() => onTab(k)}
+          className={['cursor-pointer px-3 py-0.5', tab === k ? 'text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800'].join(' ')}
+          style={tab === k ? { background: SERIES_COLORS[k] } : undefined}
+        >
+          L{k + 1}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
     <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">

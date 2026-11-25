@@ -213,6 +213,7 @@ export function RmsScope({
   hi,
   seconds,
   cycles = 1,
+  focus = null,
   height = 150,
 }: {
   feeds: MutableRefObject<Feed[]>;
@@ -220,6 +221,8 @@ export function RmsScope({
   hi: number;
   seconds: number;
   cycles?: number;
+  /** The series being edited: drawn bold, the others faint. */
+  focus?: number | null;
   height?: number;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -234,7 +237,8 @@ export function RmsScope({
       const f = feeds.current[s.feed];
       if (!f) return;
       g.strokeStyle = cssColor(c, SERIES_COLORS[i % SERIES_COLORS.length]);
-      g.lineWidth = 1.6;
+      g.lineWidth = focus !== null && i === focus ? 2.4 : 1.6;
+      g.globalAlpha = focus !== null && i !== focus ? 0.3 : 1;
       g.beginPath();
       const X = (t: number) => PAD.l + Math.max(0, Math.min(1, (t - from) / (now - from))) * (w - PAD.l - PAD.r);
       const Y = (v: number) => PAD.t + (1 - Math.min(v, hi) / hi) * (h - PAD.t - PAD.b);
@@ -278,6 +282,7 @@ export function RmsScope({
         flush();
       }
       g.stroke();
+      g.globalAlpha = 1;
     });
   });
   return <canvas ref={ref} className="block w-full" style={{ height }} />;

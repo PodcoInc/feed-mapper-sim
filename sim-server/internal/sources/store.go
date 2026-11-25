@@ -82,6 +82,12 @@ func copyOf(src *Source) *Source {
 			c.PhaseHarmonics[i] = append([]Harmonic(nil), h...)
 		}
 	}
+	if src.PhaseLoads != nil {
+		c.PhaseLoads = append([]Load(nil), src.PhaseLoads...)
+		for i := range c.PhaseLoads {
+			c.PhaseLoads[i].Steps = append([]Step(nil), src.PhaseLoads[i].Steps...)
+		}
+	}
 	return &c
 }
 

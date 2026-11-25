@@ -64,9 +64,15 @@ type Source struct {
 	// (L1, L2, L3), for a feeder whose phases carry different single-phase
 	// loads; nil: Harmonics on every phase.
 	PhaseHarmonics [][]Harmonic `json:"phase_harmonics,omitempty"`
+	// PhaseLoads: on a three-phase source, each phase's own load (L1, L2,
+	// L3), each with its own levels and moments; nil: Load on every phase,
+	// with ImbalancePct. With them, ImbalancePct does nothing.
+	PhaseLoads []Load `json:"phase_loads,omitempty"`
 
 	// conductor: which phase this is (1–3), once made a line (Line).
 	conductor int
+	// ownLoad: the line's load is its phase's own (from PhaseLoads).
+	ownLoad bool
 }
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -85,23 +91,30 @@ func (s *Source) Defaults() {
 	if s.Harmonics == nil {
 		s.Harmonics = []Harmonic{}
 	}
-	if s.Load.Kind == "" {
-		s.Load.Kind = "random"
+	s.Load.defaults()
+	for i := range s.PhaseLoads {
+		s.PhaseLoads[i].defaults()
 	}
-	switch s.Load.Kind {
+}
+
+func (l *Load) defaults() {
+	if l.Kind == "" {
+		l.Kind = "random"
+	}
+	switch l.Kind {
 	case "random":
-		if s.Load.SlotMs == 0 {
-			s.Load.SlotMs = 200
+		if l.SlotMs == 0 {
+			l.SlotMs = 200
 		}
-		if s.Load.MinPct == 0 && s.Load.MaxPct == 0 {
-			s.Load.MinPct, s.Load.MaxPct = 30, 170
+		if l.MinPct == 0 && l.MaxPct == 0 {
+			l.MinPct, l.MaxPct = 30, 170
 		}
 	case "steps":
-		if s.Load.PeriodS == 0 {
-			s.Load.PeriodS = 10
+		if l.PeriodS == 0 {
+			l.PeriodS = 10
 		}
-		if len(s.Load.Steps) == 0 {
-			s.Load.Steps = []Step{{AtS: 0, Pct: 100}, {AtS: s.Load.PeriodS / 2, Pct: 20}}
+		if len(l.Steps) == 0 {
+			l.Steps = []Step{{AtS: 0, Pct: 100}, {AtS: l.PeriodS / 2, Pct: 20}}
 		}
 	}
 }
@@ -143,32 +156,48 @@ func (s *Source) Validate() error {
 			problems = append(problems, "phase_harmonics: order 2–25, pct 0–100")
 		}
 	}
-	switch s.Load.Kind {
-	case "constant":
-	case "random":
-		if s.Load.SlotMs < 20 || s.Load.SlotMs > 60_000 {
-			problems = append(problems, "load.slot_ms: 20–60000")
-		}
-		if s.Load.MinPct < 0 || s.Load.MaxPct < s.Load.MinPct || s.Load.MaxPct > 1000 {
-			problems = append(problems, "load: 0 ≤ min_pct ≤ max_pct ≤ 1000")
-		}
-	case "steps":
-		if s.Load.PeriodS <= 0 || s.Load.PeriodS > 3600 {
-			problems = append(problems, "load.period_s: more than 0, at most 3600")
-		}
-		for _, st := range s.Load.Steps {
-			if st.AtS < 0 || st.AtS >= s.Load.PeriodS || st.Pct < 0 || st.Pct > 1000 {
-				problems = append(problems, "load.steps: 0 ≤ at_s < period_s, pct 0–1000")
-				break
+	problems = append(problems, s.Load.problems("load")...)
+	if s.PhaseLoads != nil {
+		if s.Phases != 3 || len(s.PhaseLoads) != 3 {
+			problems = append(problems, "phase_loads: three loads (L1, L2, L3), on a three-phase source only")
+		} else {
+			for i := range s.PhaseLoads {
+				problems = append(problems, s.PhaseLoads[i].problems(fmt.Sprintf("phase_loads[%d]", i))...)
 			}
 		}
-	default:
-		problems = append(problems, "load.kind: constant, random or steps")
 	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// problems is what is wrong with a load, each named after field.
+func (l *Load) problems(field string) []string {
+	var problems []string
+	switch l.Kind {
+	case "constant":
+	case "random":
+		if l.SlotMs < 20 || l.SlotMs > 60_000 {
+			problems = append(problems, field+".slot_ms: 20–60000")
+		}
+		if l.MinPct < 0 || l.MaxPct < l.MinPct || l.MaxPct > 1000 {
+			problems = append(problems, field+": 0 ≤ min_pct ≤ max_pct ≤ 1000")
+		}
+	case "steps":
+		if l.PeriodS <= 0 || l.PeriodS > 3600 {
+			problems = append(problems, field+".period_s: more than 0, at most 3600")
+		}
+		for _, st := range l.Steps {
+			if st.AtS < 0 || st.AtS >= l.PeriodS || st.Pct < 0 || st.Pct > 1000 {
+				problems = append(problems, field+".steps: 0 ≤ at_s < period_s, pct 0–1000")
+				break
+			}
+		}
+	default:
+		problems = append(problems, field+".kind: constant, random or steps")
+	}
+	return problems
 }
 
 func hash64(s string, k uint64) uint64 {
@@ -193,18 +222,23 @@ func floorDiv(a, b int64) int64 {
 	return q
 }
 
-// seedKey is what picks a random load's levels.
+// seedKey is what picks a random load's levels and a steps load's shift: the
+// instance's, and the phase's too when the phase has a load of its own.
 func (s *Source) seedKey() string {
+	key := "name:" + s.Name
 	if s.Load.Seed != 0 {
-		return fmt.Sprintf("seed:%d", s.Load.Seed)
+		key = fmt.Sprintf("seed:%d", s.Load.Seed)
 	}
-	return "name:" + s.Name
+	if s.ownLoad {
+		key += fmt.Sprintf(":load%d", s.conductor)
+	}
+	return key
 }
 
 // LoadPct is the load at tUs (µs since the epoch), as a fraction of RmsA.
 func (s *Source) LoadPct(tUs float64) float64 {
 	p := s.sharedLoadPct(tUs)
-	if s.ImbalancePct > 0 && s.conductor > 0 {
+	if s.ImbalancePct > 0 && s.conductor > 0 && !s.ownLoad {
 		p *= 1 + s.ImbalancePct/100*s.phaseWander(tUs)
 	}
 	return p
@@ -332,8 +366,16 @@ func (s *Source) Line(seed int64, conductor int) *Source {
 		if len(s.PhaseHarmonics) == s.Phases {
 			c.Harmonics = append([]Harmonic(nil), s.PhaseHarmonics[conductor-1]...)
 		}
+		if len(s.PhaseLoads) == s.Phases {
+			l := s.PhaseLoads[conductor-1]
+			l.Steps = append([]Step(nil), l.Steps...)
+			l.Seed = seed
+			c.Load = l
+			c.ownLoad = true
+		}
 	}
 	c.PhaseHarmonics = nil
+	c.PhaseLoads = nil
 	return c
 }
 

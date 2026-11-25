@@ -86,6 +86,8 @@ export interface SignalSource {
   imbalance_pct?: number;
   /** Three-phase: each phase's own harmonics (L1, L2, L3); null: harmonics on every phase. */
   phase_harmonics?: Harmonic[][] | null;
+  /** Three-phase: each phase's own load (L1, L2, L3); null: load on every phase, with imbalance_pct. */
+  phase_loads?: SourceLoad[] | null;
   freq_hz: number;
   rms_a: number;
   phase_deg: number;

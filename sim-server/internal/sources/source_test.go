@@ -224,3 +224,42 @@ func TestPhaseHarmonics(t *testing.T) {
 		t.Fatal("per-phase harmonics on a single-phase source accepted")
 	}
 }
+
+func TestPhaseLoads(t *testing.T) {
+	p := mk(Source{Name: "P", Phases: 3, ImbalancePct: 50, PhaseLoads: []Load{
+		{Kind: "constant"},
+		{Kind: "random", MinPct: 40, MaxPct: 60},
+		{Kind: "steps", PeriodS: 4, Steps: []Step{{0, 150}, {2, 20}}},
+	}})
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	l1, l2, l3 := p.Line(5, 1), p.Line(5, 2), p.Line(5, 3)
+	if l1.Load.Kind != "constant" || l2.Load.SlotMs != 200 || l3.Load.Kind != "steps" || l3.PhaseLoads != nil {
+		t.Fatalf("lines' loads %v %v %v", l1.Load, l2.Load, l3.Load)
+	}
+	for k := 0.0; k < 20; k++ {
+		at := t0 + k*137e3
+		if v := l1.LoadPct(at); v != 1 {
+			t.Fatalf("constant phase at %v: imbalance applied", v)
+		}
+		if v := l2.LoadPct(at); v < 0.4 || v > 0.6 {
+			t.Fatalf("random phase at %v", v)
+		}
+	}
+	// Two phases with the same random load still have their own levels.
+	q := mk(Source{Name: "Q", Phases: 3, PhaseLoads: []Load{{Kind: "random"}, {Kind: "random"}, {Kind: "random"}}})
+	if q.Line(5, 1).LoadPct(t0) == q.Line(5, 2).LoadPct(t0) {
+		t.Fatal("per-phase loads share levels")
+	}
+	if !Same(q.Line(5, 1), q.Line(5, 1)) || Same(q.Line(5, 1), q.Line(6, 1)) {
+		t.Fatal("same instance same line; other instance other line")
+	}
+	bad := mk(Source{Name: "B", Phases: 3, PhaseLoads: []Load{{Kind: "random"}, {Kind: "x"}, {Kind: "random"}}})
+	if bad.Validate() == nil {
+		t.Fatal("unknown kind on a phase accepted")
+	}
+	if mk(Source{Name: "S", PhaseLoads: []Load{{}, {}, {}}}).Validate() == nil {
+		t.Fatal("per-phase loads on a single-phase source accepted")
+	}
+}
