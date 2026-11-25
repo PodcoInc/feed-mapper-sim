@@ -80,8 +80,12 @@ export interface SourceLoad {
 /** A signal source: a template of a line's current (sources.Source). Lines are its instances on sites. */
 export interface SignalSource {
   name: string;
-  /** 3: conductors L1–L3 at phase_deg, +120°, +240°, one load. */
+  /** 3: conductors L1–L3 at phase_deg, +120°, +240°. */
   phases: 1 | 3;
+  /** Three-phase: each phase's load wanders on its own up to ± this % around the shared load; 0: one load exactly. */
+  imbalance_pct?: number;
+  /** Three-phase: each phase's own harmonics (L1, L2, L3); null: harmonics on every phase. */
+  phase_harmonics?: Harmonic[][] | null;
   freq_hz: number;
   rms_a: number;
   phase_deg: number;

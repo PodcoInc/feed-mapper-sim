@@ -95,6 +95,7 @@ export function WaveScope({
   peak,
   steady,
   components,
+  focus = null,
   height = 190,
 }: {
   feeds: MutableRefObject<Feed[]>;
@@ -103,8 +104,10 @@ export function WaveScope({
   freq: number;
   peak: number;
   steady: boolean;
-  /** Draw the first series taken apart: its fundamental and these harmonics, thin, under it. */
+  /** Draw the focused series (the first without one) taken apart: its fundamental and these harmonics, thin, under it. */
   components?: Component[] | null;
+  /** The series being edited: drawn bold, the others faint. */
+  focus?: number | null;
   height?: number;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -127,7 +130,8 @@ export function WaveScope({
     const N = Math.min(600, Math.round(w));
     const X = (k: number) => PAD.l + ((w - PAD.l - PAD.r) * k) / N;
     const Y = (v: number) => PAD.t + (1 - (v + peak) / (2 * peak)) * (h - PAD.t - PAD.b);
-    const f0 = series.length ? feeds.current[series[0].feed] : undefined;
+    const fi = focus ?? 0;
+    const f0 = series[fi] ? feeds.current[series[fi].feed] : undefined;
     if (components && f0) {
       // The fundamental, measured from the last three cycles (harmonics take nothing from it over
       // whole cycles): a·sin(θ + ψ). Harmonic k then is a·pct·sin(k(θ + ψ) + phase).
@@ -138,7 +142,7 @@ export function WaveScope({
       let got = 0;
       for (let j = 0; j < M; j++) {
         const t = end - 3 * per + (3 * per * (j + 0.5)) / M;
-        const v = sampleAt(f0, series[0].line, t);
+        const v = sampleAt(f0, series[fi].line, t);
         if (v === null) continue;
         const th = 2 * Math.PI * cyclesAt(freq, t);
         as += v * Math.sin(th);
@@ -164,7 +168,7 @@ export function WaveScope({
           g.stroke();
           g.setLineDash([]);
         };
-        draw(cssColor(c, SERIES_COLORS[0]), [5, 4], (th) => a * Math.sin(th + psi));
+        draw(cssColor(c, SERIES_COLORS[fi % SERIES_COLORS.length]), [5, 4], (th) => a * Math.sin(th + psi));
         components.forEach((h, n) =>
           draw(COMPONENT_COLORS[n % COMPONENT_COLORS.length], [], (th) => ((a * h.pct) / 100) * Math.sin(h.order * (th + psi) + (h.phase_deg * Math.PI) / 180)),
         );
@@ -172,10 +176,11 @@ export function WaveScope({
     }
     series.forEach((s, i) => {
       const f = feeds.current[s.feed];
-      // Taken apart, the first curve alone: the others would hide its components.
-      if (!f || (components && i > 0)) return;
+      // Taken apart, the focused curve alone: the others would hide its components.
+      if (!f || (components && i !== fi)) return;
       g.strokeStyle = cssColor(c, SERIES_COLORS[i % SERIES_COLORS.length]);
-      g.lineWidth = components ? 2.6 : 1.8;
+      g.lineWidth = components || (focus !== null && i === focus) ? 2.6 : 1.8;
+      g.globalAlpha = focus !== null && i !== focus ? 0.3 : 1;
       g.beginPath();
       let pen = false;
       for (let k = 0; k <= N; k++) {
@@ -191,6 +196,7 @@ export function WaveScope({
         pen = true;
       }
       g.stroke();
+      g.globalAlpha = 1;
     });
   });
   return <canvas ref={ref} className="block w-full" style={{ height }} />;
@@ -224,13 +230,9 @@ export function RmsScope({
     const now = Date.now() * 1000;
     const from = now - seconds * 1e6;
     axes(c, g, w, h, 0, hi, `last ${seconds} s · ${cycles === 1 ? 'every cycle' : `each value ${cycles} cycles`}`);
-    const seen = new Set<number>();
     series.forEach((s, i) => {
       const f = feeds.current[s.feed];
       if (!f) return;
-      // The conductors of one instance share its load: one curve is enough.
-      if (seen.has(s.feed) && series.filter((x) => x.feed === s.feed).length > 1 && s.line > 0) return;
-      seen.add(s.feed);
       g.strokeStyle = cssColor(c, SERIES_COLORS[i % SERIES_COLORS.length]);
       g.lineWidth = 1.6;
       g.beginPath();

@@ -16,7 +16,11 @@ import { useConfirm } from '../components/ui/Confirm';
  * an example.
  */
 
-type Draft = Pick<SignalSource, 'name' | 'phases' | 'freq_hz' | 'rms_a' | 'phase_deg' | 'harmonics' | 'load'>;
+type Draft = Pick<SignalSource, 'name' | 'phases' | 'imbalance_pct' | 'freq_hz' | 'rms_a' | 'phase_deg' | 'harmonics' | 'phase_harmonics' | 'load'>;
+
+/** Phase k's harmonics (0–2): its own on a source shaped per phase, else the shared ones. */
+const harmonicsOf = (d: Pick<Draft, 'phases' | 'harmonics' | 'phase_harmonics'>, k: number): Harmonic[] =>
+  d.phases === 3 && d.phase_harmonics?.length === 3 ? d.phase_harmonics[k] : d.harmonics;
 
 const draftOf = (s: SignalSource): Draft => ({
   name: s.name,
@@ -24,6 +28,8 @@ const draftOf = (s: SignalSource): Draft => ({
   freq_hz: s.freq_hz,
   rms_a: s.rms_a,
   phase_deg: s.phase_deg,
+  imbalance_pct: s.imbalance_pct ?? 0,
+  phase_harmonics: s.phase_harmonics ?? null,
   harmonics: s.harmonics,
   load: s.load,
 });
@@ -76,6 +82,7 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     why: 'Three-phase, as a six-pulse rectifier draws (5th, 7th, 11th, 13th harmonics): a blocky waveform, flat on top.',
     src: {
       phases: 3,
+      imbalance_pct: 5,
       freq_hz: 50,
       rms_a: 40,
       phase_deg: 0,
@@ -101,8 +108,8 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     key: 'three',
     label: 'Three-phase feeder',
     name: 'Feeder-3P',
-    why: 'L1–L3 at 0°, 120°, 240°, sharing one load, like a real three-phase feeder.',
-    src: { phases: 3, freq_hz: 50, rms_a: 30, phase_deg: 0, harmonics: [], load: { kind: 'random', slot_ms: 400, min_pct: 50, max_pct: 150 } },
+    why: 'L1–L3 at 0°, 120°, 240°: a shared load, and each phase wandering ±20 % on its own, as a real feeder’s phases carry different loads.',
+    src: { phases: 3, imbalance_pct: 20, freq_hz: 50, rms_a: 30, phase_deg: 0, harmonics: [], load: { kind: 'random', slot_ms: 400, min_pct: 50, max_pct: 150 } },
   },
 ];
 
@@ -153,10 +160,12 @@ function maxLoad(l: SourceLoad): number {
   return 1;
 }
 /** The highest instantaneous current, roughly: the scopes' scale. */
-function peakOf(d: Pick<Draft, 'rms_a' | 'harmonics' | 'load'>): number {
-  const sum = d.harmonics.reduce((a, h) => a + h.pct / 100, 1);
-  const rms = Math.sqrt(d.harmonics.reduce((a, h) => a + (h.pct / 100) ** 2, 1));
-  return Math.max(1, d.rms_a * maxLoad(d.load) * Math.SQRT2 * (sum / rms));
+function peakOf(d: Pick<Draft, 'rms_a' | 'harmonics' | 'load'> & Partial<Pick<Draft, 'phases' | 'phase_harmonics' | 'imbalance_pct'>>): number {
+  // The most pointed phase, at its highest load.
+  const crest = (hs: Harmonic[]) => hs.reduce((a, h) => a + h.pct / 100, 1) / Math.sqrt(hs.reduce((a, h) => a + (h.pct / 100) ** 2, 1));
+  const phases = d.phases === 3 && d.phase_harmonics?.length === 3 ? d.phase_harmonics : [d.harmonics];
+  const wander = 1 + (d.imbalance_pct ?? 0) / 100;
+  return Math.max(1, d.rms_a * maxLoad(d.load) * wander * Math.SQRT2 * Math.max(...phases.map(crest)));
 }
 
 /** mapper-server's default min_amps: below it, RMS over a capture, a channel carries no usable current. */
@@ -211,6 +220,15 @@ function angleFor(order: number, want: 'pointed' | 'flat'): number {
   return a < 0 ? a + 360 : a;
 }
 
+/** A source's THD for the list: one figure, or the range over its phases when each has its own. */
+function thdText(s: Pick<SignalSource, 'phases' | 'harmonics' | 'phase_harmonics'>): string {
+  const all = (s.phases === 3 && s.phase_harmonics?.length === 3 ? s.phase_harmonics : [s.harmonics]).map(thdOf);
+  const lo = Math.round(Math.min(...all));
+  const hi = Math.round(Math.max(...all));
+  if (hi === 0) return '';
+  return lo === hi ? `${hi} %` : `${lo}–${hi} %`;
+}
+
 /** √(sum of %²): the harmonics together against the fundamental. */
 const thdOf = (hs: Harmonic[]) => Math.sqrt(hs.reduce((a, h) => a + h.pct * h.pct, 0));
 
@@ -218,13 +236,13 @@ const thdOf = (hs: Harmonic[]) => Math.sqrt(hs.reduce((a, h) => a + h.pct * h.pc
  * Two cycles of a source's shape (the fundamental and its harmonics; L1–L3 on a three-phase one),
  * worked out here from its parameters: it does not move, it only shows the shape.
  */
-function Shape({ src, height = 26 }: { src: Pick<SignalSource, 'phases' | 'phase_deg' | 'harmonics'>; height?: number }) {
+function Shape({ src, height = 26 }: { src: Pick<SignalSource, 'phases' | 'phase_deg' | 'harmonics' | 'phase_harmonics'>; height?: number }) {
   const N = 80;
   const w = 100;
   const lines = Array.from({ length: src.phases }, (_, c) =>
     Array.from({ length: N + 1 }, (_, k) => {
       const x = (4 * Math.PI * k) / N + ((src.phase_deg + 120 * c) * Math.PI) / 180;
-      return src.harmonics.reduce((v, h) => v + (h.pct / 100) * Math.sin(h.order * x + (h.phase_deg * Math.PI) / 180), Math.sin(x));
+      return harmonicsOf(src, c).reduce((v, h) => v + (h.pct / 100) * Math.sin(h.order * x + (h.phase_deg * Math.PI) / 180), Math.sin(x));
     }),
   );
   const top = Math.max(1e-9, ...lines.flat().map(Math.abs));
@@ -303,7 +321,7 @@ export default function SourcesPage() {
                     <b className="text-sm break-all">{s.name}</b>
                     {s.phases === 3 && <Badge tone="violet">3-phase</Badge>}
                     <Badge tone="brand">{loadName(s.load.kind)}</Badge>
-                    {s.harmonics.length > 0 && <Badge tone="gray">THD {thdOf(s.harmonics).toFixed(0)} %</Badge>}
+                    {thdText(s) && <Badge tone="gray">THD {thdText(s)}</Badge>}
                     <span className="ml-auto shrink-0 text-xs text-gray-500">{s.rms_a} A</span>
                   </div>
                   <div className="mt-1 grid grid-cols-[3fr_7fr] gap-2">
@@ -360,6 +378,8 @@ function Editor({
   const [seconds, setSeconds] = useState(30);
   const [cycles, setCycles] = useState(1);
   const [parts, setParts] = useState(false);
+  const [phaseTab, setPhaseTab] = useState(0);
+  const perPhase = draft.phases === 3 && draft.phase_harmonics?.length === 3;
   const clock = useMemo(() => new Clock(), []);
   const saved = JSON.stringify(draftOf(s));
   const dirty = JSON.stringify(draft) !== saved;
@@ -456,8 +476,10 @@ function Editor({
   const stepsNeverApart =
     L.kind === 'steps' && ((L.period_s ?? 10) / 2 <= 3.75 || new Set((L.steps ?? []).map((x) => x.pct)).size <= 1);
   // The parts can be drawn for one curve only: one instance (L1 of a three-phase one).
-  const showParts = parts && show === 'one' && shown.harmonics.length > 0;
-  const thd = thdOf(draft.harmonics);
+  // Editing one phase's shape: the charts follow it (bold, and taken apart).
+  const focus = perPhase && show === 'one' ? phaseTab : null;
+  const fi = focus ?? 0;
+  const showParts = parts && show === 'one' && harmonicsOf(shown, fi).length > 0;
 
   return (
     <Card
@@ -534,97 +556,68 @@ function Editor({
               <Num label="Phase angle (°)" value={draft.phase_deg} step={5} onChange={(v) => setDraft({ ...draft, phase_deg: v })} />
               <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
                 Phases
-                <select className={inputClass} value={draft.phases} onChange={(e) => setDraft({ ...draft, phases: Number(e.target.value) as 1 | 3 })}>
+                <select
+                  className={inputClass}
+                  value={draft.phases}
+                  onChange={(e) => {
+                    const phases = Number(e.target.value) as 1 | 3;
+                    setDraft({ ...draft, phases, imbalance_pct: phases === 3 ? draft.imbalance_pct || 20 : 0, phase_harmonics: phases === 3 ? draft.phase_harmonics : null });
+                  }}
+                >
                   <option value={1}>Single-phase</option>
                   <option value={3}>Three-phase (L1, L2, L3, 120° apart)</option>
                 </select>
               </label>
+              {draft.phases === 3 && (
+                <span title="Each phase's load wanders on its own up to ± this % around the load the three share: a real feeder's phases carry different loads. 0: the three share one load exactly">
+                  <Num label="Phase imbalance (± %)" value={draft.imbalance_pct ?? 0} step={5} onChange={(v) => setDraft({ ...draft, imbalance_pct: Math.max(0, Math.min(100, v)) })} />
+                </span>
+              )}
             </div>
           </Section>
           <Section n={2} title="Waveform: harmonics">
-            {draft.harmonics.length === 0 && <p className="text-xs text-gray-500">none: a clean sine</p>}
-            {draft.harmonics.length > 0 && (
-              <p
-                className="mb-2 w-fit cursor-help text-xs font-semibold"
-                title="Total harmonic distortion: all harmonics together against the sine, √(sum of %²). A sine is 0 %; electronics often 80–120 %, drives about 25–40 %."
-              >
-                THD {thd.toFixed(0)} %
-                <span className="ml-2 font-mono font-normal text-gray-500 dark:text-gray-400">
-                  = √({draft.harmonics.map((h) => `${h.pct}²`).join(' + ')}) = √{Math.round(draft.harmonics.reduce((a, h) => a + h.pct * h.pct, 0))}
-                </span>
-              </p>
-            )}
-            {draft.harmonics.length > 0 && (
-              <div className="grid grid-cols-[0.75rem_3.5rem_4rem_4.5rem_4.5rem_auto_auto] items-center gap-x-1.5 gap-y-1 text-xs whitespace-nowrap">
-                <span />
-                <span className="cursor-help text-gray-500" title={`The nth harmonic: n × ${draft.freq_hz} Hz, also called its order (1 is the sine itself, so from 2)`}>
-                  Harmonic
-                </span>
-                <span className="text-gray-500">Frequency</span>
-                <span className="cursor-help text-gray-500" title="Its size against the sine">
-                  % of sine
-                </span>
-                <span className="cursor-help text-gray-500" title="Phase angle: where it sits on the sine, which turns the peak pointed or flat">
-                  Angle (°)
-                </span>
-                <span
-                  className="cursor-help text-gray-500"
-                  title="What this harmonic does at the sine's peak; click to set the angle that gives a pointed or a flat peak. Neither lit: it tilts the wave to one side instead"
-                >
-                  Peak (sets the angle)
-                </span>
-                <span />
-                {draft.harmonics.map((h, i) => {
-                  const set = (p: Partial<Harmonic>) => setDraft({ ...draft, harmonics: draft.harmonics.map((x, j) => (j === i ? { ...x, ...p } : x)) });
-                  return (
-                    <Fragment key={i}>
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ background: COMPONENT_COLORS[i % COMPONENT_COLORS.length] }}
-                        title="Its colour under the waveform (Show components)"
-                      />
-                      <SmallNum value={h.order} min={2} max={25} onChange={(v) => set({ order: Math.round(v) })} />
-                      <span className="font-mono text-gray-500">{Math.round(h.order * draft.freq_hz)} Hz</span>
-                      <SmallNum value={h.pct} min={0} max={100} step={5} onChange={(v) => set({ pct: v })} />
-                      <SmallNum value={h.phase_deg} min={-360} max={360} step={15} onChange={(v) => set({ phase_deg: v })} />
-                      <span className="flex items-center gap-1.5">
-                        <PeakButton
-                          kind="pointed"
-                          on={peakEffect(h) === 'points the peak'}
-                          title={`Set the angle to ${angleFor(h.order, 'pointed')}°: at the sine's peak this harmonic is at its own highest, so it adds to the peak and makes it pointed`}
-                          onClick={() => set({ phase_deg: angleFor(h.order, 'pointed') })}
-                        />
-                        <PeakButton
-                          kind="flat"
-                          on={peakEffect(h) === 'flattens the peak'}
-                          title={`Set the angle to ${angleFor(h.order, 'flat')}°: at the sine's peak this harmonic is at its own lowest, so it takes from the peak and flattens it`}
-                          onClick={() => set({ phase_deg: angleFor(h.order, 'flat') })}
-                        />
-                        {peakEffect(h) === 'tilts the wave' && <span className="text-gray-500">tilted</span>}
-                      </span>
-                      <button type="button" className="cursor-pointer justify-self-start px-1 text-gray-500 hover:text-error-500" onClick={() => setDraft({ ...draft, harmonics: draft.harmonics.filter((_, j) => j !== i) })} aria-label="Remove">
-                        ✕
+            {draft.phases === 3 && (
+              <div className="mb-2.5 flex flex-wrap items-center gap-3 text-xs">
+                <span className="text-gray-500">Shape</span>
+                <label className="flex items-center gap-1.5" title="One set of harmonics on every phase: a three-phase machine (motor, drive) draws alike on each">
+                  <input type="radio" checked={!perPhase} onChange={() => setDraft({ ...draft, phase_harmonics: null })} /> same on all phases
+                </label>
+                <label className="flex items-center gap-1.5" title="Each phase its own: a feeder whose phases carry different single-phase loads (lighting on one, computers on another)">
+                  <input
+                    type="radio"
+                    checked={perPhase}
+                    onChange={() => setDraft({ ...draft, phase_harmonics: [0, 1, 2].map(() => draft.harmonics.map((h) => ({ ...h }))) })}
+                  />{' '}
+                  per phase
+                </label>
+                {perPhase && (
+                  <span className="inline-flex overflow-hidden rounded-lg border border-gray-300 dark:border-gray-700">
+                    {[0, 1, 2].map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setPhaseTab(k)}
+                        className={['cursor-pointer px-3 py-0.5', phaseTab === k ? 'text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800'].join(' ')}
+                        style={phaseTab === k ? { background: SERIES_COLORS[k] } : undefined}
+                      >
+                        L{k + 1}
                       </button>
-                      {h.order % 2 === 0 && (
-                        <p className="col-span-7 text-warning-700 dark:text-warning-400">
-                          Even orders are rare in practice: they make the positive and negative halves differ (a fault, or half-wave rectifying).
-                        </p>
-                      )}
-                    </Fragment>
-                  );
-                })}
+                    ))}
+                  </span>
+                )}
               </div>
             )}
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              <Chip onClick={() => setDraft({ ...draft, harmonics: [...draft.harmonics, { order: draft.harmonics.length ? draft.harmonics[draft.harmonics.length - 1].order + 2 : 3, pct: 10, phase_deg: 0 }] })}>
-                + add
-              </Chip>
-              {HARM_PRESETS.map((p) => (
-                <Chip key={p.label} onClick={() => setDraft({ ...draft, harmonics: p.h })}>
-                  {p.label}
-                </Chip>
-              ))}
-            </div>
+            {perPhase ? (
+              <HarmonicsEditor
+                key={phaseTab}
+                phase={phaseTab}
+                list={draft.phase_harmonics![phaseTab]}
+                freq={draft.freq_hz}
+                onChange={(l) => setDraft({ ...draft, phase_harmonics: draft.phase_harmonics!.map((x, k) => (k === phaseTab ? l : x)) })}
+              />
+            ) : (
+              <HarmonicsEditor list={draft.harmonics} freq={draft.freq_hz} onChange={(harmonics) => setDraft({ ...draft, harmonics })} />
+            )}
           </Section>
         </div>
           <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
@@ -633,10 +626,10 @@ function Editor({
               <Live />
               <span className="ml-auto" />
               <label
-                className={['flex items-center gap-1.5', draft.harmonics.length && show === 'one' ? '' : 'opacity-50'].join(' ')}
-                title={draft.harmonics.length ? (show === 'one' ? 'Draw the fundamental and each harmonic under the waveform' : 'Only when drawing this source alone (one line)') : 'No harmonics: the waveform is the fundamental alone'}
+                className={['flex items-center gap-1.5', harmonicsOf(draft, fi).length && show === 'one' ? '' : 'opacity-50'].join(' ')}
+                title={harmonicsOf(draft, fi).length ? (show === 'one' ? 'Draw the fundamental and each harmonic under the waveform' : 'Only when drawing this source alone (one line)') : 'No harmonics: the waveform is the fundamental alone'}
               >
-                <input type="checkbox" checked={parts} disabled={!draft.harmonics.length || show !== 'one'} onChange={(e) => setParts(e.target.checked)} />
+                <input type="checkbox" checked={parts} disabled={!harmonicsOf(draft, fi).length || show !== 'one'} onChange={(e) => setParts(e.target.checked)} />
                 Show components
               </label>
               <select className={`${inputClass} py-1 text-xs`} value={steady ? 'steady' : 'scroll'} onChange={(e) => setSteady(e.target.value === 'steady')}>
@@ -660,9 +653,9 @@ function Editor({
               )}
             </div>
             <div className="mt-1.5">
-              <WaveScope feeds={feeds} series={series} clock={clock} freq={shown.freq_hz} peak={peak} steady={steady} components={showParts ? shown.harmonics : null} height={240} />
+              <WaveScope feeds={feeds} series={series} clock={clock} freq={shown.freq_hz} peak={peak} steady={steady} components={showParts ? harmonicsOf(shown, fi) : null} focus={focus} height={240} />
             </div>
-            <Legend series={showParts ? series.slice(0, 1) : series} />
+            <Legend series={showParts ? series.slice(fi, fi + 1) : series} />
             {showParts && (
               <div className="mt-1 flex flex-wrap gap-3 text-xs text-gray-500">
                 <span>made of:</span>
@@ -670,7 +663,7 @@ function Editor({
                   <span className="inline-block w-3.5 border-t-2 border-dashed" style={{ borderColor: SERIES_COLORS[0] }} />
                   fundamental {shown.freq_hz} Hz
                 </span>
-                {shown.harmonics.map((h, n) => (
+                {harmonicsOf(shown, fi).map((h, n) => (
                   <span key={n} className="flex items-center gap-1.5">
                     <span className="inline-block h-[2px] w-3.5 rounded" style={{ background: COMPONENT_COLORS[n % COMPONENT_COLORS.length] }} />
                     harmonic {h.order} · {Math.round(h.order * shown.freq_hz)} Hz · {h.pct} % · {h.phase_deg}°
@@ -1072,6 +1065,104 @@ function SourceName({ name, dirty, onRename }: { name: string; dirty: boolean; o
       </Button>
       {error && <span className="text-xs text-error-600 dark:text-error-400">{error}</span>}
     </span>
+  );
+}
+
+/** A list of harmonics: its THD, a row each (colour, order, frequency, size, angle, effect on the peak), and quick sets. */
+function HarmonicsEditor({ list, freq, phase, onChange }: { list: Harmonic[]; freq: number; phase?: number; onChange: (l: Harmonic[]) => void }) {
+  // Per phase: framed in the phase's colour and named, so it is plain which phase is being edited.
+  const framed = phase !== undefined;
+  return (
+    <div className={framed ? 'rounded-lg border-2 p-2.5' : ''} style={framed ? { borderColor: SERIES_COLORS[phase] } : undefined}>
+              {framed && (
+                <p className="mb-1.5 text-xs font-semibold" style={{ color: SERIES_COLORS[phase] }}>
+                  Editing L{phase + 1}
+                </p>
+              )}
+              {list.length === 0 && <p className="text-xs text-gray-500">none: a clean sine</p>}
+              {list.length > 0 && (
+                <p
+                  className="mb-2 w-fit cursor-help text-xs font-semibold"
+                  title="Total harmonic distortion: all harmonics together against the sine, √(sum of %²). A sine is 0 %; electronics often 80–120 %, drives about 25–40 %."
+                >
+                  THD{framed ? ` (L${phase + 1})` : ''} {thdOf(list).toFixed(0)} %
+                  <span className="ml-2 font-mono font-normal text-gray-500 dark:text-gray-400">
+                    = √({list.map((h) => `${h.pct}²`).join(' + ')}) = √{Math.round(list.reduce((a, h) => a + h.pct * h.pct, 0))}
+                  </span>
+                </p>
+              )}
+              {list.length > 0 && (
+                <div className="grid grid-cols-[0.75rem_3.5rem_4rem_4.5rem_4.5rem_auto_auto] items-center gap-x-1.5 gap-y-1 text-xs whitespace-nowrap">
+                  <span />
+                  <span className="cursor-help text-gray-500" title={`The nth harmonic: n × ${freq} Hz, also called its order (1 is the sine itself, so from 2)`}>
+                    Harmonic
+                  </span>
+                  <span className="text-gray-500">Frequency</span>
+                  <span className="cursor-help text-gray-500" title="Its size against the sine">
+                    % of sine
+                  </span>
+                  <span className="cursor-help text-gray-500" title="Phase angle: where it sits on the sine, which turns the peak pointed or flat">
+                    Angle (°)
+                  </span>
+                  <span
+                    className="cursor-help text-gray-500"
+                    title="What this harmonic does at the sine's peak; click to set the angle that gives a pointed or a flat peak. Neither lit: it tilts the wave to one side instead"
+                  >
+                    Peak (sets the angle)
+                  </span>
+                  <span />
+                  {list.map((h, i) => {
+                    const set = (p: Partial<Harmonic>) => onChange(list.map((x, j) => (j === i ? { ...x, ...p } : x)));
+                    return (
+                      <Fragment key={i}>
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ background: COMPONENT_COLORS[i % COMPONENT_COLORS.length] }}
+                          title="Its colour under the waveform (Show components)"
+                        />
+                        <SmallNum value={h.order} min={2} max={25} onChange={(v) => set({ order: Math.round(v) })} />
+                        <span className="font-mono text-gray-500">{Math.round(h.order * freq)} Hz</span>
+                        <SmallNum value={h.pct} min={0} max={100} step={5} onChange={(v) => set({ pct: v })} />
+                        <SmallNum value={h.phase_deg} min={-360} max={360} step={15} onChange={(v) => set({ phase_deg: v })} />
+                        <span className="flex items-center gap-1.5">
+                          <PeakButton
+                            kind="pointed"
+                            on={peakEffect(h) === 'points the peak'}
+                            title={`Set the angle to ${angleFor(h.order, 'pointed')}°: at the sine's peak this harmonic is at its own highest, so it adds to the peak and makes it pointed`}
+                            onClick={() => set({ phase_deg: angleFor(h.order, 'pointed') })}
+                          />
+                          <PeakButton
+                            kind="flat"
+                            on={peakEffect(h) === 'flattens the peak'}
+                            title={`Set the angle to ${angleFor(h.order, 'flat')}°: at the sine's peak this harmonic is at its own lowest, so it takes from the peak and flattens it`}
+                            onClick={() => set({ phase_deg: angleFor(h.order, 'flat') })}
+                          />
+                          {peakEffect(h) === 'tilts the wave' && <span className="text-gray-500">tilted</span>}
+                        </span>
+                        <button type="button" className="cursor-pointer justify-self-start px-1 text-gray-500 hover:text-error-500" onClick={() => onChange(list.filter((_, j) => j !== i))} aria-label="Remove">
+                          ✕
+                        </button>
+                        {h.order % 2 === 0 && (
+                          <p className="col-span-7 text-warning-700 dark:text-warning-400">
+                            Even orders are rare in practice: they make the positive and negative halves differ (a fault, or half-wave rectifying).
+                          </p>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Chip onClick={() => onChange([...list, { order: list.length ? list[list.length - 1].order + 2 : 3, pct: 10, phase_deg: 0 }])}>
+                  + add
+                </Chip>
+                {HARM_PRESETS.map((p) => (
+                  <Chip key={p.label} onClick={() => onChange(p.h)}>
+                    {p.label}
+                  </Chip>
+                ))}
+              </div>
+    </div>
   );
 }
 

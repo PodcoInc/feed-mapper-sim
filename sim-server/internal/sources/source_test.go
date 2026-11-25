@@ -104,7 +104,7 @@ func TestThreePhaseTemplate(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 	l1, l2 := f.Line(7, 1), f.Line(7, 2)
-	if l2.PhaseDeg-l1.PhaseDeg != 120 || l1.LoadPct(t0) != l2.LoadPct(t0) || f.Line(7, 4) != nil {
+	if l2.PhaseDeg-l1.PhaseDeg != 120 || l1.sharedLoadPct(t0) != l2.sharedLoadPct(t0) || f.ImbalancePct != 20 || f.Line(7, 4) != nil {
 		t.Fatalf("%+v %+v", l1, l2)
 	}
 	if p := MakePreview(f, 7, int64(t0), 100, 100); len(p.Lines) != 3 {
@@ -175,5 +175,52 @@ func TestStepsOneLevelIsConstant(t *testing.T) {
 	one := mk(Source{Name: "O", Load: Load{Kind: "steps", PeriodS: 8, Steps: []Step{{0, 100}}}})
 	if !Same(one.Line(1, 1), one.Line(99, 1)) {
 		t.Fatal("steps at one level differ by seed")
+	}
+}
+
+func TestPhaseImbalance(t *testing.T) {
+	even := mk(Source{Name: "P", Phases: 3})
+	if even.Line(5, 1).LoadPct(t0) != even.Line(5, 2).LoadPct(t0) {
+		t.Fatal("no imbalance: the phases share one load")
+	}
+	odd := mk(Source{Name: "P", Phases: 3, ImbalancePct: 20})
+	l1, l2 := odd.Line(5, 1), odd.Line(5, 2)
+	differ := false
+	for k := 0.0; k < 20; k++ {
+		at := t0 + k*137e3
+		shared := even.Line(5, 1).LoadPct(at)
+		for _, l := range []*Source{l1, l2} {
+			if r := l.LoadPct(at) / shared; r < 0.8-1e-9 || r > 1.2+1e-9 {
+				t.Fatalf("phase load %v of shared, beyond ±20 %%", r)
+			}
+		}
+		differ = differ || l1.LoadPct(at) != l2.LoadPct(at)
+	}
+	if !differ || Same(l1, odd.Line(5, 1)) == false {
+		t.Fatal("phases wander apart; a phase is the same as itself")
+	}
+	if err := mk(Source{Name: "X", ImbalancePct: 150}).Validate(); err == nil {
+		t.Fatal("imbalance over 100 accepted")
+	}
+}
+
+func TestPhaseHarmonics(t *testing.T) {
+	p := mk(Source{Name: "P", Phases: 3, Harmonics: []Harmonic{{3, 10, 0}},
+		PhaseHarmonics: [][]Harmonic{{{3, 70, 180}}, {}, {{5, 20, 0}}}})
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if h := p.Line(1, 1).Harmonics; len(h) != 1 || h[0].Pct != 70 {
+		t.Fatalf("L1 %v", h)
+	}
+	if h := p.Line(1, 2).Harmonics; len(h) != 0 {
+		t.Fatalf("L2 %v", h)
+	}
+	if p.Line(1, 3).PhaseHarmonics != nil {
+		t.Fatal("a line keeps the per-phase lists")
+	}
+	one := mk(Source{Name: "S", PhaseHarmonics: [][]Harmonic{{}, {}, {}}})
+	if one.Validate() == nil {
+		t.Fatal("per-phase harmonics on a single-phase source accepted")
 	}
 }

@@ -56,6 +56,17 @@ type Source struct {
 	PhaseDeg  float64    `json:"phase_deg"`
 	Harmonics []Harmonic `json:"harmonics"`
 	Load      Load       `json:"load"`
+	// ImbalancePct: on a three-phase source, each phase's load wanders on its
+	// own up to ± this % around the load they share (a real feeder's phases
+	// carry different loads); 0: the phases share one load exactly.
+	ImbalancePct float64 `json:"imbalance_pct,omitempty"`
+	// PhaseHarmonics: on a three-phase source, each phase's own harmonics
+	// (L1, L2, L3), for a feeder whose phases carry different single-phase
+	// loads; nil: Harmonics on every phase.
+	PhaseHarmonics [][]Harmonic `json:"phase_harmonics,omitempty"`
+
+	// conductor: which phase this is (1–3), once made a line (Line).
+	conductor int
 }
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -104,16 +115,32 @@ func (s *Source) Validate() error {
 	if s.Phases != 1 && s.Phases != 3 {
 		problems = append(problems, "phases: 1 or 3")
 	}
+	if s.ImbalancePct < 0 || s.ImbalancePct > 100 {
+		problems = append(problems, "imbalance_pct: 0–100")
+	}
 	if s.FreqHz < 40 || s.FreqHz > 70 {
 		problems = append(problems, "freq_hz: 40–70")
 	}
 	if s.RmsA < 0 || s.RmsA > 5000 {
 		problems = append(problems, "rms_a: 0–5000")
 	}
-	for _, h := range s.Harmonics {
-		if h.Order < 2 || h.Order > 25 || h.Pct < 0 || h.Pct > 100 {
-			problems = append(problems, "harmonics: order 2–25, pct 0–100")
-			break
+	bad := func(list []Harmonic) bool {
+		for _, h := range list {
+			if h.Order < 2 || h.Order > 25 || h.Pct < 0 || h.Pct > 100 {
+				return true
+			}
+		}
+		return false
+	}
+	if bad(s.Harmonics) {
+		problems = append(problems, "harmonics: order 2–25, pct 0–100")
+	}
+	if s.PhaseHarmonics != nil {
+		switch {
+		case s.Phases != 3 || len(s.PhaseHarmonics) != 3:
+			problems = append(problems, "phase_harmonics: three lists (L1, L2, L3), on a three-phase source only")
+		case bad(s.PhaseHarmonics[0]) || bad(s.PhaseHarmonics[1]) || bad(s.PhaseHarmonics[2]):
+			problems = append(problems, "phase_harmonics: order 2–25, pct 0–100")
 		}
 	}
 	switch s.Load.Kind {
@@ -176,6 +203,32 @@ func (s *Source) seedKey() string {
 
 // LoadPct is the load at tUs (µs since the epoch), as a fraction of RmsA.
 func (s *Source) LoadPct(tUs float64) float64 {
+	p := s.sharedLoadPct(tUs)
+	if s.ImbalancePct > 0 && s.conductor > 0 {
+		p *= 1 + s.ImbalancePct/100*s.phaseWander(tUs)
+	}
+	return p
+}
+
+// phaseWander is this phase's own part of the load, in [-1, 1]: a new level
+// as often as a random load changes (every second for the other kinds),
+// smoothly joined, its own for each phase of each instance.
+func (s *Source) phaseWander(tUs float64) float64 {
+	slotUs := int64(1_000_000)
+	if s.Load.Kind == "random" && s.Load.SlotMs > 0 {
+		slotUs = int64(s.Load.SlotMs) * 1000
+	}
+	t := int64(math.Floor(tUs))
+	slot := floorDiv(t, slotUs)
+	f := (tUs - float64(slot*slotUs)) / float64(slotUs)
+	key := fmt.Sprintf("%s:L%d", s.seedKey(), s.conductor)
+	level := func(n int64) float64 { return 2*unit(key, uint64(n)) - 1 }
+	smooth := f * f * (3 - 2*f)
+	return level(slot) + (level(slot+1)-level(slot))*smooth
+}
+
+// sharedLoadPct is the load all phases share, as a fraction of RmsA.
+func (s *Source) sharedLoadPct(tUs float64) float64 {
 	switch s.Load.Kind {
 	case "random":
 		slotUs := int64(s.Load.SlotMs) * 1000
@@ -274,6 +327,13 @@ func (s *Source) Line(seed int64, conductor int) *Source {
 	c.Load.Seed = seed
 	c.PhaseDeg += 120 * float64(conductor-1)
 	c.Phases = 1
+	if s.Phases > 1 {
+		c.conductor = conductor
+		if len(s.PhaseHarmonics) == s.Phases {
+			c.Harmonics = append([]Harmonic(nil), s.PhaseHarmonics[conductor-1]...)
+		}
+	}
+	c.PhaseHarmonics = nil
 	return c
 }
 

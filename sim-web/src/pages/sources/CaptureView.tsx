@@ -51,8 +51,8 @@ export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: M
   const [paused, setPaused] = useState(false);
   const [zoom, setZoom] = useState<{ start: number; end: number } | null>(null);
   const [shot, setShot] = useState<{ data: uPlot.AlignedData; over: uPlot.AlignedData } | null>(null);
-  // The conductors of one three-phase instance share its load: L1 alone shows the whole 5 s clearly,
-  // L2 and L3 can be switched on (toggles above the chart) to see the phases when zoomed in.
+  // The phases of one three-phase instance draw on top of each other: L1 alone shows the whole 5 s
+  // clearly, L2 and L3 can be switched on (toggles above the chart) to compare them.
   const phasesOfOne = series.length > 1 && series.every((x) => x.feed === series[0].feed);
   const [visible, setVisible] = useState<boolean[]>(() => series.map((_, i) => !phasesOfOne || i === 0));
 

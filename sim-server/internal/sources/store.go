@@ -76,6 +76,12 @@ func copyOf(src *Source) *Source {
 	c := *src
 	c.Harmonics = append([]Harmonic(nil), src.Harmonics...)
 	c.Load.Steps = append([]Step(nil), src.Load.Steps...)
+	if src.PhaseHarmonics != nil {
+		c.PhaseHarmonics = make([][]Harmonic, len(src.PhaseHarmonics))
+		for i, h := range src.PhaseHarmonics {
+			c.PhaseHarmonics[i] = append([]Harmonic(nil), h...)
+		}
+	}
 	return &c
 }
 
@@ -126,6 +132,9 @@ func (s *Store) Create(src Source, template string) ([]Source, error) {
 		src.Phases = 3
 		if src.Load.Kind == "" {
 			src.Load = Load{Kind: "random"}
+		}
+		if src.ImbalancePct == 0 {
+			src.ImbalancePct = 20
 		}
 		made = []Source{src}
 	default:
