@@ -24,7 +24,7 @@ export default function InstallPage() {
   const navigate = useNavigate();
   const d = useDomain(user, site);
   const { devices: simDevices } = useSim();
-  const back = `/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site)}`;
+  const back = `/app/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site)}`;
 
   const [siteRec, setSiteRec] = useState<Site | null>(null);
   const [cts, setCts] = useState<CtType[]>([]);

@@ -6,10 +6,10 @@ import { left, useNow } from '../app/UserBar';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner, Toggle } from '../components/ui';
 
 /**
- * Step 1 of the app: who acts (an app user), their token, and which site to open. One browser tab
- * is one app user; to act as two at once, open the second in another window.
+ * The app users the simulator acts as, and their tokens (lifetime, auto renew, which domains).
+ * Signing in, as a field user does, is in the app (/app).
  */
-export default function HomePage() {
+export default function UsersPage() {
   const [users, setUsers] = useState<AppUser[] | null>(null);
   const [sites, setSites] = useState<Site[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +30,7 @@ export default function HomePage() {
         <h1 className="text-xl font-semibold text-gray-900 dark:text-white">App users</h1>
         <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
           The simulator plays the app&apos;s backend: it gets each user a token (POST /auth/token with the mapping key) and keeps it; the browser
-          never sees it. Open a site to act as that user. To act as two users at once, open the second one in another window.
+          never sees it. Open a site to act as that user in the app. To act as two users at once, open the second one in another tab.
         </p>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
@@ -246,7 +246,7 @@ function UserCard({ u, sites, onChange }: { u: AppUser; sites: Site[]; onChange:
             {sites.map((s) => (
               <Link
                 key={s.external_id}
-                to={`/u/${encodeURIComponent(u.id)}/sites/${encodeURIComponent(s.external_id)}`}
+                to={`/app/u/${encodeURIComponent(u.id)}/sites/${encodeURIComponent(s.external_id)}`}
                 className="rounded-lg border border-gray-200 px-3 py-2 text-sm hover:border-brand-400 hover:bg-brand-50 dark:border-gray-700 dark:hover:bg-brand-500/10"
               >
                 <span className="font-medium text-gray-900 dark:text-white">{s.name}</span>{' '}

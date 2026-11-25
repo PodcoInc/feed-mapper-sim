@@ -3,9 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
 import { SimProvider } from './context/SimContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { AppLayout } from './layout/AppLayout';
 import { Layout } from './layout/Layout';
 import DevicesPage from './pages/DevicesPage';
-import HomePage from './pages/HomePage';
 import SiteDetailPage from './pages/SiteDetailPage';
 import SitesPage from './pages/SitesPage';
 import InstallPage from './pages/app/InstallPage';
@@ -13,27 +13,41 @@ import RunPage from './pages/app/RunPage';
 import RunsPage from './pages/app/RunsPage';
 import ResultsPage from './pages/app/ResultsPage';
 import SitePage from './pages/app/SitePage';
+import SignInPage from './pages/app/SignInPage';
+import SitesListPage from './pages/app/SitesListPage';
 import SourcesPage from './pages/SourcesPage';
+import UsersPage from './pages/UsersPage';
 import './index.css';
 
 const router = createBrowserRouter([
+  // The simulator: sidebar and top bar, like the portal's Feed Mapping.
   {
     path: '/',
     element: <Layout />,
     children: [
-      { index: true, element: <HomePage /> },
+      { index: true, element: <Navigate to="/sites" replace /> },
       { path: 'sites', element: <SitesPage /> },
       { path: 'sites/:site', element: <SiteDetailPage /> },
+      { path: 'sources', element: <SourcesPage /> },
+      { path: 'devices', element: <DevicesPage /> },
+      { path: 'users', element: <UsersPage /> },
+    ],
+  },
+  // The app, as a field user sees it, like the portal's Feed Operation.
+  {
+    path: '/app',
+    element: <AppLayout />,
+    children: [
+      { index: true, element: <SignInPage /> },
+      { path: 'u/:user/sites', element: <SitesListPage /> },
       { path: 'u/:user/sites/:site', element: <SitePage /> },
       { path: 'u/:user/sites/:site/install', element: <InstallPage /> },
       { path: 'u/:user/sites/:site/runs', element: <RunsPage /> },
       { path: 'u/:user/sites/:site/runs/:runId', element: <RunPage /> },
       { path: 'u/:user/sites/:site/results', element: <ResultsPage /> },
-      { path: 'devices', element: <DevicesPage /> },
-      { path: 'sources', element: <SourcesPage /> },
-      { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
+  { path: '*', element: <Navigate to="/sites" replace /> },
 ]);
 
 createRoot(document.getElementById('root')!).render(

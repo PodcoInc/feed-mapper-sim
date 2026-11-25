@@ -38,7 +38,7 @@ export function when(t: string | null | undefined): string {
   return t ? new Date(t).toLocaleString() : '';
 }
 
-export const appBase = (user: string, site: string) => `/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site)}`;
+export const appBase = (user: string, site: string) => `/app/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site)}`;
 
 /** A score or margin: three decimals, or scientific when that would show 0.000. */
 export function num(v: number): string {

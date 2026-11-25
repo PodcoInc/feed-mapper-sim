@@ -103,7 +103,7 @@ export function UserBar({ user, site, onRenewed }: { user: string; site?: string
         <Button size="xs" variant="soft" loading={busy} onClick={() => void renew()}>
           Get a new token
         </Button>
-        <Link to="/" className="text-xs text-brand-600 hover:underline dark:text-brand-400">
+        <Link to="/app" className="text-xs text-brand-600 hover:underline dark:text-brand-400">
           Switch user
         </Link>
       </span>

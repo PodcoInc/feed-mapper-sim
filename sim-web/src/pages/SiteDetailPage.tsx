@@ -5,6 +5,7 @@ import type { Site, SiteDomain } from '../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../components/ui';
 import { useSim } from '../context/SimContext';
 import { useSources } from '../context/useSources';
+import { SiteRuns } from './site/SiteRuns';
 import { Workspace } from './site/Workspace';
 
 const splitList = (s: string) =>
@@ -15,14 +16,14 @@ const splitList = (s: string) =>
 
 /**
  * One site (design §6, §10), like the portal's domain page: back link, title, id, tabs. Workspace:
- * the terminals really on the site and the lines on them (the simulator's); Settings: the app
- * backend's name and members, and deleting.
+ * the terminals really on the site and the lines on them (the simulator's); Runs: its runs with
+ * the simulator's verdicts; Settings: the app backend's name and members, and deleting.
  */
 export default function SiteDetailPage() {
   const { site: id = '' } = useParams();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'settings' ? 'settings' : 'workspace';
+  const tab = params.get('tab') === 'settings' ? 'settings' : params.get('tab') === 'runs' ? 'runs' : 'workspace';
   const [site, setSite] = useState<Site | null>(null);
   const [domain, setDomain] = useState<SiteDomain | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +81,9 @@ export default function SiteDetailPage() {
         <button type="button" className={tabClass(tab === 'workspace')} onClick={() => setParams({})}>
           Workspace
         </button>
+        <button type="button" className={tabClass(tab === 'runs')} onClick={() => setParams({ tab: 'runs' })}>
+          Runs
+        </button>
         <button type="button" className={tabClass(tab === 'settings')} onClick={() => setParams({ tab: 'settings' })}>
           Settings
         </button>
@@ -87,6 +91,7 @@ export default function SiteDetailPage() {
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {!site && !error && <Spinner />}
       {site && sources && tab === 'workspace' && <Workspace key={site.external_id} site={site} sources={sources} devices={deviceList} onSaved={setSite} />}
+      {site && tab === 'runs' && <SiteRuns site={site} />}
       {site && tab === 'settings' && <Settings key={JSON.stringify([site.name, site.members])} site={site} onSaved={setSite} onDeleted={() => nav('/sites')} />}
     </div>
   );

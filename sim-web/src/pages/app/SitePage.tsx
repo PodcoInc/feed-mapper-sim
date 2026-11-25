@@ -56,7 +56,7 @@ export default function SitePage() {
   const runGoing = ownRun && !['done', 'failed', 'cancelled'].includes(ownRun.run.state);
   const heads = (state?.devices ?? []).filter((x) => x.side === 'head');
   const releasable = [...heads, ...mine].map((x) => x.device_id);
-  const installUrl = `/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site)}/install`;
+  const installUrl = `/app/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site)}/install`;
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -110,7 +110,7 @@ export default function SitePage() {
                 )}
                 <Link
                   className="text-sm text-brand-600 hover:underline dark:text-brand-400"
-                  to={`/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site)}/runs/${ownRun.run.id}`}
+                  to={`/app/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site)}/runs/${ownRun.run.id}`}
                 >
                   {ownRun.run.state === 'done' ? 'Results →' : 'Open →'}
                 </Link>
