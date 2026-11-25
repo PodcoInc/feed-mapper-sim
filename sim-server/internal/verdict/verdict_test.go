@@ -6,6 +6,7 @@ import (
 
 	"feed-mapper-sim/internal/mapper"
 	"feed-mapper-sim/internal/simdevice"
+	"feed-mapper-sim/internal/sites"
 	"feed-mapper-sim/internal/sources"
 )
 
@@ -27,16 +28,15 @@ func rec(mac string, chs ...ChannelRecord) Record {
 	return r
 }
 
-// on: clamped as assigned on a wire carrying name.
+// on: clamped as assigned on a slot carrying line name.
 func on(name string) ChannelRecord {
-	c := &simdevice.Clamp{Site: "S", CableEnd: "X", Wire: 1}
-	return ChannelRecord{Clamp: c, Assigned: c, Source: src(name)}
+	c := &simdevice.Clamp{Site: "S", Terminal: "X", Slot: 1}
+	return ChannelRecord{Clamp: c, Assigned: c, Line: &sites.Line{Key: "S/" + name, Name: name, On: true, Source: src(name)}}
 }
 
 func off(name string) ChannelRecord {
 	r := on(name)
-	f := false
-	r.Source.On = &f
+	r.Line.On = false
 	return r
 }
 
@@ -133,7 +133,7 @@ func TestVerdicts(t *testing.T) {
 
 func twin(name, of string) ChannelRecord {
 	r := on(name)
-	r.Twins = []string{of}
+	r.Twins = []string{"S/" + of}
 	return r
 }
 
@@ -189,5 +189,21 @@ func TestTwoTailsOnOneLine(t *testing.T) {
 	v := Judge(&run.Run, m)[0]
 	if v.Expected.Kind != ExpectInconclusive || v.Verdict != Correct {
 		t.Fatalf("%s / %s: %s", v.Expected.Kind, v.Verdict, v.Expected.Why)
+	}
+}
+
+func TestOldRecord(t *testing.T) {
+	// A v0.3 record: the source was the line, clamped on a cable end's wire.
+	b := []byte(`{"run_id":"r1","mac":"` + t1 + `","channels":[{"clamp":{"site":"S","cable_end":"DB-1","wire":1},
+	  "assigned":{"site":"S","cable_end":"DB-1","wire":1},"wire":{"source":"F1","scale":0.9},
+	  "source":{"name":"F1","on":false,"freq_hz":50,"rms_a":20,"load":{"kind":"constant"}},"twins":["F2"]},{"clamp":null,"source":null},{"clamp":null,"source":null}]}`)
+	var r Record
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	r.Channels[0].upgrade()
+	c := r.Channels[0]
+	if c.Clamp.Terminal != "DB-1" || c.Clamp.Slot != 1 || c.Line == nil || c.Line.Key != "source:F1" || c.Line.On || c.Slot.Scale != 0.9 || c.Twins[0] != "source:F2" {
+		t.Fatalf("%+v %+v", c, c.Line)
 	}
 }

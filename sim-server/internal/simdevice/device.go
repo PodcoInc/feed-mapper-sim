@@ -35,14 +35,34 @@ type Config struct {
 	Battery uint8  `json:"battery"`
 }
 
-// Clamp is a wire a CT is on: wire 1–3 (L1–L3) of a site's cable end.
+// Clamp is where a CT is: slot 1–3 (L1–L3) of a terminal on a site.
 type Clamp struct {
 	Site     string `json:"site"`
-	CableEnd string `json:"cable_end"`
-	Wire     int    `json:"wire"`
+	Terminal string `json:"terminal"`
+	Slot     int    `json:"slot"`
 }
 
-// Line is what a clamped CT reads: the wire's source and the wire's own
+// UnmarshalJSON also reads v0.3 clamps ({site, cable_end, wire}): a cable
+// end became the terminal with its id.
+func (c *Clamp) UnmarshalJSON(b []byte) error {
+	var v struct {
+		Site     string `json:"site"`
+		Terminal string `json:"terminal"`
+		Slot     int    `json:"slot"`
+		CableEnd string `json:"cable_end"`
+		Wire     int    `json:"wire"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*c = Clamp{Site: v.Site, Terminal: v.Terminal, Slot: v.Slot}
+	if c.Terminal == "" {
+		c.Terminal, c.Slot = v.CableEnd, v.Wire
+	}
+	return nil
+}
+
+// Line is what a clamped CT reads: the line's current and the slot's own
 // adjustments (none of which make it another line).
 type Line struct {
 	Source  *sources.Source
@@ -80,8 +100,8 @@ type Env struct {
 	WSURL string
 	// Trace gets every message in and out, and connection events.
 	Trace func(TraceEvent)
-	// Line looks up what a clamp reads (nil: no current: no such wire, no
-	// source, or the source is off).
+	// Line looks up what a clamp reads (nil: no current: no such slot, nothing
+	// on it, or the line is off).
 	Line func(Clamp) *Line
 	// CTMaxCurrent looks up a CT model's max_current (GET /ct-types).
 	CTMaxCurrent func(model string) (float64, bool)

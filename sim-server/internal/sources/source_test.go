@@ -41,8 +41,12 @@ func TestSameSourceSameCurrentOtherSeedOther(t *testing.T) {
 	if a.LoadPct(t0) == b.LoadPct(t0) {
 		t.Fatal("other seed, same load")
 	}
-	if !a.SameAs(a2) || a.SameAs(b) {
-		t.Fatal("SameAs")
+	if !Same(a, a2) || Same(a, b) {
+		t.Fatal("Same")
+	}
+	c1 := mk(Source{Name: "C", Load: Load{Kind: "constant"}})
+	if !Same(c1.Line(1, 1), c1.Line(2, 1)) || Same(a.Line(1, 1), a.Line(2, 1)) {
+		t.Fatal("instances: constant load the same whatever the seed, random not")
 	}
 }
 
@@ -95,16 +99,23 @@ func TestThreePhaseTemplate(t *testing.T) {
 	if _, err := st.Create(Source{Name: "F9"}, TemplateThreePhase); err != nil {
 		t.Fatal(err)
 	}
-	l1, l2 := st.Get("F9.L1"), st.Get("F9.L2")
-	if l1 == nil || l2 == nil || l2.PhaseDeg-l1.PhaseDeg != 120 || l1.Load.Seed != l2.Load.Seed {
+	f := st.Get("F9")
+	if f == nil || f.Phases != 3 || f.Load.Kind != "random" {
+		t.Fatalf("%+v", f)
+	}
+	l1, l2 := f.Line(7, 1), f.Line(7, 2)
+	if l2.PhaseDeg-l1.PhaseDeg != 120 || l1.LoadPct(t0) != l2.LoadPct(t0) || f.Line(7, 4) != nil {
 		t.Fatalf("%+v %+v", l1, l2)
+	}
+	if p := MakePreview(f, 7, int64(t0), 100); len(p.Lines) != 3 {
+		t.Fatalf("preview lines %d", len(p.Lines))
 	}
 	// Saved and read back.
 	again, err := Open(dir)
-	if err != nil || again.Get("F9.L3") == nil {
+	if err != nil || again.Get("F9") == nil {
 		t.Fatalf("not saved: %v", err)
 	}
-	if _, err := st.Create(Source{Name: "F9.L1"}, ""); err == nil {
+	if _, err := st.Create(Source{Name: "F9"}, ""); err == nil {
 		t.Fatal("a second source with the same name")
 	}
 }

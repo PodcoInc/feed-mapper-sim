@@ -2,10 +2,19 @@ package sites
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"feed-mapper-sim/internal/sources"
 	"feed-mapper-sim/internal/state"
 )
+
+var testSources = map[string]*sources.Source{
+	"F":  {Name: "F", Phases: 1, Load: sources.Load{Kind: "random"}},
+	"P":  {Name: "P", Phases: 3, Load: sources.Load{Kind: "random"}},
+	"Lt": {Name: "Lt", Phases: 1, Load: sources.Load{Kind: "constant"}},
+}
 
 func open(t *testing.T) (*Store, *state.Dir) {
 	t.Helper()
@@ -17,20 +26,29 @@ func open(t *testing.T) (*Store, *state.Dir) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.Source = func(name string) *sources.Source {
+		src, ok := testSources[name]
+		if !ok {
+			return nil
+		}
+		c := *src
+		c.Defaults()
+		return &c
+	}
 	return s, st
 }
 
 func TestCreateListDomains(t *testing.T) {
 	s, st := open(t)
 	if _, err := s.Create(Site{ExternalID: "SITE-40", Members: []string{"ken", " amy", "ken"},
-		CableEnds: []CableEnd{{ExternalID: "MDP-CB1", Side: "head", Phases: 3}}}); err != nil {
+		Terminals: []Terminal{{ID: "MDP-CB1", Side: "head", Channels: 3}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Create(Site{ExternalID: "SITE-41", Name: "Other", Members: []string{"amy"}}); err != nil {
 		t.Fatal(err)
 	}
 	site, _ := s.Get("SITE-40")
-	if site.Name != "SITE-40" || len(site.Members) != 2 || site.CableEnds[0].Name != "MDP-CB1" {
+	if site.Name != "SITE-40" || len(site.Members) != 2 || site.Terminals[0].Name != "MDP-CB1" || len(site.Terminals[0].Slots) != 3 {
 		t.Fatalf("defaults not applied: %+v", site)
 	}
 	if got := s.DomainsFor("ken"); len(got) != 1 || got[0] != "SITE-40" {
@@ -57,9 +75,13 @@ func TestValidate(t *testing.T) {
 		{ExternalID: ""},
 		{ExternalID: "a/b"},
 		{ExternalID: "S", Members: []string{"bad user"}},
-		{ExternalID: "S", CableEnds: []CableEnd{{ExternalID: "X"}, {ExternalID: "X"}}},
-		{ExternalID: "S", CableEnds: []CableEnd{{ExternalID: "X", Phases: 2}}},
-		{ExternalID: "S", CableEnds: []CableEnd{{ExternalID: "X", Side: "middle"}}},
+		{ExternalID: "S", Terminals: []Terminal{{ID: "X", Side: "head", Channels: 1}, {ID: "X", Side: "tail", Channels: 1}}},
+		{ExternalID: "S", Terminals: []Terminal{{ID: "X", Side: "head", Channels: 4}}},
+		{ExternalID: "S", Terminals: []Terminal{{ID: "X", Side: "middle", Channels: 1}}},
+		{ExternalID: "S", Instances: []Instance{{ID: "i1", Source: "nope"}}},
+		{ExternalID: "S", Terminals: []Terminal{{ID: "X", Side: "head", Channels: 1, Slots: []Slot{{Instance: "i9"}}}}},
+		{ExternalID: "S", Instances: []Instance{{ID: "i1", Source: "F"}},
+			Terminals: []Terminal{{ID: "X", Side: "head", Channels: 1, Slots: []Slot{{Instance: "i1", Conductor: 2}}}}},
 	}
 	for _, b := range bad {
 		if _, err := s.Create(b); err == nil {
@@ -88,5 +110,65 @@ func TestUpdateDelete(t *testing.T) {
 	}
 	if err := s.Delete("S1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice: %v", err)
+	}
+}
+
+func TestLines(t *testing.T) {
+	s, _ := open(t)
+	_, err := s.Create(Site{ExternalID: "S", Instances: []Instance{
+		{ID: "a", Source: "F"}, {ID: "b", Source: "F"}, {ID: "p", Source: "P"}, {ID: "l1", Source: "Lt"}, {ID: "l2", Source: "Lt"},
+	}, Terminals: []Terminal{
+		{ID: "H", Side: "head", Channels: 3, Slots: []Slot{{Instance: "p", Conductor: 1}, {Instance: "p", Conductor: 2}, {Instance: "p", Conductor: 3}}},
+		{ID: "T", Side: "tail", Channels: 2, Slots: []Slot{{Instance: "a", Scale: 0.9}, {Instance: "l1"}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, _ := s.Get("S")
+	if site.Instances[1].N != 2 || site.Instances[0].Seed == site.Instances[1].Seed {
+		t.Fatalf("numbers and seeds: %+v", site.Instances)
+	}
+	sl, l, ok := s.At("S", "T", 1)
+	if !ok || l == nil || sl.Scale != 0.9 || l.Name != "F #1" || l.Key != "S/a/1" || !l.On {
+		t.Fatalf("T L1: %+v %+v %v", sl, l, ok)
+	}
+	_, l2, _ := s.At("S", "H", 2)
+	if l2.Name != "P #1 L2" || l2.Source.PhaseDeg != 120 {
+		t.Fatalf("H L2: %+v", l2)
+	}
+	if _, _, ok := s.At("S", "T", 3); ok {
+		t.Fatal("no slot 3 on T")
+	}
+	if tw := s.Twins("S", l); len(tw) != 0 {
+		t.Fatalf("random instances are not twins: %v", tw)
+	}
+	_, lt, _ := s.At("S", "T", 2)
+	if tw := s.Twins("S", lt); len(tw) != 1 || tw[0] != "S/l2/1" {
+		t.Fatalf("constant instances are twins: %v", tw)
+	}
+	if u := s.UsedBy("F"); len(u) != 2 {
+		t.Fatalf("used by %v", u)
+	}
+}
+
+func TestFromCableEnds(t *testing.T) {
+	dir, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := `[{"external_id":"S","name":"S","members":[],"cable_ends":[
+	 {"external_id":"CB-1","name":"CB-1","side":"head","phases":1,"wires":[{"source":"F"}]},
+	 {"external_id":"DB-1","name":"DB-1","side":"tail","phases":1,"wires":[{"source":"F","scale":0.9}]}]}]`
+	if err := os.WriteFile(filepath.Join(dir.Path(), "sites.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, _ := s.Get("S")
+	if len(site.Terminals) != 2 || len(site.Instances) != 1 || site.CableEnds != nil ||
+		site.Terminals[1].Side != "tail" || site.Terminals[1].Slots[0].Instance != "i1" || site.Terminals[1].Slots[0].Scale != 0.9 {
+		t.Fatalf("%+v", site)
 	}
 }

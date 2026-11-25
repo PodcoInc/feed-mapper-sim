@@ -6,7 +6,7 @@ import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../compon
 
 /**
  * The app backend's sites (design §6): external id, name, which app users may enter; open one for
- * its cable ends and their wires. Making a site does not call mapper-server: its domain appears
+ * its workspace (terminals and lines). Making a site does not call mapper-server: its domain appears
  * when the first device is assigned.
  */
 export default function SitesPage() {
@@ -38,7 +38,7 @@ export default function SitesPage() {
               <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
                 <th className="pr-4 pb-1 font-medium">Site</th>
                 <th className="pr-4 pb-1 font-medium">Members</th>
-                <th className="pr-4 pb-1 font-medium">Cable ends</th>
+                <th className="pr-4 pb-1 font-medium">Workspace</th>
                 <th className="pb-1 font-medium">On mapper-server</th>
               </tr>
             </thead>
@@ -70,7 +70,7 @@ function NewSite({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await sim.createSite({ external_id: id.trim(), name: name.trim(), members: splitList(members), cable_ends: [] });
+      await sim.createSite({ external_id: id.trim(), name: name.trim(), members: splitList(members) });
       setId('');
       setName('');
       setMembers('');
@@ -117,8 +117,8 @@ function SiteRow({ site }: { site: Site }) {
       .then(setDomain)
       .catch(() => setDomain(null));
   }, [site.external_id]);
-  const heads = site.cable_ends.filter((e) => e.side === 'head').length;
-  const tails = site.cable_ends.filter((e) => e.side === 'tail').length;
+  const heads = site.terminals.filter((e) => e.side === 'head').length;
+  const tails = site.terminals.filter((e) => e.side === 'tail').length;
   return (
     <tr className="border-t border-gray-100 dark:border-gray-800">
       <td className="py-2 pr-4">
@@ -129,8 +129,7 @@ function SiteRow({ site }: { site: Site }) {
       </td>
       <td className="py-2 pr-4">{site.members.join(', ') || '—'}</td>
       <td className="py-2 pr-4">
-        {heads} head{heads === 1 ? '' : 's'} · {tails} tail{tails === 1 ? '' : 's'}
-        {site.cable_ends.length > heads + tails ? ` · ${site.cable_ends.length - heads - tails} either` : ''}
+        {heads} head{heads === 1 ? '' : 's'} · {tails} tail{tails === 1 ? '' : 's'} · {site.instances.length} line{site.instances.length === 1 ? '' : 's'}
       </td>
       <td className="py-2">
         {domain === null ? (

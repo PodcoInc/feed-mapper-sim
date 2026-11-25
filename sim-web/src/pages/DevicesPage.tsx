@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { Site, SimDevice, SimErrors, Three } from '../api/types';
-import { sameClamp, sourceOf } from '../app/clamps';
+import { lineOf, sameClamp } from '../app/clamps';
 import { useSim } from '../context/SimContext';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner, Toggle, type Tone } from '../components/ui';
 
@@ -362,9 +362,9 @@ function Reads({ d, sites }: { d: SimDevice; sites: Site[] }) {
               {c ? (
                 <>
                   <Link className="text-brand-600 hover:underline dark:text-brand-400" to={`/sites/${encodeURIComponent(c.site)}`}>
-                    {c.site} / {c.cable_end} L{c.wire}
+                    {c.site} / {c.terminal} L{c.slot}
                   </Link>
-                  <span className="font-mono text-xs text-gray-500">{sourceOf(sites, c) || 'no source'}</span>
+                  <span className="font-mono text-xs text-gray-500">{lineOf(sites, c)?.name ?? 'nothing on it'}</span>
                 </>
               ) : (
                 <span className="text-gray-500">nothing</span>

@@ -1,7 +1,8 @@
-// Package sources is the simulator's signal sources: the current on one line,
-// as a function of absolute time. Channels of simulated devices pick a source
-// by name; two channels on the same source read the same line (each through its
-// device's own measurement error), so they should match.
+// Package sources is the simulator's signal sources: templates of the current
+// on a kind of line, as a function of absolute time (design §10). A line is an
+// instance of a source on a site: the source's parameters with the instance's
+// own seed. Two channels on the same instance read the same line (each through
+// its device's own measurement error), so they should match.
 package sources
 
 import (
@@ -30,7 +31,8 @@ type Load struct {
 	// constant | random | steps
 	Kind string `json:"kind"`
 	// random: a new level every SlotMs, between MinPct and MaxPct, smoothly
-	// joined; Seed picks the levels (0: taken from the source's name).
+	// joined; Seed picks the levels (an instance's seed; 0: taken from the
+	// name).
 	SlotMs int     `json:"slot_ms,omitempty"`
 	MinPct float64 `json:"min_pct,omitempty"`
 	MaxPct float64 `json:"max_pct,omitempty"`
@@ -40,13 +42,13 @@ type Load struct {
 	Steps   []Step  `json:"steps,omitempty"`
 }
 
-// Source is one line's current. Measurement error belongs to the devices that
-// read it, not here.
+// Source is a template of a line's current. Measurement error belongs to the
+// devices that read it, not here.
 type Source struct {
 	Name string `json:"name"`
-	// On: the line carries current; off is a tripped breaker (every wire on
-	// it, both ends, reads nothing).
-	On        *bool      `json:"on"`
+	// Phases: 1, or 3 for a three-phase line: conductors L1–L3 at PhaseDeg,
+	// +120° and +240°, with one load.
+	Phases    int        `json:"phases"`
 	FreqHz    float64    `json:"freq_hz"`
 	RmsA      float64    `json:"rms_a"`
 	PhaseDeg  float64    `json:"phase_deg"`
@@ -58,9 +60,8 @@ var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // Defaults fills what is left out.
 func (s *Source) Defaults() {
-	if s.On == nil {
-		on := true
-		s.On = &on
+	if s.Phases == 0 {
+		s.Phases = 1
 	}
 	if s.FreqHz == 0 {
 		s.FreqHz = 50
@@ -97,6 +98,9 @@ func (s *Source) Validate() error {
 	var problems []string
 	if !nameRe.MatchString(s.Name) {
 		problems = append(problems, "name: 1–64 letters, digits, '.', '_' or '-', starting with a letter or digit")
+	}
+	if s.Phases != 1 && s.Phases != 3 {
+		problems = append(problems, "phases: 1 or 3")
 	}
 	if s.FreqHz < 40 || s.FreqHz > 70 {
 		problems = append(problems, "freq_hz: 40–70")
@@ -241,18 +245,31 @@ func (s *Source) Amps(tUs float64) float64 {
 	return s.RmsA * s.LoadPct(tUs) * s.norm() * v
 }
 
-// IsOn: the line carries current.
-func (s *Source) IsOn() bool { return s.On == nil || *s.On }
-
-// SameAs: the same line in all but name and being on (and so they cannot be
-// told apart).
-func (s *Source) SameAs(o *Source) bool {
-	a, b := *s, *o
-	a.Name, b.Name = "", ""
-	a.On, b.On = nil, nil
-	if a.Load.Kind == "random" && a.Load.Seed == 0 || b.Load.Kind == "random" && b.Load.Seed == 0 {
-		// Seeds taken from different names differ.
-		return false
+// Line is the current on conductor (1–3) of an instance with seed: this
+// source's parameters, the instance's seed for a random load, and the
+// conductor's phase on a three-phase source. Nil past the source's phases.
+func (s *Source) Line(seed int64, conductor int) *Source {
+	if conductor < 1 || conductor > s.Phases {
+		return nil
 	}
-	return fmt.Sprint(a) == fmt.Sprint(b)
+	c := copyOf(s)
+	c.Load.Seed = seed
+	c.PhaseDeg += 120 * float64(conductor-1)
+	c.Phases = 1
+	return c
+}
+
+// Same: two lines (from Line) with the same current at every moment, so a run
+// cannot tell them apart. The name does not count, nor the seed of a load that
+// is not random.
+func Same(a, b *Source) bool {
+	x, y := *a, *b
+	x.Name, y.Name = "", ""
+	if x.Load.Kind != "random" {
+		x.Load.Seed = 0
+	}
+	if y.Load.Kind != "random" {
+		y.Load.Seed = 0
+	}
+	return fmt.Sprint(x) == fmt.Sprint(y)
 }

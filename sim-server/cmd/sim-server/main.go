@@ -72,7 +72,7 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("sites")
 	}
-	siteStore.SourceExists = func(name string) bool { return srcs.Get(name) != nil }
+	siteStore.Source = srcs.Get
 	srcs.UsedBy = siteStore.UsedBy
 	mgr := devices.New(simdevice.Env{
 		WSURL:          client.DeviceWSURL(),
@@ -83,8 +83,9 @@ func main() {
 	if err != nil {
 		log.Fatal().Err(err).Msg("runs.jsonl")
 	}
+	resolver := verdict.Resolver{At: siteStore.At, Twins: siteStore.Twins}
 	mgr.OnCapture = func(runID string, cfg simdevice.Config) {
-		if err := answers.Capture(runID, cfg, verdict.Resolver{Wire: siteStore.Wire, Source: srcs.Get, Twins: srcs.Twins}); err != nil {
+		if err := answers.Capture(runID, cfg, resolver); err != nil {
 			log.Error().Err(err).Str("run", runID).Msg("recording the answer key")
 		}
 	}
@@ -114,9 +115,9 @@ func main() {
 		Addr: cfg.Listen,
 		Handler: (&api.Server{
 			Devices: mgr, Sources: srcs, Hub: hub, Auth: signIn, Users: users, Sites: siteStore, Mapper: client,
-			Verdicts: &verdict.Service{Log: answers, Mapper: client},
-			Proxy:    &proxy.Proxy{Target: cfg.Target, Users: users, Hub: hub, Log: log, Client: &http.Client{Timeout: 30 * time.Second}, OnSuccess: mgr.AppCall},
-			Target:   cfg.Target, PortalURL: cfg.PortalURL, Log: log,
+			Verdicts: &verdict.Service{Log: answers, Mapper: client}, Resolver: resolver,
+			Proxy:  &proxy.Proxy{Target: cfg.Target, Users: users, Hub: hub, Log: log, Client: &http.Client{Timeout: 30 * time.Second}, OnSuccess: mgr.AppCall},
+			Target: cfg.Target, PortalURL: cfg.PortalURL, Log: log,
 		}).Router(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

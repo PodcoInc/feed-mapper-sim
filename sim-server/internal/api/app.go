@@ -12,6 +12,7 @@ import (
 	"feed-mapper-sim/internal/auth"
 	"feed-mapper-sim/internal/mapper"
 	"feed-mapper-sim/internal/sites"
+	"feed-mapper-sim/internal/verdict"
 )
 
 // The tester's sign-in, the app users and their tokens, and the sites
@@ -148,13 +149,28 @@ func (s *Server) createSite(c *gin.Context) {
 	c.JSON(http.StatusCreated, site)
 }
 
+// siteView is a site with its workspace's answer key and lines.
+type siteView struct {
+	sites.Site
+	Answers []verdict.Answer `json:"answers"`
+	Lines   []sites.Line     `json:"lines"`
+}
+
+func (s *Server) siteView(site sites.Site) siteView {
+	lines := s.Sites.Lines(site.ExternalID)
+	for i := range lines {
+		lines[i].Source = nil
+	}
+	return siteView{Site: site, Answers: verdict.Answers(site, s.Resolver), Lines: lines}
+}
+
 func (s *Server) getSite(c *gin.Context) {
 	site, err := s.Sites.Get(c.Param("id"))
 	if err != nil {
 		failSites(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, site)
+	c.JSON(http.StatusOK, s.siteView(site))
 }
 
 func (s *Server) patchSite(c *gin.Context) {
@@ -167,7 +183,7 @@ func (s *Server) patchSite(c *gin.Context) {
 		failSites(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, site)
+	c.JSON(http.StatusOK, s.siteView(site))
 }
 
 func (s *Server) deleteSite(c *gin.Context) {

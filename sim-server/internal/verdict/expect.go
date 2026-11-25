@@ -84,25 +84,25 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 	}
 	c := rec.Channels[k.ch-1]
 	scale := 1.0
-	if c.Wire != nil && c.Wire.Scale != 0 {
-		scale = c.Wire.Scale
+	if c.Slot != nil && c.Slot.Scale != 0 {
+		scale = c.Slot.Scale
 	}
-	if c.Source == nil || !c.Source.IsOn() || c.Source.RmsA*scale < MinAmps {
+	if c.Line == nil || !c.Line.On || c.Line.Source.RmsA*scale < MinAmps {
 		why := "no current"
 		switch {
 		case c.Clamp == nil:
 			why += ": the CT is on nothing"
-		case c.Source == nil:
-			why += fmt.Sprintf(": %s L%d carries no source", c.Clamp.CableEnd, c.Clamp.Wire)
-		case !c.Source.IsOn():
-			why += fmt.Sprintf(": %s is off", c.Source.Name)
+		case c.Line == nil:
+			why += fmt.Sprintf(": %s L%d carries nothing", c.Clamp.Terminal, c.Clamp.Slot)
+		case !c.Line.On:
+			why += fmt.Sprintf(": %s is off", c.Line.Name)
 		}
 		return one{kind: ExpectInconclusive, why: why}
 	}
-	name := c.Source.Name
+	key, name := c.Line.Key, c.Line.Name
 	mistake := ""
 	if c.Clamp != nil && (c.Assigned == nil || *c.Clamp != *c.Assigned) {
-		mistake = fmt.Sprintf(" (installation mistake: clamped on %s L%d)", c.Clamp.CableEnd, c.Clamp.Wire)
+		mistake = fmt.Sprintf(" (installation mistake: clamped on %s L%d)", c.Clamp.Terminal, c.Clamp.Slot)
 	}
 	var unknownHeads, twinHeads, twinsOnHeads []string
 	byHead := map[string]*one{}
@@ -114,15 +114,15 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 			continue
 		}
 		hc := hr.Channels[h.ch-1]
-		if hc.Source == nil || !hc.Source.IsOn() {
+		if hc.Line == nil || !hc.Line.On {
 			continue
 		}
 		e := rc.end[h]
-		if hc.Source.Name != name {
-			if slices.Contains(c.Twins, hc.Source.Name) && !slices.Contains(twinHeads, e.Name) {
+		if hc.Line.Key != key {
+			if slices.Contains(c.Twins, hc.Line.Key) && !slices.Contains(twinHeads, e.Name) {
 				twinHeads = append(twinHeads, e.Name)
-				if !slices.Contains(twinsOnHeads, hc.Source.Name) {
-					twinsOnHeads = append(twinsOnHeads, hc.Source.Name)
+				if !slices.Contains(twinsOnHeads, hc.Line.Name) {
+					twinsOnHeads = append(twinsOnHeads, hc.Line.Name)
 				}
 			}
 			continue
@@ -146,14 +146,14 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 		}
 		for _, t := range rc.tails[id] {
 			if tr, ok := recs[t.mac]; ok {
-				if tc := tr.Channels[t.ch-1]; tc.Source != nil && tc.Source.IsOn() && tc.Source.Name == name && len(heads) > 0 {
+				if tc := tr.Channels[t.ch-1]; tc.Line != nil && tc.Line.On && tc.Line.Key == key && len(heads) > 0 {
 					return one{kind: ExpectInconclusive, why: fmt.Sprintf("%s is also on tail %s in this run: one head, two tails%s", name, rc.tailE[id].Name, mistake)}
 				}
 			}
 		}
 	}
 	if len(twinHeads) > 0 {
-		return one{kind: ExpectInconclusive, why: fmt.Sprintf("%s is the same as %s, which is on %s: cannot be told apart%s", name, strings.Join(twinsOnHeads, ", "), strings.Join(twinHeads, ", "), mistake)}
+		return one{kind: ExpectInconclusive, why: fmt.Sprintf("%s has the same current as %s, which is on %s: cannot be told apart%s", name, strings.Join(twinsOnHeads, ", "), strings.Join(twinHeads, ", "), mistake)}
 	}
 	switch len(heads) {
 	case 0:
@@ -207,7 +207,7 @@ func expectEnd(chs []chRef, rc runChannels, recs map[string]Record) Expected {
 		pairs = append(pairs, o.pairs...)
 	}
 	sortPairs(pairs)
-	return Expected{Kind: ExpectMatch, Head: head, Pairs: pairs, Why: list[0].why}
+	return Expected{Kind: ExpectMatch, Head: head, Pairs: pairs, Why: joinWhy(list)}
 }
 
 func label(k chRef, n int) string {
@@ -224,4 +224,24 @@ func sortPairs(p [][2]int) {
 		}
 		return p[i][1] < p[j][1]
 	})
+}
+
+// joinWhy puts the channels' reasons together: "both on P #1 L1, P #1 L2"
+// rather than the first alone.
+func joinWhy(list []one) string {
+	var names, other []string
+	for _, o := range list {
+		if rest, ok := strings.CutPrefix(o.why, "both on "); ok {
+			if !slices.Contains(names, rest) {
+				names = append(names, rest)
+			}
+		} else if !slices.Contains(other, o.why) {
+			other = append(other, o.why)
+		}
+	}
+	out := other
+	if len(names) > 0 {
+		out = append([]string{"both on " + strings.Join(names, ", ")}, other...)
+	}
+	return strings.Join(out, "; ")
 }

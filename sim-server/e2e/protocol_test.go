@@ -166,12 +166,12 @@ func startDevice(t *testing.T, client *mapper.Client, source string) *simDev {
 	cfg := simdevice.Config{
 		MAC: mac, Power: true, Battery: 90,
 		// Channel 1 on wire 1 of a cable end named after the source.
-		Clamps: [3]*simdevice.Clamp{{Site: "e2e", CableEnd: source, Wire: 1}},
+		Clamps: [3]*simdevice.Clamp{{Site: "e2e", Terminal: source, Slot: 1}},
 		Errors: simdevice.DefaultErrors(mac),
 	}
 	d := simdevice.New(cfg, simdevice.Env{
 		WSURL: client.DeviceWSURL(), CTMaxCurrent: client.MaxCurrent,
-		Line:  func(c simdevice.Clamp) *simdevice.Line { return &simdevice.Line{Source: line(c.CableEnd)} },
+		Line:  func(c simdevice.Clamp) *simdevice.Line { return &simdevice.Line{Source: line(c.Terminal)} },
 		Trace: rec.add, StatusOnChange: true,
 	})
 	d.Start()

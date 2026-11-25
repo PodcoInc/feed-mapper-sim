@@ -1,0 +1,910 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { errorText, sim } from '../../api/client';
+import type { Instance, ListedSource, SimDevice, Site, Slot, Terminal } from '../../api/types';
+import { Badge, Button, Card, ErrorBanner, inputClass, Toggle } from '../../components/ui';
+
+/**
+ * A site's workspace (design §10): head and tail terminals (where cables really start and end)
+ * and instances of signal sources (the lines). Drag terminals and sources in from the left, drag
+ * an instance's plug onto a slot to put that line there, click to edit. A head and a tail slot on
+ * the same instance are the two ends of one cable: the answer key under it is worked out by the
+ * sim-server from these, with the same rules as a verdict. Every change is saved as it is made.
+ */
+
+// Geometry: everything is placed from the model, so the wires need no measuring.
+const TW = 172; // terminal width
+const TH = 32; // terminal header
+const SH = 26; // slot height
+const SG = 4; // gap between slots
+const IW = 172; // instance width
+const IH = 34; // instance height
+const CH = 24; // the conductor row of a three-phase instance
+const COLORS = ['#465fff', '#f79009', '#12b76a', '#ee46bc', '#06aed4', '#a48afb', '#f04438', '#84cc16', '#eab308', '#14b8a6'];
+
+const termH = (t: Terminal) => TH + 8 + t.channels * (SH + SG);
+const slotY = (t: Terminal, k: number) => t.y + TH + 6 + k * (SH + SG) + SH / 2;
+const instH = (phases: number) => IH + (phases > 1 ? CH : 0);
+const plugAt = (i: Instance, phases: number, conductor: number | null) =>
+  conductor && phases > 1 ? { x: i.x + 28 + (conductor - 1) * 50, y: i.y + IH + CH / 2 - 2 } : { x: i.x + IW, y: i.y + IH / 2 };
+
+const label = (i: Instance) => `${i.source} #${i.n}`;
+
+/** A small made-up curve of an instance's load: enough to see that two instances differ. */
+function curve(kind: string | undefined, seed: number, n: number): number[] {
+  if (kind === 'constant') return Array(n).fill(0.5);
+  if (kind === 'steps') return Array.from({ length: n }, (_, k) => (Math.floor(k / 8) % 2 ? 0.8 : 0.25));
+  let a = seed | 0;
+  const r = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const lv = Array.from({ length: Math.ceil(n / 5) + 2 }, () => 0.15 + r() * 0.7);
+  return Array.from({ length: n }, (_, k) => {
+    const x = lv[Math.floor(k / 5)];
+    return x + (lv[Math.floor(k / 5) + 1] - x) * ((k % 5) / 5);
+  });
+}
+
+function Spark({ vals, w, h, color, width = 1.6, opacity = 1 }: { vals: number[]; w: number; h: number; color: string; width?: number; opacity?: number }) {
+  const pts = vals.map((v, k) => `${((k / (vals.length - 1)) * w).toFixed(1)},${(h - v * h).toFixed(1)}`).join(' ');
+  return <polyline fill="none" stroke={color} strokeWidth={width} opacity={opacity} points={pts} />;
+}
+
+function path(x1: number, y1: number, x2: number, y2: number) {
+  const d = Math.max(40, Math.abs(x2 - x1) / 2) * Math.sign(x2 - x1 || 1);
+  return `M${x1},${y1} C${x1 + d},${y1} ${x2 - d},${y2} ${x2},${y2}`;
+}
+
+type WS = { instances: Instance[]; terminals: Terminal[] };
+type Sel = { kind: 'terminal' | 'instance'; id: string; slot?: number } | null;
+type Drag =
+  | { mode: 'new'; what: 'head' | 'tail' | 'source'; source?: string; x: number; y: number }
+  | { mode: 'move'; kind: 'terminal' | 'instance'; id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean; slot?: number }
+  | { mode: 'connect'; id: string; conductor: number | null; x: number; y: number };
+
+const HeadIcon = () => (
+  <svg width="14" height="16" viewBox="0 0 16 18" className="shrink-0">
+    <rect x="1" y="1" width="14" height="16" rx="2" fill="none" stroke="#465fff" strokeWidth="1.5" />
+    <rect x="5" y="4" width="6" height="5" rx="1" fill="#465fff" />
+  </svg>
+);
+const TailIcon = () => (
+  <svg width="14" height="16" viewBox="0 0 16 18" className="shrink-0">
+    <circle cx="8" cy="9" r="7" fill="none" stroke="#f79009" strokeWidth="1.5" />
+    <rect x="5" y="6" width="2" height="5" fill="#f79009" />
+    <rect x="9" y="6" width="2" height="5" fill="#f79009" />
+  </svg>
+);
+
+export function Workspace({ site, sources, devices, onSaved }: { site: Site; sources: ListedSource[]; devices: SimDevice[]; onSaved: (s: Site) => void }) {
+  const [ws, setWs] = useState<WS>({ instances: site.instances, terminals: site.terminals });
+  const [sel, setSel] = useState<Sel>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const canvas = useRef<HTMLDivElement>(null);
+  const version = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  const latest = useRef(ws);
+  latest.current = ws;
+
+  const src = useCallback((name: string) => sources.find((s) => s.name === name), [sources]);
+  const phases = useCallback((i: Instance) => src(i.source)?.phases ?? 1, [src]);
+
+  // Saved as it is changed (a short wait gathers a burst of changes); the server's copy (with
+  // seeds and numbers filled in, and the answer key) replaces ours unless something changed since.
+  const save = useCallback(() => {
+    window.clearTimeout(timer.current);
+    const v = version.current;
+    timer.current = window.setTimeout(() => {
+      setSaving(true);
+      sim
+        .updateSite(site.external_id, latest.current)
+        .then((s) => {
+          if (version.current === v) setWs({ instances: s.instances, terminals: s.terminals });
+          setError(null);
+          onSaved(s);
+        })
+        .catch((e) => setError(errorText(e)))
+        .finally(() => setSaving(false));
+    }, 300);
+  }, [site.external_id, onSaved]);
+  const change = (next: WS) => {
+    version.current++;
+    setWs(next);
+    latest.current = next;
+    save();
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const term = (id: string) => ws.terminals.find((t) => t.id === id);
+  const inst = (id: string) => ws.instances.find((i) => i.id === id);
+  const setTerm = (id: string, p: Partial<Terminal>) => {
+    change({ ...ws, terminals: ws.terminals.map((t) => (t.id === id ? fit({ ...t, ...p }) : t)) });
+  };
+  const setSlot = (id: string, k: number, p: Partial<Slot>) => {
+    const t = term(id);
+    if (!t) return;
+    setTerm(id, { slots: t.slots.map((s, n) => (n === k ? { ...s, ...p } : s)) });
+  };
+  const setInst = (id: string, p: Partial<Instance>) => change({ ...ws, instances: ws.instances.map((i) => (i.id === id ? { ...i, ...p } : i)) });
+
+  // Who is installed on each terminal now (what the app assigned).
+  const installed = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const d of devices) {
+      const chs = d.assigned.flatMap((a, i) => (a && a.site === site.external_id ? [{ t: a.terminal, ch: i + 1 }] : []));
+      for (const t of new Set(chs.map((c) => c.t))) {
+        const list = chs.filter((c) => c.t === t).map((c) => c.ch);
+        m.set(t, [...(m.get(t) ?? []), `${d.label || d.mac} · ch${list.join(',')}`]);
+      }
+    }
+    return m;
+  }, [devices, site.external_id]);
+
+  const nextId = (prefix: string, taken: string[]) => {
+    let n = 1;
+    while (taken.includes(`${prefix}${n}`)) n++;
+    return `${prefix}${n}`;
+  };
+  const add = (d: Extract<Drag, { mode: 'new' }>, x: number, y: number) => {
+    if (d.what === 'source' && d.source) {
+      const id = nextId('i', ws.instances.map((i) => i.id));
+      const n = Math.max(0, ...ws.instances.filter((i) => i.source === d.source).map((i) => i.n)) + 1;
+      const i: Instance = { id, source: d.source, n, seed: 0, on: true, color: COLORS[ws.instances.length % COLORS.length], x: Math.max(0, x - IW / 2), y: Math.max(0, y - IH / 2) };
+      change({ ...ws, instances: [...ws.instances, i] });
+      setSel({ kind: 'instance', id });
+    } else if (d.what !== 'source') {
+      const id = nextId(d.what === 'head' ? 'CB-' : 'DB-', ws.terminals.map((t) => t.id));
+      const t: Terminal = { id, name: id, side: d.what, channels: 1, slots: [{ instance: '' }], x: Math.max(0, x - TW / 2), y: Math.max(0, y - 20) };
+      change({ ...ws, terminals: [...ws.terminals, t] });
+      setSel({ kind: 'terminal', id });
+    }
+  };
+  /** Puts instance id on slot k of t, or from slot k on, conductor after conductor, for the whole of a three-phase one. */
+  const connect = (id: string, conductor: number | null, tid: string, k: number | null) => {
+    const t = term(tid);
+    const i = inst(id);
+    if (!t || !i) return;
+    const n = phases(i);
+    const slots = [...t.slots];
+    if (conductor !== null || n === 1) {
+      const at = k ?? slots.findIndex((s) => !s.instance);
+      if (at < 0) return;
+      slots[at] = { ...slots[at], instance: id, conductor: conductor ?? 1 };
+    } else {
+      const from = k ?? 0;
+      for (let c = 1; c <= n && from + c - 1 < slots.length; c++) slots[from + c - 1] = { ...slots[from + c - 1], instance: id, conductor: c };
+    }
+    setTerm(tid, { slots });
+  };
+  const remove = () => {
+    if (!sel) return;
+    if (sel.kind === 'instance') {
+      change({
+        instances: ws.instances.filter((i) => i.id !== sel.id),
+        terminals: ws.terminals.map((t) => ({ ...t, slots: t.slots.map((s) => (s.instance === sel.id ? { ...s, instance: '', conductor: undefined } : s)) })),
+      });
+    } else {
+      if (installed.has(sel.id) && !window.confirm(`A device is installed on ${sel.id}. Delete the terminal anyway? Its CTs will be on nothing.`)) return;
+      change({ ...ws, terminals: ws.terminals.filter((t) => t.id !== sel.id) });
+    }
+    setSel(null);
+  };
+
+  // Pointer moves and releases anywhere on the page carry on a drag.
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
+  const wsRef = useRef(ws);
+  wsRef.current = ws;
+  useEffect(() => {
+    const at = (e: PointerEvent) => {
+      const r = canvas.current?.getBoundingClientRect();
+      return r ? { x: e.clientX - r.left, y: e.clientY - r.top, inside: e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom } : null;
+    };
+    const move = (e: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      if (d.mode === 'new') setDrag({ ...d, x: e.clientX, y: e.clientY });
+      else if (d.mode === 'connect') {
+        const p = at(e);
+        if (p) setDrag({ ...d, x: p.x, y: p.y });
+      } else {
+        const dx = e.clientX - d.sx;
+        const dy = e.clientY - d.sy;
+        if (!d.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+        const x = Math.max(0, d.ox + dx);
+        const y = Math.max(0, d.oy + dy);
+        const cur = wsRef.current;
+        setWs(
+          d.kind === 'terminal'
+            ? { ...cur, terminals: cur.terminals.map((t) => (t.id === d.id ? { ...t, x, y } : t)) }
+            : { ...cur, instances: cur.instances.map((i) => (i.id === d.id ? { ...i, x, y } : i)) },
+        );
+        if (!d.moved) setDrag({ ...d, moved: true });
+      }
+    };
+    const up = (e: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      setDrag(null);
+      if (d.mode === 'new') {
+        const p = at(e);
+        if (p?.inside) add(d, p.x, p.y);
+      } else if (d.mode === 'connect') {
+        const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+        const slot = el?.closest<HTMLElement>('[data-slot]');
+        const t = el?.closest<HTMLElement>('[data-term]');
+        if (slot) connect(d.id, d.conductor, slot.dataset.term!, Number(slot.dataset.slot));
+        else if (t) connect(d.id, d.conductor, t.dataset.term!, null);
+      } else if (d.moved) {
+        change(wsRef.current);
+      } else {
+        setSel({ kind: d.kind, id: d.id, slot: d.slot });
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+  });
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement?.tagName ?? '').toUpperCase())) remove();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
+  // The wires: from each filled slot to its instance (its conductor's plug on a three-phase one).
+  const wires = ws.terminals.flatMap((t) =>
+    t.slots.flatMap((s, k) => {
+      const i = s.instance ? inst(s.instance) : undefined;
+      if (!i) return [];
+      const n = phases(i);
+      const y = slotY(t, k);
+      const left = i.x + IW / 2 < t.x + TW / 2;
+      const p = plugAt(i, n, n > 1 ? s.conductor ?? 1 : null);
+      const from = n > 1 ? p : left ? { x: i.x + IW + 9, y: i.y + IH / 2 } : { x: i.x, y: i.y + IH / 2 };
+      return [{ key: `${t.id}/${k}`, d: path(from.x, from.y, left ? t.x : t.x + TW, y), color: i.color, on: i.on }];
+    }),
+  );
+  const height = Math.max(560, ...ws.terminals.map((t) => t.y + termH(t) + 60), ...ws.instances.map((i) => i.y + instH(phases(i)) + 60));
+  const startConnect = (e: React.PointerEvent, i: Instance, conductor: number | null) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const p = plugAt(i, phases(i), conductor);
+    setDrag({ mode: 'connect', id: i.id, conductor, x: p.x, y: p.y });
+  };
+  let temp: string | null = null;
+  if (drag?.mode === 'connect') {
+    const i = inst(drag.id);
+    if (i) {
+      const p = plugAt(i, phases(i), drag.conductor);
+      temp = path(p.x, p.y, drag.x, drag.y);
+    }
+  }
+
+  const selT = sel?.kind === 'terminal' ? term(sel.id) : undefined;
+  const selI = sel?.kind === 'instance' ? inst(sel.id) : undefined;
+
+  return (
+    <div className="space-y-4">
+      {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
+      <div className="grid gap-4 lg:grid-cols-[160px_minmax(0,1fr)_280px]">
+        <Palette sources={sources} onStart={(d) => setDrag(d)} />
+        <div className="min-w-0">
+          <div className="overflow-auto rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900" style={{ maxHeight: 700 }}>
+            <div
+              ref={canvas}
+              className="relative"
+              style={{
+                minWidth: 720,
+                height,
+                backgroundImage: 'radial-gradient(var(--color-gray-300) 1px, transparent 1px)',
+                backgroundSize: '20px 20px',
+              }}
+              onPointerDown={(e) => {
+                if (e.target === canvas.current) setSel(null);
+              }}
+            >
+              <svg className="pointer-events-none absolute inset-0 h-full w-full">
+                {wires.map((w) => (
+                  <path key={w.key} d={w.d} fill="none" stroke={w.color} strokeWidth={2} strokeDasharray={w.on ? undefined : '5 4'} opacity={0.85} />
+                ))}
+                {temp && <path d={temp} fill="none" stroke="var(--color-brand-500)" strokeWidth={2} strokeDasharray="6 4" />}
+              </svg>
+              {ws.terminals.map((t) => (
+                <TerminalNode
+                  key={t.id}
+                  t={t}
+                  sel={sel?.kind === 'terminal' && sel.id === t.id ? sel : null}
+                  inst={inst}
+                  phases={phases}
+                  hot={drag?.mode === 'connect'}
+                  onPointerDown={(e, slot) => {
+                    e.preventDefault();
+                    setDrag({ mode: 'move', kind: 'terminal', id: t.id, sx: e.clientX, sy: e.clientY, ox: t.x, oy: t.y, moved: false, slot });
+                  }}
+                  onClear={(k) => setSlot(t.id, k, { instance: '', conductor: undefined })}
+                />
+              ))}
+              {ws.instances.map((i) => (
+                <InstanceNode
+                  key={i.id}
+                  i={i}
+                  source={src(i.source)}
+                  selected={sel?.kind === 'instance' && sel.id === i.id}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    setDrag({ mode: 'move', kind: 'instance', id: i.id, sx: e.clientX, sy: e.clientY, ox: i.x, oy: i.y, moved: false });
+                  }}
+                  onPlug={(e, c) => startConnect(e, i, c)}
+                />
+              ))}
+            </div>
+          </div>
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            Drag a node to move it · drag ⊕ onto a slot (or a terminal) to put the line there · click to edit · Delete removes the selected one
+            {saving ? ' · saving…' : ''}
+          </p>
+        </div>
+        <Card className="self-start">
+          {selT ? (
+            <TerminalEditor
+              key={selT.id}
+              t={selT}
+              slot={sel?.slot}
+              instances={ws.instances}
+              phases={phases}
+              installed={installed.get(selT.id) ?? []}
+              taken={ws.terminals.map((t) => t.id)}
+              onChange={(p) => setTerm(selT.id, p)}
+              onRename={(id) => {
+                change({ ...ws, terminals: ws.terminals.map((t) => (t.id === selT.id ? { ...t, id, name: t.name === t.id ? id : t.name } : t)) });
+                setSel({ kind: 'terminal', id });
+              }}
+              onSlot={(k, p) => setSlot(selT.id, k, p)}
+              onDelete={remove}
+            />
+          ) : selI ? (
+            <InstanceEditor key={selI.id} i={selI} source={src(selI.source)} all={ws.instances} terminals={ws.terminals} onChange={(p) => setInst(selI.id, p)} onDelete={remove} />
+          ) : (
+            <div className="space-y-2 text-sm">
+              <p className="font-medium">Nothing selected</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">Click a terminal or an instance to edit it.</p>
+              <p className="text-xs">
+                A <b>head terminal</b> is where a cable starts (a breaker in a panel); a <b>tail terminal</b> where it ends (a panel feed, a socket, a
+                machine). Its id is the cable end the app is offered when installing.
+              </p>
+              <p className="text-xs">
+                An <b>instance</b> of a signal source is one real line. Put the same instance on a head and a tail slot and they are the two ends of
+                one cable. Two instances of one source look alike but are other lines.
+              </p>
+            </div>
+          )}
+        </Card>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <AnswerKey site={site} />
+        <Lines ws={ws} site={site} phases={phases} />
+      </div>
+      {drag?.mode === 'new' && (
+        <div className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-brand-500 bg-white px-3 py-1.5 text-xs font-medium shadow dark:bg-gray-900" style={{ left: drag.x, top: drag.y }}>
+          {drag.what === 'source' ? drag.source : drag.what === 'head' ? 'Head terminal' : 'Tail terminal'}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One slot per channel, kept when channels change. */
+function fit(t: Terminal): Terminal {
+  const slots = [...t.slots];
+  while (slots.length < t.channels) slots.push({ instance: '' });
+  return { ...t, slots: slots.slice(0, t.channels) };
+}
+
+function Palette({ sources, onStart }: { sources: ListedSource[]; onStart: (d: Drag) => void }) {
+  const start = (e: React.PointerEvent, what: 'head' | 'tail' | 'source', source?: string) => {
+    e.preventDefault();
+    onStart({ mode: 'new', what, source, x: e.clientX, y: e.clientY });
+  };
+  const item = 'flex cursor-grab touch-none select-none items-center gap-2 border bg-white px-2.5 py-2 text-sm dark:bg-gray-900';
+  return (
+    <div className="space-y-2 self-start rounded-xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900">
+      <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Terminals</div>
+      <div className={`${item} rounded border-gray-300 border-l-4 border-l-brand-500 dark:border-gray-700`} onPointerDown={(e) => start(e, 'head')}>
+        <HeadIcon />
+        <b>Head terminal</b>
+      </div>
+      <div className={`${item} rounded-2xl border-warning-500`} onPointerDown={(e) => start(e, 'tail')}>
+        <TailIcon />
+        <b>Tail terminal</b>
+      </div>
+      <div className="pt-2 text-xs font-medium uppercase tracking-wide text-gray-500">Signal sources</div>
+      {sources.map((s) => (
+        <div key={s.name} className={`${item} flex-wrap rounded-lg border-gray-300 dark:border-gray-700`} onPointerDown={(e) => start(e, 'source', s.name)}>
+          <b className="truncate">{s.name}</b>
+          <span className="ml-auto text-[11px] text-gray-500">
+            {s.phases === 3 ? '3φ · ' : ''}
+            {s.load.kind}
+          </span>
+          <svg viewBox="0 0 140 18" preserveAspectRatio="none" className="h-4 w-full">
+            <Spark vals={curve(s.load.kind, 7, 30)} w={140} h={16} color="var(--color-gray-400)" />
+          </svg>
+        </div>
+      ))}
+      {sources.length === 0 && <p className="text-xs text-gray-500">No signal sources yet: make some under Signal sources.</p>}
+      <p className="text-xs text-gray-500">Each drop of a source is a new instance of it: another line.</p>
+    </div>
+  );
+}
+
+function TerminalNode({
+  t,
+  sel,
+  inst,
+  phases,
+  hot,
+  onPointerDown,
+  onClear,
+}: {
+  t: Terminal;
+  sel: Sel;
+  inst: (id: string) => Instance | undefined;
+  phases: (i: Instance) => number;
+  hot: boolean;
+  onPointerDown: (e: React.PointerEvent, slot?: number) => void;
+  onClear: (k: number) => void;
+}) {
+  const head = t.side === 'head';
+  return (
+    <div
+      data-term={t.id}
+      className={[
+        'absolute cursor-move touch-none select-none bg-white text-xs dark:bg-gray-900',
+        head ? 'rounded border border-gray-300 border-l-[5px] border-l-brand-500 dark:border-gray-700' : 'rounded-2xl border-[1.5px] border-warning-500',
+        sel ? 'ring-2 ring-brand-500' : '',
+      ].join(' ')}
+      style={{ left: t.x, top: t.y, width: TW, height: termH(t) }}
+      onPointerDown={(e) => onPointerDown(e)}
+    >
+      <div className={['flex items-center gap-1.5 px-2', head ? 'bg-brand-500/10' : 'rounded-t-2xl bg-warning-500/10'].join(' ')} style={{ height: TH }}>
+        {head ? <HeadIcon /> : <TailIcon />}
+        <b className="truncate text-[13px]" title={t.name !== t.id ? t.name : undefined}>
+          {t.id}
+        </b>
+        <span className="ml-auto shrink-0 text-[11px] text-gray-500">
+          {t.side} · {t.channels} ch
+        </span>
+      </div>
+      <div className="flex flex-col px-1.5 pt-1.5" style={{ gap: SG }}>
+        {t.slots.map((s, k) => {
+          const i = s.instance ? inst(s.instance) : undefined;
+          const adj = (s.scale && s.scale !== 1 ? ` ×${s.scale}` : '') + (s.invert ? ' ⇅' : '');
+          return (
+            <div
+              key={k}
+              data-term={t.id}
+              data-slot={k}
+              className={[
+                'flex items-center gap-1.5 border px-1.5',
+                head ? 'rounded-md' : 'rounded-xl',
+                i ? 'border-solid border-gray-300 dark:border-gray-600' : 'border-dashed border-gray-300 dark:border-gray-600',
+                hot ? 'hover:border-brand-500 hover:bg-brand-500/10' : '',
+                sel?.slot === k ? 'ring-1 ring-brand-500' : '',
+              ].join(' ')}
+              style={{ height: SH }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onPointerDown(e, k);
+              }}
+            >
+              <span className="w-4 font-mono text-gray-500">L{k + 1}</span>
+              {i ? (
+                <>
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: i.color }} />
+                  <span className="truncate">
+                    {label(i)}
+                    {phases(i) > 1 ? ` L${s.conductor ?? 1}` : ''}
+                    {adj && <span className="text-gray-500">{adj}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    className="ml-auto px-0.5 text-gray-400 hover:text-error-500"
+                    title="Take the line off this slot"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onClear(k);
+                    }}
+                  >
+                    ×
+                  </button>
+                </>
+              ) : (
+                <span className="text-gray-400">drop a line here</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function InstanceNode({
+  i,
+  source,
+  selected,
+  onPointerDown,
+  onPlug,
+}: {
+  i: Instance;
+  source: ListedSource | undefined;
+  selected: boolean;
+  onPointerDown: (e: React.PointerEvent) => void;
+  onPlug: (e: React.PointerEvent, conductor: number | null) => void;
+}) {
+  const n = source?.phases ?? 1;
+  return (
+    <div
+      className={['absolute cursor-move touch-none select-none rounded-2xl border-2 bg-white text-xs dark:bg-gray-900', i.on ? '' : 'border-dashed opacity-60', selected ? 'ring-2 ring-brand-500' : ''].join(' ')}
+      style={{ left: i.x, top: i.y, width: IW, height: instH(n), borderColor: i.color }}
+      onPointerDown={onPointerDown}
+    >
+      <div className="flex items-center gap-1.5 pr-5 pl-2.5" style={{ height: IH - 4 }}>
+        <b className="truncate">{i.source}</b>
+        <span>#{i.n}</span>
+        {!source && <Badge tone="error">no source</Badge>}
+        <svg viewBox="0 0 50 16" preserveAspectRatio="none" className="ml-auto h-4 w-12 shrink-0">
+          <Spark vals={curve(source?.load.kind, i.seed || i.n * 977, 20)} w={50} h={14} color={i.color} />
+        </svg>
+      </div>
+      <span
+        className="absolute flex h-5 w-5 cursor-crosshair items-center justify-center rounded-full text-sm text-white shadow"
+        style={{ right: -10, top: IH / 2 - 12, background: i.color }}
+        title={n > 1 ? 'Drag onto a terminal: L1–L3 at once' : 'Drag onto a slot'}
+        onPointerDown={(e) => onPlug(e, null)}
+      >
+        ⊕
+      </span>
+      {n > 1 && (
+        <div className="flex gap-1.5 px-2" style={{ height: CH }}>
+          {[1, 2, 3].map((c) => (
+            <span
+              key={c}
+              className="flex h-5 w-11 cursor-crosshair items-center justify-center rounded-full font-mono text-[11px] text-white"
+              style={{ background: i.color, opacity: 0.85 }}
+              title={`Drag onto a slot: conductor L${c}`}
+              onPointerDown={(e) => onPlug(e, c)}
+            >
+              L{c}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TerminalEditor({
+  t,
+  slot,
+  instances,
+  phases,
+  installed,
+  taken,
+  onChange,
+  onRename,
+  onSlot,
+  onDelete,
+}: {
+  t: Terminal;
+  slot?: number;
+  instances: Instance[];
+  phases: (i: Instance) => number;
+  installed: string[];
+  taken: string[];
+  onChange: (p: Partial<Terminal>) => void;
+  onRename: (id: string) => void;
+  onSlot: (k: number, p: Partial<Slot>) => void;
+  onDelete: () => void;
+}) {
+  const [id, setId] = useState(t.id);
+  const [name, setName] = useState(t.name);
+  const idTaken = id !== t.id && taken.includes(id);
+  const options = instances.flatMap((i) =>
+    phases(i) > 1 ? [1, 2, 3].map((c) => ({ value: `${i.id}|${c}`, label: `${label(i)} L${c}` })) : [{ value: `${i.id}|1`, label: label(i) }],
+  );
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="flex items-center gap-2 font-medium">
+        {t.side === 'head' ? <HeadIcon /> : <TailIcon />}
+        {t.side === 'head' ? 'Head terminal' : 'Tail terminal'}
+      </div>
+      <label className="flex flex-col gap-1 text-xs">
+        Id: the cable end external id the app is offered
+        <input
+          className={inputClass}
+          value={id}
+          onChange={(e) => setId(e.target.value)}
+          onBlur={() => {
+            const v = id.trim();
+            if (v && v !== t.id && !taken.includes(v)) onRename(v);
+            else setId(t.id);
+          }}
+        />
+        {idTaken && <span className="text-error-600">{id} is taken on this site</span>}
+        {installed.length > 0 && id !== t.id && <span className="text-warning-600">A device is installed on {t.id}: it will be on nothing until installed again.</span>}
+      </label>
+      <label className="flex flex-col gap-1 text-xs">
+        Name (the app's cable end name)
+        <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() !== t.name && onChange({ name: name.trim() || t.id })} />
+      </label>
+      <div className="flex items-center gap-2 text-xs">
+        Channels
+        <span className="inline-flex overflow-hidden rounded-lg border border-gray-300 dark:border-gray-700">
+          {([1, 2, 3] as const).map((n) => (
+            <button
+              key={n}
+              type="button"
+              className={['px-3 py-1', t.channels === n ? 'bg-brand-500 text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800'].join(' ')}
+              onClick={() => onChange({ channels: n })}
+            >
+              {n}
+            </button>
+          ))}
+        </span>
+      </div>
+      <div className="space-y-2">
+        {t.slots.map((s, k) => (
+          <div key={k} className={['rounded-lg border border-gray-200 p-2 dark:border-gray-800', slot === k ? 'border-brand-500' : ''].join(' ')}>
+            <div className="flex items-center gap-2">
+              <span className="w-5 font-mono text-xs text-gray-500">L{k + 1}</span>
+              <select
+                className={`${inputClass} flex-1 py-1 text-xs`}
+                value={s.instance ? `${s.instance}|${s.conductor ?? 1}` : ''}
+                onChange={(e) => {
+                  const [inst, c] = e.target.value.split('|');
+                  onSlot(k, inst ? { instance: inst, conductor: Number(c) } : { instance: '', conductor: undefined });
+                }}
+              >
+                <option value="">— nothing</option>
+                {options.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <details className="mt-1 text-xs" open={slot === k && Boolean(s.scale || s.invert || s.noise_a || s.delay_us)}>
+              <summary className="cursor-pointer text-gray-500">adjustments at this end{s.scale || s.invert || s.noise_a || s.delay_us ? ' ●' : ''}</summary>
+              <div className="mt-1 grid grid-cols-2 gap-1.5">
+                <Num label="Scale" value={s.scale ?? 1} step={0.05} onChange={(v) => onSlot(k, { scale: v === 1 ? undefined : v })} />
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={Boolean(s.invert)} onChange={(e) => onSlot(k, { invert: e.target.checked || undefined })} /> Reversed
+                </label>
+                <Num label="Noise A" value={s.noise_a ?? 0} step={0.1} onChange={(v) => onSlot(k, { noise_a: v || undefined })} />
+                <Num label="Delay µs" value={s.delay_us ?? 0} step={10} onChange={(v) => onSlot(k, { delay_us: v || undefined })} />
+              </div>
+            </details>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-gray-500">Installed now: {installed.length ? installed.join('; ') : 'nothing'}</p>
+      <Button size="xs" variant="secondary" onClick={onDelete}>
+        Delete terminal
+      </Button>
+    </div>
+  );
+}
+
+function Num({ label: l, value, step, onChange }: { label: string; value: number; step: number; onChange: (v: number) => void }) {
+  const [v, setV] = useState(String(value));
+  useEffect(() => setV(String(value)), [value]);
+  return (
+    <label className="flex flex-col gap-0.5">
+      {l}
+      <input
+        className={`${inputClass} py-0.5 text-xs`}
+        type="number"
+        step={step}
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={() => {
+          const n = Number(v);
+          if (Number.isFinite(n) && n !== value) onChange(n);
+          else setV(String(value));
+        }}
+      />
+    </label>
+  );
+}
+
+function InstanceEditor({
+  i,
+  source,
+  all,
+  terminals,
+  onChange,
+  onDelete,
+}: {
+  i: Instance;
+  source: ListedSource | undefined;
+  all: Instance[];
+  terminals: Terminal[];
+  onChange: (p: Partial<Instance>) => void;
+  onDelete: () => void;
+}) {
+  const sib = all.filter((o) => o.source === i.source);
+  const used = terminals.flatMap((t) => t.slots.flatMap((s, k) => (s.instance === i.id ? [`${t.id} L${k + 1} (${t.side}${source?.phases === 3 ? `, conductor L${s.conductor ?? 1}` : ''})`] : [])));
+  const [seed, setSeed] = useState(String(i.seed));
+  useEffect(() => setSeed(String(i.seed)), [i.seed]);
+  const random = source?.load.kind === 'random';
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="flex items-center gap-2 font-medium">
+        <span className="h-3 w-3 rounded-full" style={{ background: i.color }} />
+        {label(i)}
+      </div>
+      <div className="text-xs text-gray-500">
+        Instance of <b>{i.source}</b>
+        {source ? ` · ${source.phases === 3 ? 'three-phase · ' : ''}${source.load.kind} load · ${source.rms_a} A` : ' · the source is gone'}
+      </div>
+      <div className="flex items-center gap-2 text-xs">
+        <Toggle on={i.on} label={i.on ? 'Switch the line off' : 'Switch the line on'} onChange={(on) => onChange({ on })} />
+        {i.on ? 'on' : 'off: this line’s breaker tripped (both ends read nothing)'}
+      </div>
+      <label className="flex flex-col gap-1 text-xs">
+        Seed {random ? '(how its load rises and falls)' : '(no effect: the load is not random)'}
+        <input
+          className={inputClass}
+          value={seed}
+          onChange={(e) => setSeed(e.target.value)}
+          onBlur={() => {
+            const n = Math.trunc(Number(seed));
+            if (Number.isFinite(n) && n !== 0 && n !== i.seed) onChange({ seed: n });
+            else setSeed(String(i.seed));
+          }}
+        />
+      </label>
+      <div>
+        <div className="text-xs text-gray-500">Load against the other instances of {i.source} (a sketch)</div>
+        <svg viewBox="0 0 250 64" preserveAspectRatio="none" className="mt-1 h-16 w-full rounded border border-gray-200 dark:border-gray-800">
+          {sib
+            .filter((o) => o.id !== i.id)
+            .map((o) => (
+              <Spark key={o.id} vals={curve(source?.load.kind, o.seed, 60)} w={250} h={60} color={o.color} opacity={0.35} />
+            ))}
+          <Spark vals={curve(source?.load.kind, i.seed, 60)} w={250} h={60} color={i.color} width={2.4} />
+        </svg>
+        {!random && sib.length > 1 && <p className="mt-1 text-xs text-warning-600">{source?.load.kind} load: the instances of {i.source} have the same current and cannot be told apart.</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        Colour
+        {COLORS.map((c) => (
+          <button key={c} type="button" className={['h-4 w-4 rounded-full', c === i.color ? 'ring-2 ring-offset-1 ring-gray-500' : ''].join(' ')} style={{ background: c }} onClick={() => onChange({ color: c })} title={c} />
+        ))}
+      </div>
+      <p className="text-xs">
+        <b>On:</b> {used.length ? used.join(', ') : <span className="text-gray-500">nothing yet: drag ⊕ onto a slot</span>}
+      </p>
+      <Button size="xs" variant="secondary" onClick={onDelete}>
+        Delete instance
+      </Button>
+    </div>
+  );
+}
+
+function AnswerKey({ site }: { site: Site }) {
+  const tone = (k: string) => (k === 'match' ? 'success' : k === 'inconclusive' ? 'warning' : 'gray');
+  const text = (e: NonNullable<Site['answers']>[number]['expected']) => {
+    if (e.kind === 'match') {
+      const p = e.pairs ?? [];
+      const show = p.length > 1 || p.some(([a, b]) => a !== b);
+      return `${e.head?.name ?? '?'}${show ? ` (${p.map(([a, b]) => `${a}→${b}`).join(', ')})` : ''}`;
+    }
+    if (e.kind === 'no_match') return 'no match';
+    if (e.kind === 'inconclusive') return e.why.includes('no current') ? 'no current' : 'cannot be told apart';
+    return 'cannot judge';
+  };
+  return (
+    <Card
+      header={
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">Answer key</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">what a run should find for each tail, with every head in it and no other tail</span>
+        </div>
+      }
+    >
+      {(site.answers ?? []).length === 0 ? (
+        <p className="text-sm text-gray-500">No tail terminals yet.</p>
+      ) : (
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
+              <th className="pr-3 pb-1 font-medium">Tail</th>
+              <th className="pr-3 pb-1 font-medium">Expected</th>
+              <th className="pb-1 font-medium">Why</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(site.answers ?? []).map((a) => (
+              <tr key={a.terminal} className="border-t border-gray-100 align-top dark:border-gray-800">
+                <td className="py-1.5 pr-3 font-medium">{a.terminal}</td>
+                <td className="py-1.5 pr-3">
+                  <Badge tone={tone(a.expected.kind)}>{text(a.expected)}</Badge>
+                </td>
+                <td className="py-1.5 text-xs text-gray-600 dark:text-gray-300">{a.expected.why}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
+  );
+}
+
+function Lines({ ws, site, phases }: { ws: WS; site: Site; phases: (i: Instance) => number }) {
+  return (
+    <Card
+      header={
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">Lines</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">one instance (one conductor of a three-phase one) = one line</span>
+        </div>
+      }
+    >
+      {ws.instances.length === 0 && <p className="text-sm text-gray-500">Drag a signal source in.</p>}
+      <div className="divide-y divide-gray-100 dark:divide-gray-800">
+        {ws.instances.map((i) => {
+          const n = phases(i);
+          const rows = Array.from({ length: n }, (_, c) => {
+            const on = (side: string) =>
+              ws.terminals.filter((t) => t.side === side).flatMap((t) => t.slots.flatMap((s, k) => (s.instance === i.id && (s.conductor ?? 1) === c + 1 ? [{ t: t.id, k }] : [])));
+            const h = on('head');
+            const tl = on('tail');
+            const warn: string[] = [];
+            if (h.length === 0 && tl.length > 0) warn.push('no head: its tails should find no match');
+            if (new Set(h.map((x) => x.t)).size > 1) warn.push('on two heads: its tails cannot be told');
+            if (h.length > 0 && new Set(tl.map((x) => x.t)).size > 1) warn.push('on two tails: run them together and neither can be told');
+            return { c: c + 1, h, tl, warn };
+          });
+          const unused = rows.every((r) => r.h.length === 0 && r.tl.length === 0);
+          return (
+            <div key={i.id} className="flex gap-2 py-2 text-sm">
+              <span className="mt-1.5 h-3 w-3 shrink-0 rounded-full" style={{ background: i.color }} />
+              <div className="min-w-0">
+                <b>{label(i)}</b>
+                {!i.on && (
+                  <Badge tone="gray" className="ml-1">
+                    off
+                  </Badge>
+                )}
+                {unused && <div className="text-xs text-gray-500">not on anything</div>}
+                {!unused &&
+                  rows.map((r) => (
+                    <div key={r.c} className="text-xs">
+                      {n > 1 && <span className="mr-1 font-mono text-gray-500">L{r.c}</span>}
+                      heads: {r.h.map((x) => `${x.t} L${x.k + 1}`).join(', ') || '—'} · tails: {r.tl.map((x) => `${x.t} L${x.k + 1}`).join(', ') || '—'}
+                      {r.warn.map((w) => (
+                        <div key={w} className="text-warning-600 dark:text-warning-400">
+                          {w}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {site.lines === undefined && <p className="text-xs text-gray-500">…</p>}
+    </Card>
+  );
+}

@@ -17,11 +17,11 @@ export interface DeviceStats {
   server_errors: number;
 }
 
-/** A wire a CT is on: wire 1–3 (L1–L3) of a site's cable end (simdevice.Clamp). */
+/** Where a CT is: slot 1–3 (L1–L3) of a terminal on a site (simdevice.Clamp). */
 export interface Clamp {
   site: string;
-  cable_end: string;
-  wire: number;
+  terminal: string;
+  slot: number;
 }
 
 /** A device's own measurement error (simdevice.Errors). */
@@ -77,11 +77,11 @@ export interface SourceLoad {
   steps?: { at_s: number; pct: number }[];
 }
 
-/** A signal source: one line's current (sources.Source). */
+/** A signal source: a template of a line's current (sources.Source). Lines are its instances on sites. */
 export interface SignalSource {
   name: string;
-  /** Off: a tripped breaker; every wire on it reads nothing. */
-  on: boolean;
+  /** 3: conductors L1–L3 at phase_deg, +120°, +240°, one load. */
+  phases: 1 | 3;
   freq_hz: number;
   rms_a: number;
   phase_deg: number;
@@ -90,21 +90,22 @@ export interface SignalSource {
 }
 
 export interface ListedSource extends SignalSource {
-  /** Wires carrying it, "SITE: CABLE-END L1". */
+  /** Its instances, "SITE: Feeder A #1". */
   used_by: string[];
   warnings: string[];
-  /** Other sources with the same parameters: a run cannot tell them apart. */
-  twins: string[];
 }
 
+/** A stretch of an instance's current, one entry per conductor. */
 export interface SourcePreview {
   from_us: number;
   ms: number;
   wave_hz: number;
-  /** Amps at wave_hz over the first 200 ms at most. */
-  wave: number[];
-  /** RMS amps of each cycle over the whole stretch. */
-  rms: number[];
+  lines: {
+    /** Amps at wave_hz over the first 200 ms at most. */
+    wave: number[];
+    /** RMS amps of each cycle over the whole stretch. */
+    rms: number[];
+  }[];
 }
 
 export interface Me {
@@ -161,31 +162,71 @@ export interface AppUser {
   } | null;
 }
 
-export interface SiteCableEnd {
-  external_id: string;
+/** Where a cable starts (head) or ends (tail), as it really is on the site: the simulator's. Its id is the cable end external id the app is offered. */
+export interface Terminal {
+  id: string;
   name: string;
-  side?: 'head' | 'tail' | '';
-  phases: 1 | 3;
-  /** The simulator's: one per phase (L1, L2, L3). */
-  wires?: Wire[];
+  side: 'head' | 'tail';
+  channels: 1 | 2 | 3;
+  /** One per channel: L1, L2, L3. */
+  slots: Slot[];
+  x: number;
+  y: number;
 }
 
-/** A conductor of a cable end: the source it carries and what this end alone adds. */
-export interface Wire {
-  source: string;
+/** A conductor of a terminal: the line it carries and what this end alone adds. */
+export interface Slot {
+  /** '': nothing. */
+  instance: string;
+  /** Of a three-phase instance: 1–3. */
+  conductor?: number;
   scale?: number;
   invert?: boolean;
   noise_a?: number;
   delay_us?: number;
 }
 
-/** A site of the app's backend (the sim-server). */
+/** One line on a site: a signal source with a seed of its own. */
+export interface Instance {
+  id: string;
+  source: string;
+  /** Source #n. */
+  n: number;
+  seed: number;
+  /** Off: the line's breaker tripped. */
+  on: boolean;
+  color: string;
+  x: number;
+  y: number;
+}
+
+/** A conductor of an instance (sites.Line). */
+export interface Line {
+  /** SITE/instance/conductor. */
+  key: string;
+  /** "Feeder A #1", with " L2" on a three-phase one. */
+  name: string;
+  on: boolean;
+}
+
+export interface Expected {
+  kind: 'match' | 'no_match' | 'inconclusive' | 'unknown';
+  head?: VerdictEnd;
+  pairs?: [number, number][];
+  why: string;
+}
+
+/** A site of the app's backend (the sim-server), with the simulator's workspace. */
 export interface Site {
   external_id: string;
   name: string;
   members: string[];
-  cable_ends: SiteCableEnd[];
+  instances: Instance[];
+  terminals: Terminal[];
   created_at: string;
+  /** What a run should conclude for each tail terminal, with every head in it. */
+  answers?: { terminal: string; expected: Expected }[];
+  lines?: Line[];
 }
 
 /** Whether mapper-server has the site's domain yet. */
@@ -211,7 +252,7 @@ export type VerdictKind = 'wrong' | 'missed' | 'undecided' | 'unexpected' | 'cor
 /** The simulator's verdict on one tail end. */
 export interface EndVerdict {
   cable_end: VerdictEnd;
-  expected: { kind: 'match' | 'no_match' | 'inconclusive' | 'unknown'; head?: VerdictEnd; pairs?: [number, number][]; why: string };
+  expected: Expected;
   outcome: string;
   reason: string | null;
   matched_end: VerdictEnd | null;

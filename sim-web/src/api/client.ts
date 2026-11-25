@@ -59,8 +59,8 @@ export const sim = {
   dropToken: (id: string) => call<void>('DELETE', `${user(id)}/token`),
   sites: (member?: string) => call<Site[]>('GET', `/sim/v1/sites${member ? `?user=${encodeURIComponent(member)}` : ''}`),
   site: (id: string) => call<Site>('GET', site(id)),
-  createSite: (body: Omit<Site, 'created_at'>) => call<Site>('POST', '/sim/v1/sites', body),
-  updateSite: (id: string, patch: Partial<Omit<Site, 'external_id' | 'created_at'>>) => call<Site>('PATCH', site(id), patch),
+  createSite: (body: Pick<Site, 'external_id' | 'name' | 'members'>) => call<Site>('POST', '/sim/v1/sites', body),
+  updateSite: (id: string, patch: Partial<Pick<Site, 'name' | 'members' | 'instances' | 'terminals'>>) => call<Site>('PATCH', site(id), patch),
   deleteSite: (id: string) => call<void>('DELETE', site(id)),
   siteDomain: (id: string) => call<SiteDomain>('GET', `${site(id)}/domain`),
   faults: () => call<string[]>('GET', '/sim/v1/faults'),
@@ -72,7 +72,7 @@ export const sim = {
     patch: { label?: string; battery?: number; errors?: Partial<SimErrors> | { ideal: true } | { default: true } },
   ) => call<SimDevice>('PATCH', dev(mac), patch),
   /** Installation mistakes: what each CT is actually on; auto: back to as assigned. */
-  setClamps: (mac: string, body: { clamps: Three<Pick<Clamp, 'cable_end' | 'wire'> | null> } | { auto: true }) =>
+  setClamps: (mac: string, body: { clamps: Three<Pick<Clamp, 'terminal' | 'slot'> | null> } | { auto: true }) =>
     call<SimDevice>('PUT', `${dev(mac)}/clamps`, body),
   power: (mac: string, on: boolean) => call<SimDevice>('POST', `${dev(mac)}/power`, { on }),
   drop: (mac: string) => call<SimDevice>('POST', `${dev(mac)}/drop`),
@@ -80,16 +80,17 @@ export const sim = {
   clearFaults: (mac: string) => call<SimDevice>('DELETE', `${dev(mac)}/faults`),
   deleteDevice: (mac: string) => call<void>('DELETE', dev(mac)),
   sources: () => call<ListedSource[]>('GET', '/sim/v1/sources'),
-  createSource: (body: Partial<SignalSource> & { name: string; template?: string; copy_of?: string }) =>
+  createSource: (body: Partial<SignalSource> & { name: string; template?: string }) =>
     call<SignalSource[]>('POST', '/sim/v1/sources', body),
   updateSource: (name: string, patch: Partial<SignalSource>) =>
     call<SignalSource>('PATCH', `/sim/v1/sources/${encodeURIComponent(name)}`, patch),
   deleteSource: (name: string) => call<void>('DELETE', `/sim/v1/sources/${encodeURIComponent(name)}`),
   /** Parameters not saved yet, as they are being edited. */
-  previewDraft: (src: Partial<SignalSource>, ms: number, from?: number) =>
-    call<SourcePreview>('POST', `/sim/v1/sources/preview?ms=${ms}${from ? `&from=${from}` : ''}`, src),
-  preview: (name: string, ms: number, from?: number) =>
-    call<SourcePreview>('GET', `/sim/v1/sources/${encodeURIComponent(name)}/preview?ms=${ms}${from ? `&from=${from}` : ''}`),
+  previewDraft: (src: Partial<SignalSource>, ms: number, from?: number, seed = 1) =>
+    call<SourcePreview>('POST', `/sim/v1/sources/preview?ms=${ms}&seed=${seed}${from ? `&from=${from}` : ''}`, src),
+  /** An instance of a saved source with seed. */
+  preview: (name: string, ms: number, from?: number, seed = 1) =>
+    call<SourcePreview>('GET', `/sim/v1/sources/${encodeURIComponent(name)}/preview?ms=${ms}&seed=${seed}${from ? `&from=${from}` : ''}`),
   /** 202 {state} while the run has not ended. */
   verdict: (domain: string, runId: string) =>
     call<RunVerdict | { state: string }>('GET', `/sim/v1/verdicts/${encodeURIComponent(domain)}/${encodeURIComponent(runId)}`),

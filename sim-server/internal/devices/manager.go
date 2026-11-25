@@ -59,21 +59,17 @@ func New(env simdevice.Env, st *state.Dir, srcs *sources.Store, siteStore *sites
 	return m
 }
 
-// Line is what a clamp reads: its wire's source with the wire's adjustments;
-// nil when there is no such wire, no source, or the source is off.
+// Line is what a clamp reads: its slot's line with the slot's adjustments;
+// nil when there is no such slot, nothing on it, or the line is off.
 func (m *Manager) Line(c simdevice.Clamp) *simdevice.Line {
-	w, ok := m.sites.Wire(c.Site, c.CableEnd, c.Wire)
-	if !ok || w.Source == "" {
+	sl, l, ok := m.sites.At(c.Site, c.Terminal, c.Slot)
+	if !ok || l == nil || !l.On {
 		return nil
 	}
-	src := m.sources.Get(w.Source)
-	if src == nil || !src.IsOn() {
-		return nil
-	}
-	return &simdevice.Line{Source: src, Scale: w.Scale, Invert: w.Invert, NoiseA: w.NoiseA, DelayUs: w.DelayUs}
+	return &simdevice.Line{Source: l.Source, Scale: sl.Scale, Invert: sl.Invert, NoiseA: sl.NoiseA, DelayUs: sl.DelayUs}
 }
 
-// refresh: sources or wires changed; every device reads them anew at once.
+// refresh: sources or sites changed; every device reads them anew at once.
 func (m *Manager) refresh() {
 	for _, d := range m.all() {
 		d.SourcesChanged()
@@ -196,15 +192,20 @@ func (m *Manager) warnings(cfg simdevice.Config) []string {
 	out := []string{}
 	for i, c := range cfg.Clamps {
 		name := fmt.Sprintf("ch%d", i+1)
+		if a := cfg.Assigned[i]; c == nil && a != nil {
+			if _, _, ok := m.sites.At(a.Site, a.Terminal, a.Slot); !ok {
+				out = append(out, fmt.Sprintf("%s: site %s has no terminal %s with L%d: say which terminal it is on", name, a.Site, a.Terminal, a.Slot))
+			}
+		}
 		if c != nil {
-			w, ok := m.sites.Wire(c.Site, c.CableEnd, c.Wire)
+			_, l, ok := m.sites.At(c.Site, c.Terminal, c.Slot)
 			switch {
 			case !ok:
-				out = append(out, fmt.Sprintf("%s: %s has no wire L%d on site %s: it reads no current", name, c.CableEnd, c.Wire, c.Site))
-			case w.Source == "":
-				out = append(out, fmt.Sprintf("%s: %s L%d carries no source: it reads no current", name, c.CableEnd, c.Wire))
-			case m.sources.Get(w.Source) == nil:
-				out = append(out, fmt.Sprintf("%s: source %s does not exist", name, w.Source))
+				out = append(out, fmt.Sprintf("%s: site %s has no terminal %s with L%d: it reads no current", name, c.Site, c.Terminal, c.Slot))
+			case l == nil:
+				out = append(out, fmt.Sprintf("%s: %s L%d carries nothing: it reads no current", name, c.Terminal, c.Slot))
+			case !l.On:
+				out = append(out, fmt.Sprintf("%s: %s is off: it reads no current", name, l.Name))
 			}
 		}
 		if g := cfg.Errors.GainErrPct[i]; g > 30 || g < -30 {
@@ -403,23 +404,30 @@ type AssignedEnd struct {
 	} `json:"channels"`
 }
 
-// AutoClamp clamps a device's CTs as the app assigned them: the first
-// channel listed for a cable end on its L1, the second on L2, the third on L3.
-// Mistakes made before are gone.
+// AutoClamp clamps a device's CTs as the app assigned them, on the terminal
+// with the cable end's external id: the first channel listed for a cable end
+// on its L1, the second on L2, the third on L3. With no such terminal (a cable
+// end typed in the app) the CT is on nothing until the tester says where it
+// is. Mistakes made before are gone.
 func (m *Manager) AutoClamp(mac, site string, ends []AssignedEnd) {
 	d, err := m.get(mac)
 	if err != nil {
 		return // not a simulated device
 	}
-	var a [3]*simdevice.Clamp
+	var a, on [3]*simdevice.Clamp
 	for _, e := range ends {
 		for k, c := range e.Channels {
 			if c.Channel >= 1 && c.Channel <= 3 {
-				a[c.Channel-1] = &simdevice.Clamp{Site: site, CableEnd: e.ExternalID, Wire: k + 1}
+				cl := simdevice.Clamp{Site: site, Terminal: e.ExternalID, Slot: k + 1}
+				a[c.Channel-1] = &cl
+				if _, _, ok := m.sites.At(site, cl.Terminal, cl.Slot); ok {
+					x := cl
+					on[c.Channel-1] = &x
+				}
 			}
 		}
 	}
-	d.SetClamps(a, a)
+	d.SetClamps(on, a)
 	m.save()
 }
 
@@ -455,7 +463,15 @@ func (m *Manager) SetClamps(mac string, clamps [3]*simdevice.Clamp, auto bool) (
 		return View{}, ErrNotInstalled
 	}
 	if auto {
-		clamps = cfg.Assigned
+		clamps = [3]*simdevice.Clamp{}
+		for i, c := range cfg.Assigned {
+			if c != nil {
+				if _, _, ok := m.sites.At(c.Site, c.Terminal, c.Slot); ok {
+					x := *c
+					clamps[i] = &x
+				}
+			}
+		}
 	}
 	var problems []string
 	for i, c := range clamps {
@@ -463,8 +479,8 @@ func (m *Manager) SetClamps(mac string, clamps [3]*simdevice.Clamp, auto bool) (
 			continue
 		}
 		c.Site = site
-		if _, ok := m.sites.Wire(site, c.CableEnd, c.Wire); !ok {
-			problems = append(problems, fmt.Sprintf("ch%d: %s has no wire L%d on site %s", i+1, c.CableEnd, c.Wire, site))
+		if _, _, ok := m.sites.At(site, c.Terminal, c.Slot); !ok {
+			problems = append(problems, fmt.Sprintf("ch%d: site %s has no terminal %s with L%d", i+1, site, c.Terminal, c.Slot))
 		}
 	}
 	if len(problems) > 0 {

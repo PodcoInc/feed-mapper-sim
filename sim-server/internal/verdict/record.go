@@ -18,25 +18,48 @@ const logName = "runs.jsonl"
 
 // ChannelRecord is what one channel read at the start of a capture.
 type ChannelRecord struct {
-	// Clamp: the wire the CT was on (nil: nothing); Assigned: where the app
+	// Clamp: the slot the CT was on (nil: nothing); Assigned: where the app
 	// said it was. They differ for an installation mistake.
 	Clamp    *simdevice.Clamp `json:"clamp"`
 	Assigned *simdevice.Clamp `json:"assigned,omitempty"`
-	// Wire: the wire's adjustments; Source: the full source it carried (nil:
-	// none, or no such source), on or off.
-	Wire   *sites.Wire     `json:"wire,omitempty"`
-	Source *sources.Source `json:"source"`
-	// Twins: other sources with the same parameters (lines a run cannot
-	// tell from this one).
+	// Slot: the slot's adjustments; Line: the line it carried (nil: none),
+	// on or off, with its full current.
+	Slot *sites.Slot `json:"slot,omitempty"`
+	Line *sites.Line `json:"line,omitempty"`
+	// Twins: the other lines on the site with the same current (keys): a run
+	// cannot tell them from this one.
 	Twins []string `json:"twins,omitempty"`
+
+	// v0.3 records: a wire and the source it carried (the source was the
+	// line).
+	OldWire   *sites.Slot `json:"wire,omitempty"`
+	OldSource *oldSource  `json:"source,omitempty"`
 }
 
-// Resolver looks up what a record needs: a clamp's wire and source, and a
-// source's twins.
+type oldSource struct {
+	sources.Source
+	On *bool `json:"on"`
+}
+
+// upgrade reads a v0.3 record as a line keyed by its source's name.
+func (c *ChannelRecord) upgrade() {
+	if c.Line != nil || c.OldSource == nil {
+		return
+	}
+	src := c.OldSource.Source
+	c.Line = &sites.Line{Key: "source:" + src.Name, Name: src.Name, On: c.OldSource.On == nil || *c.OldSource.On, Source: &src}
+	c.Slot = c.OldWire
+	for i, t := range c.Twins {
+		c.Twins[i] = "source:" + t
+	}
+	c.OldSource, c.OldWire = nil, nil
+}
+
+// Resolver looks up what a record needs: a clamp's slot and line, and the
+// line's twins on the site.
 type Resolver struct {
-	Wire   func(site, cableEnd string, n int) (sites.Wire, bool)
-	Source func(name string) *sources.Source
-	Twins  func(name string) []string
+	At    func(site, terminal string, n int) (sites.Slot, *sites.Line, bool)
+	Twins func(site string, l *sites.Line) []string
 }
 
 // Record is one simulated device of one run.
@@ -63,6 +86,9 @@ func OpenLog(st *state.Dir) (*Log, error) {
 	err := st.Lines(logName, func(b []byte) {
 		var r Record
 		if json.Unmarshal(b, &r) == nil && r.RunID != "" {
+			for i := range r.Channels {
+				r.Channels[i].upgrade()
+			}
 			l.put(r)
 		}
 	})
@@ -79,17 +105,16 @@ func (l *Log) put(r Record) {
 }
 
 // Capture records a device's channels as a capture starts: the clamps, and
-// the wires and sources as they are now.
+// the slots and lines as they are now.
 func (l *Log) Capture(runID string, cfg simdevice.Config, res Resolver) error {
 	r := Record{RunID: runID, MAC: cfg.MAC, At: time.Now().UTC(), Label: cfg.Label, Errors: cfg.Errors}
 	for i, c := range cfg.Clamps {
 		cr := ChannelRecord{Clamp: c, Assigned: cfg.Assigned[i]}
 		if c != nil {
-			if w, ok := res.Wire(c.Site, c.CableEnd, c.Wire); ok {
-				cr.Wire = &w
-				if w.Source != "" {
-					cr.Source = res.Source(w.Source)
-					cr.Twins = res.Twins(w.Source)
+			if sl, ln, ok := res.At(c.Site, c.Terminal, c.Slot); ok {
+				cr.Slot, cr.Line = &sl, ln
+				if ln != nil {
+					cr.Twins = res.Twins(c.Site, ln)
 				}
 			}
 		}

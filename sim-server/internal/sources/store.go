@@ -17,7 +17,7 @@ const fileName = "sources.json"
 var (
 	ErrNotFound = errors.New("no such source")
 	ErrExists   = errors.New("a source with this name already exists")
-	ErrInUse    = errors.New("channels use this source")
+	ErrInUse    = errors.New("instances of this source are on sites")
 )
 
 // Store keeps the sources (state/sources.json).
@@ -28,7 +28,7 @@ type Store struct {
 	sources map[string]*Source
 	// OnChange is called after a source changes (devices read the new one).
 	OnChange func(name string)
-	// UsedBy lists the wires on a source ("SITE: CABLE-END L1").
+	// UsedBy lists the instances of a source ("SITE: Feeder A #1").
 	UsedBy func(name string) []string
 }
 
@@ -76,48 +76,7 @@ func copyOf(src *Source) *Source {
 	c := *src
 	c.Harmonics = append([]Harmonic(nil), src.Harmonics...)
 	c.Load.Steps = append([]Step(nil), src.Load.Steps...)
-	if src.On != nil {
-		on := *src.On
-		c.On = &on
-	}
 	return &c
-}
-
-// Twins are the other sources with the same parameters: lines a run cannot
-// tell from this one.
-func (s *Store) Twins(name string) []string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	src, ok := s.sources[name]
-	if !ok {
-		return nil
-	}
-	var out []string
-	for _, o := range s.listLocked() {
-		if o.Name != name && src.SameAs(o) {
-			out = append(out, o.Name)
-		}
-	}
-	return out
-}
-
-// Copy makes a new source with from's parameters; a varying load gets a
-// seed of its own (taken from the new name), so the copy looks alike but is
-// another line.
-func (s *Store) Copy(from, name string) (Source, error) {
-	src := s.Get(from)
-	if src == nil {
-		return Source{}, ErrNotFound
-	}
-	src.Name = name
-	if src.Load.Kind == "random" {
-		src.Load.Seed = 0
-	}
-	made, err := s.Create(*src, "")
-	if err != nil {
-		return Source{}, err
-	}
-	return made[0], nil
 }
 
 // Listed is a source as listed: with who uses it and what to look at.
@@ -125,8 +84,6 @@ type Listed struct {
 	Source
 	UsedBy   []string `json:"used_by"`
 	Warnings []string `json:"warnings"`
-	// Twins: other sources with the same parameters.
-	Twins []string `json:"twins"`
 }
 
 // List is every source, by name.
@@ -136,15 +93,12 @@ func (s *Store) List() []Listed {
 	s.mu.RUnlock()
 	out := make([]Listed, 0, len(list))
 	for _, src := range list {
-		l := Listed{Source: *src, UsedBy: []string{}, Warnings: []string{}, Twins: []string{}}
+		l := Listed{Source: *src, UsedBy: []string{}, Warnings: []string{}}
 		if s.UsedBy != nil {
 			l.UsedBy = s.UsedBy(src.Name)
 		}
-		for _, o := range list {
-			if o.Name != src.Name && src.SameAs(o) {
-				l.Warnings = append(l.Warnings, fmt.Sprintf("the same line as %s: a run cannot tell them apart", o.Name))
-				l.Twins = append(l.Twins, o.Name)
-			}
+		if src.Load.Kind != "random" {
+			l.Warnings = append(l.Warnings, "the load is not random: every instance of it has the same waveform, so a run cannot tell them apart")
 		}
 		out = append(out, l)
 	}
@@ -156,10 +110,10 @@ const (
 	TemplateVarying    = "varying"     // random load (the default)
 	TemplateSteady     = "steady"      // constant load
 	TemplateMotor      = "motor"       // steps: on 4 s, off 6 s
-	TemplateThreePhase = "three_phase" // NAME.L1/L2/L3 at 0°, 120°, 240°, one load
+	TemplateThreePhase = "three_phase" // three conductors at 0°, 120°, 240°, one random load
 )
 
-// Create adds a source, or with three_phase three of them (NAME.L1, .L2, .L3).
+// Create adds a source from a template.
 func (s *Store) Create(src Source, template string) ([]Source, error) {
 	var made []Source
 	switch template {
@@ -172,20 +126,11 @@ func (s *Store) Create(src Source, template string) ([]Source, error) {
 		src.Load = Load{Kind: "steps", PeriodS: 10, Steps: []Step{{0, 100}, {4, 5}}}
 		made = []Source{src}
 	case TemplateThreePhase:
-		if src.Load.Kind == "" || src.Load.Kind == "random" {
-			// One load for the three phases, as on a three-phase feeder.
-			seed := src.Load.Seed
-			if seed == 0 {
-				seed = int64(hash64(src.Name, 77)>>33) + 1
-			}
-			src.Load = Load{Kind: "random", Seed: seed}
+		src.Phases = 3
+		if src.Load.Kind == "" {
+			src.Load = Load{Kind: "random"}
 		}
-		for i, ph := range []float64{0, 120, 240} {
-			p := src
-			p.Name = fmt.Sprintf("%s.L%d", src.Name, i+1)
-			p.PhaseDeg = src.PhaseDeg + ph
-			made = append(made, p)
-		}
+		made = []Source{src}
 	default:
 		return nil, fmt.Errorf("template: varying, steady, motor or three_phase")
 	}
@@ -252,34 +197,45 @@ func (s *Store) Delete(name string) error {
 	return s.save()
 }
 
-// Preview is a stretch of a source: the waveform at 4000 Hz over the first
-// WaveMs, and the RMS of each mains cycle over the whole stretch.
+// Preview is a stretch of a line: per conductor, the waveform at 4000 Hz over
+// the first WaveMs, and the RMS of each mains cycle over the whole stretch.
 type Preview struct {
-	FromUs int64     `json:"from_us"`
-	Ms     int       `json:"ms"`
-	WaveHz int       `json:"wave_hz"`
-	Wave   []float64 `json:"wave"`
+	FromUs int64         `json:"from_us"`
+	Ms     int           `json:"ms"`
+	WaveHz int           `json:"wave_hz"`
+	Lines  []PreviewLine `json:"lines"`
+}
+
+// PreviewLine is one conductor.
+type PreviewLine struct {
+	Wave []float64 `json:"wave"`
 	// One RMS per cycle (1 ÷ freq_hz apart), amps.
 	Rms []float64 `json:"rms"`
 }
 
-// MakePreview samples src over ms milliseconds from fromUs.
-func MakePreview(src *Source, fromUs int64, ms int) Preview {
+// MakePreview samples every conductor of src, as an instance with seed, over
+// ms milliseconds from fromUs.
+func MakePreview(src *Source, seed int64, fromUs int64, ms int) Preview {
 	const waveHz = 4000
 	waveMs := min(ms, 200)
-	p := Preview{FromUs: fromUs, Ms: ms, WaveHz: waveHz}
-	for i := 0; i < waveMs*waveHz/1000; i++ {
-		p.Wave = append(p.Wave, round3(src.Amps(float64(fromUs)+float64(i)*1e6/waveHz)))
-	}
-	cycleUs := 1e6 / src.FreqHz
-	for c := 0.0; c*cycleUs < float64(ms)*1000; c++ {
-		var sq float64
-		const n = 40
-		for k := 0; k < n; k++ {
-			a := src.Amps(float64(fromUs) + c*cycleUs + float64(k)*cycleUs/n)
-			sq += a * a
+	p := Preview{FromUs: fromUs, Ms: ms, WaveHz: waveHz, Lines: []PreviewLine{}}
+	for k := 1; k <= src.Phases; k++ {
+		ln := src.Line(seed, k)
+		var pl PreviewLine
+		for i := 0; i < waveMs*waveHz/1000; i++ {
+			pl.Wave = append(pl.Wave, round3(ln.Amps(float64(fromUs)+float64(i)*1e6/waveHz)))
 		}
-		p.Rms = append(p.Rms, round3(math.Sqrt(sq/n)))
+		cycleUs := 1e6 / ln.FreqHz
+		for c := 0.0; c*cycleUs < float64(ms)*1000; c++ {
+			var sq float64
+			const n = 40
+			for j := 0; j < n; j++ {
+				a := ln.Amps(float64(fromUs) + c*cycleUs + float64(j)*cycleUs/n)
+				sq += a * a
+			}
+			pl.Rms = append(pl.Rms, round3(math.Sqrt(sq/n)))
+		}
+		p.Lines = append(p.Lines, pl)
 	}
 	return p
 }

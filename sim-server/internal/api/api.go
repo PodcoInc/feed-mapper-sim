@@ -27,15 +27,17 @@ import (
 
 // Server holds what the handlers use.
 type Server struct {
-	Devices   *devices.Manager
-	Sources   *sources.Store
-	Hub       *trace.Hub
-	Auth      *auth.Auth
-	Users     *appusers.Store
-	Sites     *sites.Store
-	Mapper    *mapper.Client
-	Proxy     *proxy.Proxy
-	Verdicts  *verdict.Service
+	Devices  *devices.Manager
+	Sources  *sources.Store
+	Hub      *trace.Hub
+	Auth     *auth.Auth
+	Users    *appusers.Store
+	Sites    *sites.Store
+	Mapper   *mapper.Client
+	Proxy    *proxy.Proxy
+	Verdicts *verdict.Service
+	// Resolver looks up slots and lines (the answer key under a workspace).
+	Resolver  verdict.Resolver
 	Target    string
 	PortalURL string
 	Log       zerolog.Logger
@@ -60,7 +62,13 @@ func (s *Server) Router() *gin.Engine {
 	v1.DELETE("/app/users/:id", s.deleteUser)
 	v1.POST("/app/users/:id/token", s.issueToken)
 	v1.DELETE("/app/users/:id/token", s.dropToken)
-	v1.GET("/sites", func(c *gin.Context) { c.JSON(http.StatusOK, s.Sites.List(c.Query("user"))) })
+	v1.GET("/sites", func(c *gin.Context) {
+		out := []siteView{}
+		for _, site := range s.Sites.List(c.Query("user")) {
+			out = append(out, s.siteView(site))
+		}
+		c.JSON(http.StatusOK, out)
+	})
 	v1.POST("/sites", s.createSite)
 	v1.GET("/sites/:id", s.getSite)
 	v1.PATCH("/sites/:id", s.patchSite)
@@ -292,18 +300,8 @@ func (s *Server) createSource(c *gin.Context) {
 	var body struct {
 		sources.Source
 		Template string `json:"template"`
-		CopyOf   string `json:"copy_of"`
 	}
 	if !bind(c, &body) {
-		return
-	}
-	if body.CopyOf != "" {
-		made, err := s.Sources.Copy(body.CopyOf, body.Name)
-		if err != nil {
-			failFor(c, err)
-			return
-		}
-		c.JSON(http.StatusCreated, []sources.Source{made})
 		return
 	}
 	made, err := s.Sources.Create(body.Source, body.Template)
@@ -336,8 +334,9 @@ func (s *Server) deleteSource(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// previewSource: ?ms= (default 1000, at most 60000) from ?from= (µs since the
-// epoch; default now).
+// previewSource: every conductor of an instance with ?seed= (default 1), over
+// ?ms= (default 1000, at most 60000) from ?from= (µs since the epoch; default
+// now).
 func (s *Server) previewSource(c *gin.Context) {
 	src := s.Sources.Get(c.Param("name"))
 	if src == nil {
@@ -366,7 +365,15 @@ func (s *Server) previewDraft(c *gin.Context) {
 }
 
 func (s *Server) preview(c *gin.Context, src *sources.Source) {
-	ms, from := 1000, simdevice.NowUs()
+	ms, from, seed := 1000, simdevice.NowUs(), int64(1)
+	if v := c.Query("seed"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n == 0 {
+			fail(c, http.StatusBadRequest, "sim_query_invalid", "seed is a whole number other than 0")
+			return
+		}
+		seed = n
+	}
 	if v := c.Query("ms"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 20 || n > 60000 {
@@ -383,10 +390,10 @@ func (s *Server) preview(c *gin.Context, src *sources.Source) {
 		}
 		from = n
 	}
-	c.JSON(http.StatusOK, sources.MakePreview(src, from, ms))
+	c.JSON(http.StatusOK, sources.MakePreview(src, seed, from, ms))
 }
 
-// putClamps: installation mistakes, {"clamps": [{cable_end, wire} | null ×3]},
+// putClamps: installation mistakes, {"clamps": [{terminal, slot} | null ×3]},
 // or {"auto": true} for the clamps the app assigned.
 func (s *Server) putClamps(c *gin.Context) {
 	var body struct {
