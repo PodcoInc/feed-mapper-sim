@@ -6,7 +6,7 @@ import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../compon
 import { useSources } from '../context/useSources';
 import { Clock, useFeeds, type Fetch } from './sources/live';
 import { CaptureView } from './sources/CaptureView';
-import { RmsScope, SERIES_COLORS, Spark, WaveScope, type Series } from './sources/Scopes';
+import { COMPONENT_COLORS, RmsScope, SERIES_COLORS, Spark, WaveScope, type Series } from './sources/Scopes';
 
 /**
  * Signal sources (design §10): templates of a line's current. A list on the left, each with its
@@ -27,6 +27,24 @@ const draftOf = (s: SignalSource): Draft => ({
   load: s.load,
 });
 const payload = ({ name: _n, ...rest }: Draft): Partial<SignalSource> => rest;
+
+/**
+ * Typical harmonic sets. Phase decides which way a harmonic bends the peak: on the 3rd, 7th, 11th…
+ * 180° adds to it (pointed) and 0° takes from it (flat); on the 5th, 9th, 13th… the other way round.
+ */
+// A single-phase rectifier with a capacitor (LED drivers, computers): a narrow pulse at each peak.
+const LED_H: Harmonic[] = [
+  { order: 3, pct: 70, phase_deg: 180 },
+  { order: 5, pct: 40, phase_deg: 0 },
+  { order: 7, pct: 20, phase_deg: 180 },
+];
+// A six-pulse rectifier (variable-speed drives): a block, flat on top, stepped at the sides.
+const VFD_H: Harmonic[] = [
+  { order: 5, pct: 20, phase_deg: 180 },
+  { order: 7, pct: 14, phase_deg: 180 },
+  { order: 11, pct: 9, phase_deg: 0 },
+  { order: 13, pct: 7, phase_deg: 0 },
+];
 
 const EXAMPLES: { key: string; label: string; name: string; why: string; src: Omit<Draft, 'name'> }[] = [
   {
@@ -54,16 +72,13 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     key: 'vfd',
     label: 'Variable-speed drive',
     name: 'VFD',
-    why: 'Three-phase with strong 5th and 7th harmonics: a pointed, notched waveform.',
+    why: 'Three-phase, as a six-pulse rectifier draws (5th, 7th, 11th, 13th harmonics): a blocky waveform, flat on top.',
     src: {
       phases: 3,
       freq_hz: 50,
       rms_a: 40,
       phase_deg: 0,
-      harmonics: [
-        { order: 5, pct: 35, phase_deg: 0 },
-        { order: 7, pct: 20, phase_deg: 0 },
-      ],
+      harmonics: VFD_H,
       load: { kind: 'random', slot_ms: 1500, min_pct: 40, max_pct: 110 },
     },
   },
@@ -71,16 +86,13 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     key: 'led',
     label: 'LED drivers',
     name: 'LED',
-    why: 'A strong 3rd harmonic: a peaky waveform; slow, small load swings.',
+    why: 'Strong 3rd, 5th and 7th harmonics, as a rectifier with a capacitor draws: a narrow peak each half-cycle; slow, small load swings.',
     src: {
       phases: 1,
       freq_hz: 50,
       rms_a: 6,
       phase_deg: 0,
-      harmonics: [
-        { order: 3, pct: 60, phase_deg: 0 },
-        { order: 5, pct: 30, phase_deg: 0 },
-      ],
+      harmonics: LED_H,
       load: { kind: 'random', slot_ms: 3000, min_pct: 85, max_pct: 115 },
     },
   },
@@ -95,25 +107,13 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
 
 const HARM_PRESETS: { label: string; h: Harmonic[] }[] = [
   { label: 'none', h: [] },
+  { label: 'LED / electronics (pointed)', h: LED_H },
+  { label: 'Variable-speed drive (blocky)', h: VFD_H },
   {
-    label: 'LED / electronics',
-    h: [
-      { order: 3, pct: 60, phase_deg: 0 },
-      { order: 5, pct: 30, phase_deg: 0 },
-    ],
-  },
-  {
-    label: 'Variable-speed drive',
-    h: [
-      { order: 5, pct: 35, phase_deg: 0 },
-      { order: 7, pct: 20, phase_deg: 0 },
-    ],
-  },
-  {
-    label: 'Slightly distorted',
+    label: 'Slightly flat-topped',
     h: [
       { order: 3, pct: 8, phase_deg: 0 },
-      { order: 5, pct: 4, phase_deg: 0 },
+      { order: 5, pct: 4, phase_deg: 180 },
     ],
   },
 ];
@@ -266,6 +266,7 @@ function Editor({
   const [steady, setSteady] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [seconds, setSeconds] = useState(30);
+  const [parts, setParts] = useState(false);
   const clock = useMemo(() => new Clock(), []);
   const saved = JSON.stringify(draftOf(s));
   const dirty = JSON.stringify(draft) !== saved;
@@ -336,6 +337,9 @@ function Editor({
   const L = draft.load;
   const setLoad = (p: Partial<SourceLoad>) => setDraft({ ...draft, load: { ...L, ...p } });
   const loadInfo = LOADS.find((x) => x.kind === L.kind)!;
+  // The parts can be drawn for one curve only: one instance (L1 of a three-phase one).
+  const showParts = parts && show === 'one' && shown.harmonics.length > 0;
+  const thd = Math.sqrt(draft.harmonics.reduce((a, h) => a + h.pct * h.pct, 0));
 
   return (
     <Card
@@ -465,6 +469,14 @@ function Editor({
             why={`Extra frequencies on top of the ${draft.freq_hz} Hz sine: electronics and drives bend the waveform. They change its shape, not how it moves over time.`}
           >
             {draft.harmonics.length === 0 && <p className="text-xs text-gray-500">none: a clean sine</p>}
+            <p className="mb-2 text-xs">
+              <b>THD {thd.toFixed(0)} %</b>
+              <span className="text-gray-500 dark:text-gray-400">
+                {' '}
+                (total harmonic distortion: all harmonics together against the fundamental, √(sum of %²). A sine is 0 %; electronics often 80–120 %, drives
+                about 25–40 %.)
+              </span>
+            </p>
             {draft.harmonics.length > 0 && (
               <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
                 <b>order</b>: how many times {draft.freq_hz} Hz (1 is the sine itself, so from 2) · <b>%</b>: its size against the sine · <b>phase</b>: where it
@@ -518,6 +530,13 @@ function Editor({
               <b className="text-sm">Waveform</b>
               <Live />
               <span className="ml-auto" />
+              <label
+                className={['flex items-center gap-1.5', draft.harmonics.length && show === 'one' ? '' : 'opacity-50'].join(' ')}
+                title={draft.harmonics.length ? (show === 'one' ? 'Draw the fundamental and each harmonic under the waveform' : 'With one instance only') : 'No harmonics: the waveform is the fundamental alone'}
+              >
+                <input type="checkbox" checked={parts} disabled={!draft.harmonics.length || show !== 'one'} onChange={(e) => setParts(e.target.checked)} />
+                Show components
+              </label>
               <select className={`${inputClass} py-1 text-xs`} value={steady ? 'steady' : 'scroll'} onChange={(e) => setSteady(e.target.value === 'steady')}>
                 <option value="steady">Steady (held still, like a scope)</option>
                 <option value="scroll">Scroll</option>
@@ -539,9 +558,25 @@ function Editor({
               )}
             </div>
             <div className="mt-1.5">
-              <WaveScope feeds={feeds} series={series} clock={clock} freq={shown.freq_hz} peak={peak} steady={steady} />
+              <WaveScope feeds={feeds} series={series} clock={clock} freq={shown.freq_hz} peak={peak} steady={steady} components={showParts ? shown.harmonics : null} />
             </div>
             <Legend series={series} />
+            {showParts && (
+              <div className="mt-1 flex flex-wrap gap-3 text-xs text-gray-500">
+                <span>made of:</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block w-3.5 border-t-2 border-dashed" style={{ borderColor: SERIES_COLORS[0] }} />
+                  fundamental {shown.freq_hz} Hz
+                </span>
+                {shown.harmonics.map((h, n) => (
+                  <span key={n} className="flex items-center gap-1.5">
+                    <span className="inline-block h-[2px] w-3.5 rounded" style={{ background: COMPONENT_COLORS[n % COMPONENT_COLORS.length] }} />
+                    order {h.order} · {Math.round(h.order * shown.freq_hz)} Hz · {h.pct} % · {h.phase_deg}°
+                  </span>
+                ))}
+                <span>— the thick line is their sum</span>
+              </div>
+            )}
           </div>
           <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
             <div className="flex flex-wrap items-center gap-2 text-xs">

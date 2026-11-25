@@ -4,6 +4,22 @@ import { sampleAt, type Clock, type Feed } from './live';
 /** Series colours, as the line charts elsewhere. */
 export const SERIES_COLORS = ['#465fff', '#f79009', '#12b76a', '#ee46bc'];
 
+/** Colours of the components (the fundamental takes the series' own, dashed). */
+export const COMPONENT_COLORS = ['#ee46bc', '#06aed4', '#a48afb', '#84cc16', '#eab308', '#f04438'];
+
+/** A harmonic as set on a source. */
+export interface Component {
+  order: number;
+  pct: number;
+  phase_deg: number;
+}
+
+/** The fundamental's phase (in cycles) at t µs: whole seconds apart, so that it stays exact. */
+function cyclesAt(freq: number, tUs: number): number {
+  const sec = Math.floor(tUs / 1e6);
+  return ((freq * sec) % 1) + (freq * (tUs - sec * 1e6)) / 1e6;
+}
+
 /** One curve: conductor `line` of feed `feed`. */
 export interface Series {
   label: string;
@@ -78,6 +94,7 @@ export function WaveScope({
   freq,
   peak,
   steady,
+  components,
   height = 190,
 }: {
   feeds: MutableRefObject<Feed[]>;
@@ -86,6 +103,8 @@ export function WaveScope({
   freq: number;
   peak: number;
   steady: boolean;
+  /** Draw the first series taken apart: its fundamental and these harmonics, thin, under it. */
+  components?: Component[] | null;
   height?: number;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -106,11 +125,56 @@ export function WaveScope({
     }
     axes(c, g, w, h, -peak, peak, steady ? '3 cycles, held still' : `last 60 ms${clock.speed === 1 ? '' : ` · ${Math.round(1 / clock.speed)}× slower`}`);
     const N = Math.min(600, Math.round(w));
+    const X = (k: number) => PAD.l + ((w - PAD.l - PAD.r) * k) / N;
+    const Y = (v: number) => PAD.t + (1 - (v + peak) / (2 * peak)) * (h - PAD.t - PAD.b);
+    const f0 = series.length ? feeds.current[series[0].feed] : undefined;
+    if (components && f0) {
+      // The fundamental, measured from the last three cycles (harmonics take nothing from it over
+      // whole cycles): a·sin(θ + ψ). Harmonic k then is a·pct·sin(k(θ + ψ) + phase).
+      const M = 240;
+      const end = start + span;
+      let as = 0;
+      let ac = 0;
+      let got = 0;
+      for (let j = 0; j < M; j++) {
+        const t = end - 3 * per + (3 * per * (j + 0.5)) / M;
+        const v = sampleAt(f0, series[0].line, t);
+        if (v === null) continue;
+        const th = 2 * Math.PI * cyclesAt(freq, t);
+        as += v * Math.sin(th);
+        ac += v * Math.cos(th);
+        got++;
+      }
+      if (got === M) {
+        as = (2 * as) / M;
+        ac = (2 * ac) / M;
+        const a = Math.hypot(as, ac);
+        const psi = Math.atan2(ac, as);
+        const draw = (color: string, dash: number[], fn: (th: number) => number) => {
+          g.strokeStyle = color;
+          g.lineWidth = 1.2;
+          g.setLineDash(dash);
+          g.beginPath();
+          for (let k = 0; k <= N; k++) {
+            const th = 2 * Math.PI * cyclesAt(freq, start + (span * k) / N);
+            const y = Y(fn(th));
+            if (k) g.lineTo(X(k), y);
+            else g.moveTo(X(k), y);
+          }
+          g.stroke();
+          g.setLineDash([]);
+        };
+        draw(cssColor(c, SERIES_COLORS[0]), [5, 4], (th) => a * Math.sin(th + psi));
+        components.forEach((h, n) =>
+          draw(COMPONENT_COLORS[n % COMPONENT_COLORS.length], [], (th) => ((a * h.pct) / 100) * Math.sin(h.order * (th + psi) + (h.phase_deg * Math.PI) / 180)),
+        );
+      }
+    }
     series.forEach((s, i) => {
       const f = feeds.current[s.feed];
       if (!f) return;
       g.strokeStyle = cssColor(c, SERIES_COLORS[i % SERIES_COLORS.length]);
-      g.lineWidth = 1.8;
+      g.lineWidth = components ? 2.6 : 1.8;
       g.beginPath();
       let pen = false;
       for (let k = 0; k <= N; k++) {
@@ -119,8 +183,8 @@ export function WaveScope({
           pen = false;
           continue;
         }
-        const x = PAD.l + ((w - PAD.l - PAD.r) * k) / N;
-        const y = PAD.t + (1 - (v + peak) / (2 * peak)) * (h - PAD.t - PAD.b);
+        const x = X(k);
+        const y = Y(v);
         if (pen) g.lineTo(x, y);
         else g.moveTo(x, y);
         pen = true;
