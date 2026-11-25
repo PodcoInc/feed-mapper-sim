@@ -195,8 +195,26 @@ export function WaveScope({
   return <canvas ref={ref} className="block w-full" style={{ height }} />;
 }
 
-/** The RMS of each cycle over the last `seconds`, moving left in real time. */
-export function RmsScope({ feeds, series, hi, seconds, height = 150 }: { feeds: MutableRefObject<Feed[]>; series: Series[]; hi: number; seconds: number; height?: number }) {
+/**
+ * The RMS over the last `seconds`, moving left in real time: one value per `cycles` mains cycles,
+ * as a watch's readings are (1: every cycle; 50 at 50 Hz: one a second, which evens out the faster
+ * swings). Blocks of cycles are counted from a fixed moment, so they stay put as the chart moves.
+ */
+export function RmsScope({
+  feeds,
+  series,
+  hi,
+  seconds,
+  cycles = 1,
+  height = 150,
+}: {
+  feeds: MutableRefObject<Feed[]>;
+  series: Series[];
+  hi: number;
+  seconds: number;
+  cycles?: number;
+  height?: number;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   useFrame(() => {
     const c = ref.current;
@@ -204,7 +222,7 @@ export function RmsScope({ feeds, series, hi, seconds, height = 150 }: { feeds: 
     const { g, w, h } = prep(c);
     const now = Date.now() * 1000;
     const from = now - seconds * 1e6;
-    axes(c, g, w, h, 0, hi, `last ${seconds} s`);
+    axes(c, g, w, h, 0, hi, `last ${seconds} s · ${cycles === 1 ? 'every cycle' : `each value ${cycles} cycles`}`);
     const seen = new Set<number>();
     series.forEach((s, i) => {
       const f = feeds.current[s.feed];
@@ -215,14 +233,46 @@ export function RmsScope({ feeds, series, hi, seconds, height = 150 }: { feeds: 
       g.strokeStyle = cssColor(c, SERIES_COLORS[i % SERIES_COLORS.length]);
       g.lineWidth = 1.6;
       g.beginPath();
+      const X = (t: number) => PAD.l + Math.max(0, Math.min(1, (t - from) / (now - from))) * (w - PAD.l - PAD.r);
+      const Y = (v: number) => PAD.t + (1 - Math.min(v, hi) / hi) * (h - PAD.t - PAD.b);
       let pen = false;
-      for (const r of f.rms) {
-        if (r.t < from || r.t > now) continue;
-        const x = PAD.l + ((r.t - from) / (now - from)) * (w - PAD.l - PAD.r);
-        const y = PAD.t + (1 - Math.min(r.v[s.line] ?? 0, hi) / hi) * (h - PAD.t - PAD.b);
-        if (pen) g.lineTo(x, y);
-        else g.moveTo(x, y);
-        pen = true;
+      if (cycles === 1) {
+        for (const r of f.rms) {
+          if (r.t < from || r.t > now) continue;
+          if (pen) g.lineTo(X(r.t), Y(r.v[s.line] ?? 0));
+          else g.moveTo(X(r.t), Y(r.v[s.line] ?? 0));
+          pen = true;
+        }
+      } else {
+        // √(mean of squares) of each whole block of cycles, drawn flat across the block.
+        const blockUs = cycles * f.cycleUs;
+        let block = NaN;
+        let sq = 0;
+        let n = 0;
+        const flush = () => {
+          if (n < cycles) return;
+          const y = Y(Math.sqrt(sq / n));
+          const x0 = X(block * blockUs);
+          const x1 = X((block + 1) * blockUs);
+          if (pen) g.lineTo(x0, y);
+          else g.moveTo(x0, y);
+          g.lineTo(x1, y);
+          pen = true;
+        };
+        for (const r of f.rms) {
+          if (r.t < from - blockUs || r.t > now) continue;
+          const b = Math.floor(r.t / blockUs);
+          if (b !== block) {
+            flush();
+            block = b;
+            sq = 0;
+            n = 0;
+          }
+          const v = r.v[s.line] ?? 0;
+          sq += v * v;
+          n++;
+        }
+        flush();
       }
       g.stroke();
     });

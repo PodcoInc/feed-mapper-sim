@@ -157,6 +157,64 @@ function peakOf(d: Pick<Draft, 'rms_a' | 'harmonics' | 'load'>): number {
   return Math.max(1, d.rms_a * maxLoad(d.load) * Math.SQRT2 * (sum / rms));
 }
 
+const amps = (v: number) => `${v >= 10 ? Math.round(v) : Math.round(v * 10) / 10} A`;
+
+/** The lowest the current gets with its load. */
+function actualLow(d: Pick<Draft, 'rms_a' | 'load'>): number {
+  const l = d.load;
+  if (l.kind === 'random') return (d.rms_a * (l.min_pct ?? 30)) / 100;
+  if (l.kind === 'steps') return (d.rms_a * Math.min(100, ...(l.steps ?? []).map((s) => s.pct))) / 100;
+  return d.rms_a;
+}
+
+/** What the current really is with its load: the base current only sets 100 %. */
+function actualText(d: Pick<Draft, 'rms_a' | 'load'>): string {
+  const l = d.load;
+  if (l.kind === 'random') {
+    const lo = l.min_pct ?? 30;
+    const hi = l.max_pct ?? 170;
+    return `${amps((d.rms_a * lo) / 100)} to ${amps((d.rms_a * hi) / 100)}, about ${amps((d.rms_a * (lo + hi)) / 200)} on average (${lo}–${hi} % of the base)`;
+  }
+  if (l.kind === 'steps') {
+    const vals = [...new Set((l.steps ?? []).map((s) => s.pct))].map((p) => amps((d.rms_a * p) / 100));
+    return vals.length ? `${vals.join(', ')} in turn, every ${l.period_s ?? 10} s` : amps(d.rms_a);
+  }
+  return `always ${amps(d.rms_a)}`;
+}
+
+/** √(sum of %²): the harmonics together against the fundamental. */
+const thdOf = (hs: Harmonic[]) => Math.sqrt(hs.reduce((a, h) => a + h.pct * h.pct, 0));
+
+/**
+ * Two cycles of a source's shape (the fundamental and its harmonics; L1–L3 on a three-phase one),
+ * worked out here from its parameters: it does not move, it only shows the shape.
+ */
+function Shape({ src, height = 26 }: { src: Pick<SignalSource, 'phases' | 'phase_deg' | 'harmonics'>; height?: number }) {
+  const N = 80;
+  const w = 100;
+  const lines = Array.from({ length: src.phases }, (_, c) =>
+    Array.from({ length: N + 1 }, (_, k) => {
+      const x = (4 * Math.PI * k) / N + ((src.phase_deg + 120 * c) * Math.PI) / 180;
+      return src.harmonics.reduce((v, h) => v + (h.pct / 100) * Math.sin(h.order * x + (h.phase_deg * Math.PI) / 180), Math.sin(x));
+    }),
+  );
+  const top = Math.max(1e-9, ...lines.flat().map(Math.abs));
+  return (
+    <svg viewBox={`0 0 ${w} ${height}`} preserveAspectRatio="none" className="block w-full" style={{ height }}>
+      {lines.map((l, c) => (
+        <polyline
+          key={c}
+          fill="none"
+          stroke={SERIES_COLORS[c]}
+          strokeWidth={1.3}
+          vectorEffect="non-scaling-stroke"
+          points={l.map((v, k) => `${((k / N) * w).toFixed(1)},${(height / 2 - (v / top) * (height / 2 - 1.5)).toFixed(1)}`).join(' ')}
+        />
+      ))}
+    </svg>
+  );
+}
+
 /** Every source's current over the last 10 s, read again twice a second. */
 function useTrend() {
   const [trend, setTrend] = useState<SourcesTrend | null>(null);
@@ -216,9 +274,11 @@ export default function SourcesPage() {
                     <b className="truncate text-sm">{s.name}</b>
                     {s.phases === 3 && <Badge tone="violet">3-phase</Badge>}
                     <Badge tone="brand">{loadName(s.load.kind)}</Badge>
+                    {s.harmonics.length > 0 && <Badge tone="gray">THD {thdOf(s.harmonics).toFixed(0)} %</Badge>}
                     <span className="ml-auto shrink-0 text-xs text-gray-500">{s.rms_a} A</span>
                   </div>
-                  <div className="mt-1">
+                  <div className="mt-1 grid grid-cols-[3fr_7fr] gap-2">
+                    <Shape src={s} />
                     <Spark values={t?.rms ?? []} hi={s.rms_a * maxLoad(s.load) * 1.1 || 1} />
                   </div>
                   <div className="text-xs text-gray-500">{s.used_by.length ? `${s.used_by.length} instance${s.used_by.length > 1 ? 's' : ''}` : 'no instance yet'}</div>
@@ -266,6 +326,7 @@ function Editor({
   const [steady, setSteady] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [seconds, setSeconds] = useState(30);
+  const [cycles, setCycles] = useState(1);
   const [parts, setParts] = useState(false);
   const clock = useMemo(() => new Clock(), []);
   const saved = JSON.stringify(draftOf(s));
@@ -339,7 +400,7 @@ function Editor({
   const loadInfo = LOADS.find((x) => x.kind === L.kind)!;
   // The parts can be drawn for one curve only: one instance (L1 of a three-phase one).
   const showParts = parts && show === 'one' && shown.harmonics.length > 0;
-  const thd = Math.sqrt(draft.harmonics.reduce((a, h) => a + h.pct * h.pct, 0));
+  const thd = thdOf(draft.harmonics);
 
   return (
     <Card
@@ -379,7 +440,7 @@ function Editor({
         <div className="space-y-3">
           <Section title="Size and frequency" why="How big the current is (RMS amps, before the load swings) and the mains frequency.">
             <div className="flex flex-wrap items-end gap-3">
-              <Num label="Current (A rms)" value={draft.rms_a} step={1} onChange={(v) => setDraft({ ...draft, rms_a: v })} />
+              <Num label="Base current (A rms, at 100 % load)" value={draft.rms_a} step={1} onChange={(v) => setDraft({ ...draft, rms_a: v })} />
               <Num label="Frequency (Hz)" value={draft.freq_hz} step={0.01} onChange={(v) => setDraft({ ...draft, freq_hz: v })} />
               <Num label="Phase (°)" value={draft.phase_deg} step={5} onChange={(v) => setDraft({ ...draft, phase_deg: v })} />
               <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
@@ -390,7 +451,12 @@ function Editor({
                 </select>
               </label>
             </div>
-            {draft.rms_a < 2 && <p className="mt-2 text-xs text-warning-700 dark:text-warning-400">Under 2 A the server does not compare: it reads as no current.</p>}
+            <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+              <b>Actual:</b> {actualText(draft)}
+            </p>
+            {actualLow(draft) < 2 && (
+              <p className="mt-1 text-xs text-warning-700 dark:text-warning-400">Under 2 A the server does not compare: at its lowest this line reads as no current.</p>
+            )}
           </Section>
           <Section title="How the load rises and falls" why="The most important part: the server tells lines apart by how their current moves over time.">
             <div className="mb-2 flex gap-2">
@@ -581,15 +647,28 @@ function Editor({
           <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <b className="text-sm">Current over time</b>
-              <span className="text-gray-500">RMS of each cycle, rolling</span>
+              <span className="text-gray-500">RMS, rolling</span>
               <Live />
-              <select className={`${inputClass} ml-auto py-1 text-xs`} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
+<select
+                className={`${inputClass} ml-auto py-1 text-xs`}
+                value={cycles}
+                onChange={(e) => setCycles(Number(e.target.value))}
+                title="How many mains cycles each value covers, as a watch's readings (the portal's live monitor) do: the more, the more the faster swings even out"
+              >
+                {[1, 5, 10, 50].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 1 ? 'every cycle' : `${n} cycles a value`}
+                  </option>
+                ))}
+              </select>
+              <select className={`${inputClass} py-1 text-xs`} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
+                <option value={1}>last 1 s</option>
                 <option value={5}>last 5 s</option>
                 <option value={30}>last 30 s</option>
               </select>
             </div>
             <div className="mt-1.5">
-              <RmsScope feeds={feeds} series={series} hi={hi} seconds={seconds} />
+              <RmsScope feeds={feeds} series={series} hi={hi} seconds={seconds} cycles={cycles} />
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
