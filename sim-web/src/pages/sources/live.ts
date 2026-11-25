@@ -5,7 +5,7 @@ import type { SourcePreview } from '../../api/types';
 /**
  * Live data for the scopes: a line's current is a function of time, so the sim-server can be asked
  * for any stretch of it. A feed keeps the waveform of the last 5 s and a little ahead of the moment
- * shown (more comes in chunks of 500 ms), and the RMS of each cycle over the last 30 s.
+ * shown (more comes in chunks of 500 ms), and the RMS of each cycle over the last historyS.
  */
 
 export type Fetch = (o: PreviewOpts) => Promise<SourcePreview>;
@@ -18,6 +18,8 @@ interface Chunk {
 
 export interface Feed {
   fetch: Fetch;
+  /** µs of RMS kept behind now. */
+  historyUs: number;
   /** µs between RMS values (one mains cycle). */
   cycleUs: number;
   chunks: Chunk[];
@@ -43,7 +45,6 @@ export class Clock {
   }
 }
 
-const HISTORY_US = 30e6;
 const CHUNK_MS = 500;
 /** The waveform kept behind the moment shown: the capture view's 5 s. */
 export const CAPTURE_US = 5e6;
@@ -61,8 +62,8 @@ async function step(f: Feed, clock: Clock) {
   try {
     if (f.rmsEnd === 0) {
       // The last 30 s of RMS to start with.
-      const from = real - HISTORY_US;
-      addRms(f, await f.fetch({ ms: HISTORY_US / 1000, from, waveMs: 0 }), from);
+      const from = real - f.historyUs;
+      addRms(f, await f.fetch({ ms: f.historyUs / 1000, from, waveMs: 0 }), from);
       f.rmsEnd = real;
     } else if (f.waveEnd < sim + 300e3 || f.waveEnd > sim + 3e6) {
       // The waveform, a little ahead of the moment shown; after a jump (or at the start), the
@@ -91,7 +92,7 @@ async function step(f: Feed, clock: Clock) {
   }
   const keepWave = sim - CAPTURE_US - 1e6;
   f.chunks = f.chunks.filter((c) => c.from + (c.lines[0]?.length ?? 0) * (1e6 / c.hz) > keepWave);
-  const keepRms = real - HISTORY_US - 1e6;
+  const keepRms = real - f.historyUs - 1e6;
   if (f.rms.length && f.rms[0].t < keepRms) f.rms = f.rms.filter((r) => r.t >= keepRms);
 }
 
@@ -117,18 +118,18 @@ export function sampleAt(f: Feed, k: number, t: number): number | null {
  * Feeds kept going while the page is open; new ones (empty) whenever key changes. The returned ref
  * is read by the scopes on every frame.
  */
-export function useFeeds(key: string, fetches: Fetch[], freq: number, clock: Clock) {
+export function useFeeds(key: string, fetches: Fetch[], freq: number, clock: Clock, historyS = 30) {
   const feeds = useRef<Feed[]>([]);
   const latest = useRef(fetches);
   latest.current = fetches;
   useEffect(() => {
-    feeds.current = latest.current.map((fetch) => ({ fetch, cycleUs: 1e6 / freq, chunks: [], rms: [], waveEnd: 0, rmsEnd: 0, busy: false, error: null }));
+    feeds.current = latest.current.map((fetch) => ({ fetch, historyUs: historyS * 1e6, cycleUs: 1e6 / freq, chunks: [], rms: [], waveEnd: 0, rmsEnd: 0, busy: false, error: null }));
     const t = window.setInterval(() => {
       for (const f of feeds.current) void step(f, clock);
     }, 150);
     for (const f of feeds.current) void step(f, clock);
     return () => window.clearInterval(t);
-  }, [key, freq, clock]);
+  }, [key, freq, clock, historyS]);
   return feeds;
 }
 

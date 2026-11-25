@@ -90,12 +90,12 @@ export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: M
   return (
     <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <b className="text-sm">As captured</b>
+        <b className="text-sm">Capture sent to the server</b>
         <span
           className="cursor-help text-gray-500 dark:text-gray-400"
-          title="Every instant over the last 5 s, 4000 a second: what a device uploads in a run and the server compares. Its outline is the load."
+          title="Every instant over the last 5 s, 4000 a second: what a device uploads in a run and the server compares. Its outline is the load. The line itself, before any device's measurement error."
         >
-          last 5 s, 4000 samples a second · drag to zoom
+          last 5 s · 4000 samples a second, as a device uploads in a run · drag to zoom
         </span>
         <span className="ml-auto flex items-center gap-2">
           {paused ? <span className="text-gray-500">paused</span> : <span className="text-success-600 dark:text-success-400">live, taken every second</span>}

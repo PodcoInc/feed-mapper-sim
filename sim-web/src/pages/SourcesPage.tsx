@@ -298,8 +298,8 @@ export default function SourcesPage() {
                   onClick={() => setParams({ s: s.name })}
                   className={['block w-full cursor-pointer border-b border-gray-100 px-3 py-2.5 text-left last:border-b-0 dark:border-gray-800', on ? 'bg-brand-50 dark:bg-brand-500/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50'].join(' ')}
                 >
-                  <div className="flex items-center gap-1.5">
-                    <b className="truncate text-sm">{s.name}</b>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <b className="text-sm break-all">{s.name}</b>
                     {s.phases === 3 && <Badge tone="violet">3-phase</Badge>}
                     <Badge tone="brand">{loadName(s.load.kind)}</Badge>
                     {s.harmonics.length > 0 && <Badge tone="gray">THD {thdOf(s.harmonics).toFixed(0)} %</Badge>}
@@ -401,7 +401,28 @@ function Editor({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, seedOf]);
-  const feeds = useFeeds(key, fetches, shown.freq_hz, clock);
+  // How far back the Load (RMS) chart reaches: fixed ones, and two periods of a steps load.
+  const ranges = useMemo(() => {
+    const list = [
+      { s: 1, label: 'last 1 s' },
+      { s: 5, label: 'last 5 s (one capture)' },
+      { s: 10, label: 'last 10 s' },
+      { s: 30, label: 'last 30 s' },
+      { s: 120, label: 'last 2 min' },
+    ];
+    if (shown.load.kind === 'steps') {
+      const two = Math.min(600, Math.max(1, Math.round(2 * (shown.load.period_s ?? 10))));
+      if (!list.some((r) => r.s === two)) list.push({ s: two, label: `last ${two >= 120 ? `${Math.round((two / 60) * 10) / 10} min` : `${two} s`} (two periods)` });
+      else list.find((r) => r.s === two)!.label += ' (two periods)';
+      list.sort((a, b) => a.s - b.s);
+    }
+    return list;
+  }, [shown.load.kind, shown.load.period_s]);
+  useEffect(() => {
+    if (!ranges.some((r) => r.s === seconds)) setSeconds(30);
+  }, [ranges, seconds]);
+  // The RMS kept is what the chart may show; at least 30 s, so switching ranges need not wait.
+  const feeds = useFeeds(key, fetches, shown.freq_hz, clock, Math.max(30, seconds));
   // Parameters the sim-server refuses (a frequency out of range…) leave the scopes empty: say why.
   const [previewError, setPreviewError] = useState<string | null>(null);
   useEffect(() => {
@@ -535,7 +556,12 @@ function Editor({
                 <span className="cursor-help text-gray-500" title="Phase angle: where it sits on the sine, which turns the peak pointed or flat">
                   Angle (°)
                 </span>
-                <span className="text-gray-500">Effect on the peak</span>
+                <span
+                  className="cursor-help text-gray-500"
+                  title="What this harmonic does at the sine's peak; click to set the angle that gives a pointed or a flat peak. Neither lit: it tilts the wave to one side instead"
+                >
+                  Peak (sets the angle)
+                </span>
                 <span />
                 {draft.harmonics.map((h, i) => {
                   const set = (p: Partial<Harmonic>) => setDraft({ ...draft, harmonics: draft.harmonics.map((x, j) => (j === i ? { ...x, ...p } : x)) });
@@ -551,9 +577,19 @@ function Editor({
                       <SmallNum value={h.pct} min={0} max={100} step={5} onChange={(v) => set({ pct: v })} />
                       <SmallNum value={h.phase_deg} min={-360} max={360} step={15} onChange={(v) => set({ phase_deg: v })} />
                       <span className="flex items-center gap-1.5">
-                        <span className={['w-24', peakEffect(h) === 'tilts the wave' ? 'text-gray-500' : 'text-gray-700 dark:text-gray-200'].join(' ')}>{peakEffect(h)}</span>
-                        <Chip onClick={() => set({ phase_deg: angleFor(h.order, 'pointed') })}>pointed</Chip>
-                        <Chip onClick={() => set({ phase_deg: angleFor(h.order, 'flat') })}>flat</Chip>
+                        <PeakButton
+                          kind="pointed"
+                          on={peakEffect(h) === 'points the peak'}
+                          title={`Set the angle to ${angleFor(h.order, 'pointed')}°: at the sine's peak this harmonic is at its own highest, so it adds to the peak and makes it pointed`}
+                          onClick={() => set({ phase_deg: angleFor(h.order, 'pointed') })}
+                        />
+                        <PeakButton
+                          kind="flat"
+                          on={peakEffect(h) === 'flattens the peak'}
+                          title={`Set the angle to ${angleFor(h.order, 'flat')}°: at the sine's peak this harmonic is at its own lowest, so it takes from the peak and flattens it`}
+                          onClick={() => set({ phase_deg: angleFor(h.order, 'flat') })}
+                        />
+                        {peakEffect(h) === 'tilts the wave' && <span className="text-gray-500">tilted</span>}
                       </span>
                       <button type="button" className="cursor-pointer justify-self-start px-1 text-gray-500 hover:text-error-500" onClick={() => setDraft({ ...draft, harmonics: draft.harmonics.filter((_, j) => j !== i) })} aria-label="Remove">
                         ✕
@@ -715,9 +751,11 @@ function Editor({
                 ))}
               </select>
               <select className={`${inputClass} py-1 text-xs`} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
-                <option value={1}>last 1 s</option>
-                <option value={5}>last 5 s</option>
-                <option value={30}>last 30 s</option>
+                {ranges.map((r) => (
+                  <option key={r.s} value={r.s}>
+                    {r.label}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="mt-1.5">
@@ -952,6 +990,31 @@ function Legend({ series }: { series: Series[] }) {
         </span>
       ))}
     </div>
+  );
+}
+
+/** Sets a harmonic's angle so the peak comes out pointed or flat; lit when it already is. */
+function PeakButton({ kind, on, title, onClick }: { kind: 'pointed' | 'flat'; on: boolean; title: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      className={[
+        'flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-xs',
+        on ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300' : 'border-dashed border-gray-300 hover:border-brand-500 dark:border-gray-600',
+      ].join(' ')}
+    >
+      <svg viewBox="0 0 24 12" className="h-3 w-5">
+        <polyline
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          points={kind === 'pointed' ? '0,11 7,10 10,6 12,1 14,6 17,10 24,11' : '0,11 3,6 6,3 18,3 21,6 24,11'}
+        />
+      </svg>
+      {kind}
+    </button>
   );
 }
 
