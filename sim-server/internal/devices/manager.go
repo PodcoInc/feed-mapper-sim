@@ -46,7 +46,7 @@ type Manager struct {
 
 	// OnCapture is called when a device starts a capture, with its config
 	// at that moment (set before Load).
-	OnCapture func(runID string, cfg simdevice.Config)
+	OnCapture func(runID string, cfg simdevice.Config, durationMs uint32)
 }
 
 // New makes a manager; Load starts the saved devices. env's Line, Trace,
@@ -119,9 +119,9 @@ func (m *Manager) start(cfg simdevice.Config) *simdevice.Device {
 		})
 	}
 	env.OnConfig = func(simdevice.Config) { m.save() }
-	env.OnCapture = func(runID string, cfg simdevice.Config) {
+	env.OnCapture = func(runID string, cfg simdevice.Config, durationMs uint32) {
 		if m.OnCapture != nil {
-			m.OnCapture(runID, cfg)
+			m.OnCapture(runID, cfg, durationMs)
 		}
 	}
 	var d *simdevice.Device

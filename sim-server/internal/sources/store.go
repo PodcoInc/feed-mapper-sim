@@ -97,8 +97,8 @@ func (s *Store) List() []Listed {
 		if s.UsedBy != nil {
 			l.UsedBy = s.UsedBy(src.Name)
 		}
-		if src.Load.Kind != "random" {
-			l.Warnings = append(l.Warnings, "the load is not random: every instance of it has the same waveform, so a run cannot tell them apart")
+		if src.Load.Kind == "constant" {
+			l.Warnings = append(l.Warnings, "a steady load: every instance of it has the same waveform, so a run cannot tell them apart")
 		}
 		out = append(out, l)
 	}

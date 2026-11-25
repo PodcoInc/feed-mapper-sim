@@ -139,11 +139,11 @@ func TestLines(t *testing.T) {
 	if _, _, ok := s.At("S", "T", 3); ok {
 		t.Fatal("no slot 3 on T")
 	}
-	if tw := s.Twins("S", l); len(tw) != 0 {
+	if tw := s.Twins("S", l, 0); len(tw) != 0 {
 		t.Fatalf("random instances are not twins: %v", tw)
 	}
 	_, lt, _ := s.At("S", "T", 2)
-	if tw := s.Twins("S", lt); len(tw) != 1 || tw[0] != "S/l2/1" {
+	if tw := s.Twins("S", lt, 0); len(tw) != 1 || tw[0] != "S/l2/1" {
 		t.Fatalf("constant instances are twins: %v", tw)
 	}
 	if u := s.UsedBy("F"); len(u) != 2 {

@@ -221,6 +221,8 @@ export interface Expected {
   head?: VerdictEnd;
   pairs?: [number, number][];
   why: string;
+  /** A match whose load did not change during the capture: cannot tell is right too. */
+  either?: boolean;
 }
 
 /** A site of the app's backend (the sim-server), with the simulator's workspace. */

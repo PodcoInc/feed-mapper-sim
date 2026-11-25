@@ -55,6 +55,7 @@ export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: M
   useEffect(() => {
     setPaused(false);
     setZoom(null);
+    setShot(null);
   }, [resetKey]);
   useEffect(() => {
     if (paused) return;
@@ -74,7 +75,9 @@ export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: M
     [series],
   );
   const range: [number, number] = [-peak, peak];
-  const x = shot?.data[0];
+  // A shot taken for other curves (Show just changed) waits for the next one.
+  const fits = shot !== null && shot.data.length === series.length + 1 && shot.over.length === 2 * series.length + 1;
+  const x = fits ? shot.data[0] : undefined;
   const all = x && x.length ? { start: x[0], end: x[x.length - 1] } : null;
 
   return (
@@ -101,7 +104,7 @@ export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: M
           </Button>
         </span>
       </div>
-      {shot && (
+      {shot && fits && (
         <>
           <div className="mt-2">
             <UPlotChart
@@ -133,7 +136,7 @@ export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: M
           />
         </>
       )}
-      {!shot && <p className="py-8 text-center text-sm text-gray-500">Gathering the first 5 s…</p>}
+      {!(shot && fits) && <p className="py-8 text-center text-sm text-gray-500">Gathering the first 5 s…</p>}
     </div>
   );
 }

@@ -37,7 +37,9 @@ type Load struct {
 	MinPct float64 `json:"min_pct,omitempty"`
 	MaxPct float64 `json:"max_pct,omitempty"`
 	Seed   int64   `json:"seed,omitempty"`
-	// steps: Steps repeated every PeriodS seconds.
+	// steps: Steps repeated every PeriodS seconds; an instance's Seed shifts
+	// them by a whole twentieth of the period or more (StepShift), so
+	// instances switch at their own moments.
 	PeriodS float64 `json:"period_s,omitempty"`
 	Steps   []Step  `json:"steps,omitempty"`
 }
@@ -188,7 +190,7 @@ func (s *Source) LoadPct(tUs float64) float64 {
 		return level(slot) + (level(slot+1)-level(slot))*smooth
 	case "steps":
 		period := s.Load.PeriodS * 1e6
-		pos := math.Mod(tUs, period) / 1e6
+		pos := math.Mod(tUs+float64(s.StepShift())*period/StepShifts, period) / 1e6
 		if pos < 0 {
 			pos += s.Load.PeriodS
 		}
@@ -210,6 +212,21 @@ func (s *Source) LoadPct(tUs float64) float64 {
 	default:
 		return 1
 	}
+}
+
+// StepShifts: a steps load is shifted by one of this many equal parts of
+// its period. Two instances apart are at least a twentieth apart (half a
+// second on a 10 s period); one in twenty pairs land on the same part, and so
+// switch together.
+const StepShifts = 20
+
+// StepShift is which part of the period an instance's steps are shifted by
+// (0 without a seed: the template itself).
+func (s *Source) StepShift() int {
+	if s.Load.Kind != "steps" || s.Load.Seed == 0 {
+		return 0
+	}
+	return int(hash64(s.seedKey(), 0x5e) % StepShifts)
 }
 
 // cycles is the fundamental's phase at tUs, in cycles, continuous over
@@ -260,16 +277,42 @@ func (s *Source) Line(seed int64, conductor int) *Source {
 }
 
 // Same: two lines (from Line) with the same current at every moment, so a run
-// cannot tell them apart. The name does not count, nor the seed of a load that
-// is not random.
+// cannot tell them apart. The name does not count; of the seed, only what it
+// does: a random load's levels, a steps load's shift, nothing on a constant
+// one.
 func Same(a, b *Source) bool {
 	x, y := *a, *b
 	x.Name, y.Name = "", ""
-	if x.Load.Kind != "random" {
-		x.Load.Seed = 0
-	}
-	if y.Load.Kind != "random" {
-		y.Load.Seed = 0
+	for _, z := range []*Source{&x, &y} {
+		switch z.Load.Kind {
+		case "random":
+		case "steps":
+			z.Load.Seed = int64(z.StepShift())
+		default:
+			z.Load.Seed = 0
+		}
 	}
 	return fmt.Sprint(x) == fmt.Sprint(y)
+}
+
+// Alike: two lines a run cannot tell apart when it may slide one against the
+// other by up to lagUs in time to line them up (the server does, within a
+// capture): the Same, or two steps loads alike but for a shift that sliding
+// undoes (their period's shifts lie within lagUs of each other, round the
+// period).
+func Alike(a, b *Source, lagUs float64) bool {
+	if Same(a, b) {
+		return true
+	}
+	if a.Load.Kind != "steps" || b.Load.Kind != "steps" {
+		return false
+	}
+	x, y := *a, *b
+	x.Load.Seed, y.Load.Seed = 0, 0
+	if !Same(&x, &y) {
+		return false
+	}
+	period := a.Load.PeriodS * 1e6
+	d := math.Abs(float64(a.StepShift()-b.StepShift())) * period / StepShifts
+	return math.Min(d, period-d) <= lagUs
 }

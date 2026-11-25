@@ -2,6 +2,7 @@ package verdict
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 
 	"feed-mapper-sim/internal/mapper"
@@ -205,5 +206,44 @@ func TestOldRecord(t *testing.T) {
 	c := r.Channels[0]
 	if c.Clamp.Terminal != "DB-1" || c.Clamp.Slot != 1 || c.Line == nil || c.Line.Key != "source:F1" || c.Line.On || c.Slot.Scale != 0.9 || c.Twins[0] != "source:F2" {
 		t.Fatalf("%+v %+v", c, c.Line)
+	}
+}
+
+func TestFlatCapture(t *testing.T) {
+	// The tail's line did not change during the capture: cannot tell is right
+	// too; the right head still is; another head is still wrong.
+	flatOn := func(name string) ChannelRecord { c := on(name); c.Flat = true; return c }
+	heads := []Record{rec(h1, flatOn("F1")), rec(h2, flatOn("F2"))}
+	for _, c := range []struct {
+		outcome, matched, want string
+	}{{"inconclusive", "", Correct}, {"matched", "CB-1", Correct}, {"matched", "CB-2", Wrong}, {"no_match", "", Missed}} {
+		v := judgeOne(t, runJSON(t, 1, c.outcome, c.matched, [][2]int{{1, 1}}), append(heads, rec(t1, flatOn("F1")))...)
+		if !v.Expected.Either || v.Verdict != c.want {
+			t.Errorf("%s %s: %s (%s)", c.outcome, c.matched, v.Verdict, v.Note)
+		}
+	}
+}
+
+func TestFlatNoMatch(t *testing.T) {
+	flatOn := func(name string) ChannelRecord { c := on(name); c.Flat = true; return c }
+	b := runJSON(t, 1, "inconclusive", "", nil)
+	if v := judgeOne(t, b, rec(h1, flatOn("F1")), rec(h2, on("F2")), rec(t1, flatOn("F9"))); !v.Expected.Either || v.Verdict != Correct {
+		t.Fatalf("both level: %s (%s)", v.Verdict, v.Note)
+	}
+	if v := judgeOne(t, b, rec(h1, on("F1")), rec(h2, on("F2")), rec(t1, flatOn("F9"))); v.Expected.Either || v.Verdict == Correct {
+		t.Fatalf("no level head: %s", v.Verdict)
+	}
+}
+
+func TestLevelFor(t *testing.T) {
+	steady := src("K")
+	steady.Load = sources.Load{Kind: "constant"}
+	steps := src("M")
+	steps.Load = sources.Load{Kind: "steps", PeriodS: 10, Steps: []sources.Step{{AtS: 0, Pct: 100}, {AtS: 4, Pct: 5}}}
+	fast := src("F") // random, a new level every 200 ms
+	fast.Load.Seed = 9
+	at := math.Floor(1.79e15/10e6) * 10e6
+	if !levelFor(steady, at, 5e6, 1.25e6) || !levelFor(steps, at+3e6, 5e6, 1.25e6) || levelFor(fast, at, 5e6, 1.25e6) {
+		t.Fatal("level for 1.25 s: steady yes, steps yes, a fast random load no")
 	}
 }

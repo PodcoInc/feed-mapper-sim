@@ -94,6 +94,8 @@ func judge(v *EndVerdict) {
 			v.Verdict, v.Note = Wrong, fmt.Sprintf("matched %s, should be %s", v.MatchedEnd.Name, ex.Head.Name)
 		case v.Outcome == "no_match":
 			v.Verdict, v.Note = Missed, "should match "+ex.Head.Name
+		case v.Outcome == "inconclusive" && ex.Either:
+			v.Verdict, v.Note = Correct, "level loads in the capture: cannot tell is right too; the server: "+reason
 		case v.Outcome == "inconclusive":
 			v.Verdict, v.Note = Undecided, "should match "+ex.Head.Name+"; the server: "+reason
 		default:
@@ -103,6 +105,8 @@ func judge(v *EndVerdict) {
 		switch {
 		case v.Outcome == "no_match":
 			v.Verdict = Correct
+		case v.Outcome == "inconclusive" && ex.Either:
+			v.Verdict, v.Note = Correct, "level loads in the capture: cannot tell is right too; the server: "+reason
 		case matched:
 			v.Verdict, v.Note = Wrong, "should match nothing, matched "+v.MatchedEnd.Name
 		default:

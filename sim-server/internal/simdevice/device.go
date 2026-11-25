@@ -111,8 +111,9 @@ type Env struct {
 	// OnChange is called whenever the snapshot may have changed.
 	OnChange func()
 	// OnCapture is called when a capture starts, with the config the device
-	// records under (what the line looks like at that moment).
-	OnCapture func(runID string, cfg Config)
+	// records under (what the line looks like at that moment) and how long
+	// it records.
+	OnCapture func(runID string, cfg Config, durationMs uint32)
 	// PingEvery is the WebSocket ping interval (protocol: 30 s).
 	PingEvery time.Duration
 	// StatusOnChange sends a status as soon as current or battery changes (the
@@ -1190,7 +1191,7 @@ func (d *Device) onStart(s *session, m *serverMsg, re *uint32) error {
 	}
 	d.set(func() { d.phase = "capturing"; d.prep = nil; d.capturingRun = p.runID })
 	if d.env.OnCapture != nil {
-		d.env.OnCapture(p.runID, d.Config())
+		d.env.OnCapture(p.runID, d.Config(), p.durationMs)
 	}
 	go d.record(s, p, scales, s.sampleRate(), fault, *re)
 	return nil

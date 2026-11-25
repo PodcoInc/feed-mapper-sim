@@ -5,6 +5,7 @@ package verdict
 
 import (
 	"encoding/json"
+	"math"
 	"sync"
 	"time"
 
@@ -29,6 +30,11 @@ type ChannelRecord struct {
 	// Twins: the other lines on the site with the same current (keys): a run
 	// cannot tell them from this one.
 	Twins []string `json:"twins,omitempty"`
+	// Flat: the line's load stayed level for a quarter of the capture or more
+	// (MinOverlap): the server, sliding captures to line them up, may then
+	// compare only that level stretch, where nothing tells the line from
+	// another with such a stretch.
+	Flat bool `json:"flat,omitempty"`
 
 	// v0.3 records: a wire and the source it carried (the source was the
 	// line).
@@ -59,7 +65,7 @@ func (c *ChannelRecord) upgrade() {
 // line's twins on the site.
 type Resolver struct {
 	At    func(site, terminal string, n int) (sites.Slot, *sites.Line, bool)
-	Twins func(site string, l *sites.Line) []string
+	Twins func(site string, l *sites.Line, lagUs float64) []string
 }
 
 // Record is one simulated device of one run.
@@ -70,6 +76,8 @@ type Record struct {
 	Label    string           `json:"label,omitempty"`
 	Channels [3]ChannelRecord `json:"channels"`
 	Errors   simdevice.Errors `json:"errors"`
+	// DurationMs: how long the capture recorded.
+	DurationMs uint32 `json:"duration_ms,omitempty"`
 }
 
 // Log is runs.jsonl, kept in memory by run.
@@ -104,17 +112,19 @@ func (l *Log) put(r Record) {
 	m[r.MAC] = r
 }
 
-// Capture records a device's channels as a capture starts: the clamps, and
-// the slots and lines as they are now.
-func (l *Log) Capture(runID string, cfg simdevice.Config, res Resolver) error {
-	r := Record{RunID: runID, MAC: cfg.MAC, At: time.Now().UTC(), Label: cfg.Label, Errors: cfg.Errors}
+// Capture records a device's channels as a capture of durationMs starts: the
+// clamps, the slots and lines as they are now, and which lines' loads stay
+// level until it ends.
+func (l *Log) Capture(runID string, cfg simdevice.Config, durationMs uint32, res Resolver) error {
+	r := Record{RunID: runID, MAC: cfg.MAC, At: time.Now().UTC(), Label: cfg.Label, Errors: cfg.Errors, DurationMs: durationMs}
 	for i, c := range cfg.Clamps {
 		cr := ChannelRecord{Clamp: c, Assigned: cfg.Assigned[i]}
 		if c != nil {
 			if sl, ln, ok := res.At(c.Site, c.Terminal, c.Slot); ok {
 				cr.Slot, cr.Line = &sl, ln
 				if ln != nil {
-					cr.Twins = res.Twins(c.Site, ln)
+					cr.Twins = res.Twins(c.Site, ln, LagUs(durationMs))
+					cr.Flat = levelFor(ln.Source, float64(r.At.UnixMicro()), float64(durationMs)*1000, LagMinUs(durationMs))
 				}
 			}
 		}
@@ -147,3 +157,47 @@ func (l *Log) Has(runID string) bool {
 	defer l.mu.RUnlock()
 	return len(l.runs[runID]) > 0
 }
+
+// FlatPct: a load that moves less than this (% of its highest) over a
+// stretch is level there.
+const FlatPct = 2.0
+
+// levelFor tells whether src's load stays level for minUs or more somewhere
+// in [fromUs, fromUs+durUs): looked at every 20 ms, a mains cycle.
+func levelFor(src *sources.Source, fromUs, durUs, minUs float64) bool {
+	if src == nil || durUs <= 0 {
+		return false
+	}
+	const step = 20_000.0
+	start := 0.0
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for t := 0.0; t <= durUs; t += step {
+		v := src.LoadPct(fromUs + t)
+		nlo, nhi := math.Min(lo, v), math.Max(hi, v)
+		if nhi > 0 && (nhi-nlo)/nhi*100 >= FlatPct {
+			// The level stretch ends here; a new one starts.
+			start, nlo, nhi = t, v, v
+		}
+		lo, hi = nlo, nhi
+		if t-start >= minUs {
+			return true
+		}
+	}
+	return false
+}
+
+// MinOverlap is the share of a capture two must still overlap when the
+// server slides them to line them up (feed-match's DEFAULT_MIN_OVERLAP_FRAC).
+const MinOverlap = 0.25
+
+// DefaultCaptureMs is mapper-server's capture length, for answers worked out
+// before any capture (the workspace's answer key).
+const DefaultCaptureMs = 5000
+
+// LagUs: how far the server may slide two captures of durationMs against
+// each other.
+func LagUs(durationMs uint32) float64 { return float64(durationMs) * 1000 * (1 - MinOverlap) }
+
+// LagMinUs: the shortest stretch two captures of durationMs must still share
+// when the server slides them.
+func LagMinUs(durationMs uint32) float64 { return float64(durationMs) * 1000 * MinOverlap }

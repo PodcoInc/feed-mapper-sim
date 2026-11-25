@@ -27,7 +27,7 @@ func Answers(site sites.Site, res Resolver) []Answer {
 			if sl, ln, ok := res.At(c.Site, c.Terminal, c.Slot); ok {
 				cr.Slot, cr.Line = &sl, ln
 				if ln != nil {
-					cr.Twins = res.Twins(c.Site, ln)
+					cr.Twins = res.Twins(c.Site, ln, LagUs(DefaultCaptureMs))
 				}
 			}
 			r.Channels[k] = cr

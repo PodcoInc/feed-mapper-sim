@@ -48,8 +48,8 @@ export function VerdictCounts({ counts }: { counts: Partial<Record<VerdictKind, 
 const pairs = (p?: [number, number][]) => (p && p.length ? p.map(([h, t]) => `${h}→${t}`).join(', ') : '');
 
 function expectedText(e: EndVerdict['expected']): string {
-  if (e.kind === 'match') return `${e.head?.name ?? '?'}${e.pairs && e.pairs.length > 1 ? ` (ch ${pairs(e.pairs)})` : ''}`;
-  if (e.kind === 'no_match') return 'no match';
+  if (e.kind === 'match') return `${e.head?.name ?? '?'}${e.pairs && e.pairs.length > 1 ? ` (ch ${pairs(e.pairs)})` : ''}${e.either ? ', or cannot tell' : ''}`;
+  if (e.kind === 'no_match') return e.either ? 'no match, or cannot tell' : 'no match';
   if (e.kind === 'inconclusive') return 'cannot be told apart';
   return 'unknown';
 }

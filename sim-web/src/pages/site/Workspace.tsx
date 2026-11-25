@@ -32,7 +32,7 @@ const label = (i: Instance) => `${i.source} #${i.n}`;
 /** A small made-up curve of an instance's load: enough to see that two instances differ. */
 function curve(kind: string | undefined, seed: number, n: number): number[] {
   if (kind === 'constant') return Array(n).fill(0.5);
-  if (kind === 'steps') return Array.from({ length: n }, (_, k) => (Math.floor(k / 8) % 2 ? 0.8 : 0.25));
+  if (kind === 'steps') return Array.from({ length: n }, (_, k) => (Math.floor((k + (seed % 16)) / 8) % 2 ? 0.8 : 0.25));
   let a = seed | 0;
   const r = () => {
     a = (a + 0x6d2b79f5) | 0;
@@ -745,7 +745,8 @@ function InstanceEditor({
   const used = terminals.flatMap((t) => t.slots.flatMap((s, k) => (s.instance === i.id ? [`${t.id} L${k + 1} (${t.side}${source?.phases === 3 ? `, conductor L${s.conductor ?? 1}` : ''})`] : [])));
   const [seed, setSeed] = useState(String(i.seed));
   useEffect(() => setSeed(String(i.seed)), [i.seed]);
-  const random = source?.load.kind === 'random';
+  const kind = source?.load.kind;
+  const seeded = kind === 'random' || kind === 'steps';
   return (
     <div className="space-y-3 text-sm">
       <div className="flex items-center gap-2 font-medium">
@@ -761,7 +762,7 @@ function InstanceEditor({
         {i.on ? 'on' : 'off: this line’s breaker tripped (both ends read nothing)'}
       </div>
       <label className="flex flex-col gap-1 text-xs">
-        Seed {random ? '(how its load rises and falls)' : '(no effect: the load is not random)'}
+        Seed {kind === 'random' ? '(how its load rises and falls)' : kind === 'steps' ? '(when it switches: its steps are shifted by it)' : '(no effect: a steady load)'}
         <input
           className={inputClass}
           value={seed}
@@ -783,7 +784,7 @@ function InstanceEditor({
             ))}
           <Spark vals={curve(source?.load.kind, i.seed, 60)} w={250} h={60} color={i.color} width={2.4} />
         </svg>
-        {!random && sib.length > 1 && <p className="mt-1 text-xs text-warning-600">{source?.load.kind} load: the instances of {i.source} have the same current and cannot be told apart.</p>}
+        {!seeded && sib.length > 1 && <p className="mt-1 text-xs text-warning-600">A steady load: the instances of {i.source} have the same current and cannot be told apart.</p>}
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         Colour

@@ -84,8 +84,8 @@ func main() {
 		log.Fatal().Err(err).Msg("runs.jsonl")
 	}
 	resolver := verdict.Resolver{At: siteStore.At, Twins: siteStore.Twins}
-	mgr.OnCapture = func(runID string, cfg simdevice.Config) {
-		if err := answers.Capture(runID, cfg, resolver); err != nil {
+	mgr.OnCapture = func(runID string, cfg simdevice.Config, durationMs uint32) {
+		if err := answers.Capture(runID, cfg, durationMs, resolver); err != nil {
 			log.Error().Err(err).Str("run", runID).Msg("recording the answer key")
 		}
 	}

@@ -581,15 +581,15 @@ func (s *Store) Lines(site string) []Line {
 	return out
 }
 
-// Twins are the other lines on the site with the same current as l: a run
-// cannot tell them apart (keys).
-func (s *Store) Twins(site string, l *Line) []string {
+// Twins are the other lines on the site a run cannot tell from l, when it
+// may slide captures up to lagUs against each other (keys).
+func (s *Store) Twins(site string, l *Line, lagUs float64) []string {
 	out := []string{}
 	if l == nil {
 		return out
 	}
 	for _, o := range s.Lines(site) {
-		if o.Key != l.Key && sources.Same(o.Source, l.Source) {
+		if o.Key != l.Key && sources.Alike(o.Source, l.Source, lagUs) {
 			out = append(out, o.Key)
 		}
 	}

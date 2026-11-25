@@ -118,7 +118,7 @@ const HARM_PRESETS: { label: string; h: Harmonic[] }[] = [
   },
 ];
 
-const LOADS: { kind: SourceLoad['kind']; label: string; icon: string; why: string; apart: boolean }[] = [
+const LOADS: { kind: SourceLoad['kind']; label: string; icon: string; why: string; apart: boolean; says?: string }[] = [
   {
     kind: 'random',
     label: 'Varying',
@@ -137,8 +137,9 @@ const LOADS: { kind: SourceLoad['kind']; label: string; icon: string; why: strin
     kind: 'steps',
     label: 'Steps',
     icon: '0,4 15,4 15,17 30,17 30,4 45,4 45,17 60,17',
-    apart: false,
-    why: 'every instance steps at the same moments. A big, regular swing, like a motor starting and stopping.',
+    apart: true,
+    says: 'Instances can be told apart only if they switch over 3.75 s apart',
+    why: "each instance's seed shifts its steps by a twentieth of the period or more; but the server slides captures up to 3.75 s (5 s captures, a quarter left overlapping) to line them up, so instances switching closer than that look the same. A big, regular swing, like a compressor or pump switching on and off.",
   },
 ];
 
@@ -176,8 +177,15 @@ function actualText(d: Pick<Draft, 'rms_a' | 'load'>): string {
     return `${amps((d.rms_a * lo) / 100)} to ${amps((d.rms_a * hi) / 100)}, about ${amps((d.rms_a * (lo + hi)) / 200)} on average (${lo}–${hi} % of the base)`;
   }
   if (l.kind === 'steps') {
-    const vals = [...new Set((l.steps ?? []).map((s) => s.pct))].map((p) => amps((d.rms_a * p) / 100));
-    return vals.length ? `${vals.join(', ')} in turn, every ${l.period_s ?? 10} s` : amps(d.rms_a);
+    const period = l.period_s ?? 10;
+    const st = [...(l.steps ?? [])].sort((a, b) => a.at_s - b.at_s);
+    if (!st.length) return amps(d.rms_a);
+    // Each step lasts until the next, the last one until the first comes round again.
+    const parts = st.map((s, i) => {
+      const len = (i + 1 < st.length ? st[i + 1].at_s : period + st[0].at_s) - s.at_s;
+      return `${amps((d.rms_a * s.pct) / 100)} for ${Math.round(len * 10) / 10} s`;
+    });
+    return `${parts.join(', then ')}, again every ${period} s`;
   }
   return `always ${amps(d.rms_a)}`;
 }
@@ -627,7 +635,7 @@ function Editor({
                     className={['cursor-help', loadInfo.apart ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'].join(' ')}
                     title={loadInfo.why.charAt(0).toUpperCase() + loadInfo.why.slice(1)}
                   >
-                    {loadInfo.apart ? 'Instances can be told apart' : 'Instances cannot be told apart'}
+                    {loadInfo.says ?? (loadInfo.apart ? 'Instances can be told apart' : 'Instances cannot be told apart')}
                   </span>
                 </p>
               </div>
@@ -640,28 +648,7 @@ function Editor({
                   </div>
                 </>
               )}
-              {L.kind === 'steps' && (
-                <div className="flex flex-wrap items-end gap-3">
-                  <Num label="Repeats every (s)" value={L.period_s ?? 10} step={1} onChange={(v) => setLoad({ period_s: v })} />
-                  <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-                    Steps (at s : %, …)
-                    <input
-                      key={JSON.stringify(L.steps)}
-                      className={`${inputClass} w-48 font-mono`}
-                      defaultValue={(L.steps ?? []).map((st) => `${st.at_s}:${st.pct}`).join(', ')}
-                      onBlur={(e) =>
-                        setLoad({
-                          steps: e.target.value
-                            .split(',')
-                            .map((p) => p.split(':').map((x) => Number(x.trim())))
-                            .filter((p) => p.length === 2 && p.every(Number.isFinite))
-                            .map(([at_s, pct]) => ({ at_s, pct })),
-                        })
-                      }
-                    />
-                  </label>
-                </div>
-              )}
+              {L.kind === 'steps' && <StepsEditor load={L} onChange={setLoad} />}
               <div className="max-w-xs self-end pb-2">
                 <p className="text-xs text-gray-600 dark:text-gray-300">
                   <b>Actual:</b> {actualText(draft)}
@@ -816,6 +803,80 @@ function Thumb({ src }: { src: Omit<Draft, 'name'> }) {
         ))}
       </svg>
       <Spark values={(p?.rms ?? []).filter((_, i) => i % 5 === 0)} hi={src.rms_a * maxLoad(src.load) * 1.1} height={H} />
+    </div>
+  );
+}
+
+/**
+ * A steps load: its period, and from which second of it the load is at which %; each step holds
+ * until the next, the last until the period comes round again. Beside it, one period drawn.
+ */
+function StepsEditor({ load, onChange }: { load: SourceLoad; onChange: (p: Partial<SourceLoad>) => void }) {
+  const period = load.period_s ?? 10;
+  const steps = load.steps ?? [];
+  const set = (next: { at_s: number; pct: number }[]) => onChange({ steps: [...next].sort((a, b) => a.at_s - b.at_s) });
+  const top = Math.max(100, ...steps.map((s) => s.pct));
+  const W = 160;
+  const H = 44;
+  const sorted = [...steps].sort((a, b) => a.at_s - b.at_s);
+  // Before the first step, the last one still holds (from the period before).
+  const pts: string[] = [];
+  const y = (pct: number) => (H - 3 - (pct / top) * (H - 6)).toFixed(1);
+  if (sorted.length) {
+    let cur = sorted[sorted.length - 1].pct;
+    pts.push(`0,${y(cur)}`);
+    for (const st of sorted) {
+      const x = ((st.at_s / period) * W).toFixed(1);
+      pts.push(`${x},${y(cur)}`, `${x},${y(st.pct)}`);
+      cur = st.pct;
+    }
+    pts.push(`${W},${y(cur)}`);
+  }
+  return (
+    <div className="flex flex-wrap items-start gap-4">
+      <Num label="Repeats every (s)" value={period} step={1} onChange={(v) => onChange({ period_s: v, steps: steps.filter((s) => s.at_s < v) })} />
+      <div className="text-xs">
+        <div className="grid grid-cols-[4.5rem_4.5rem_auto] items-center gap-x-1.5 gap-y-1">
+          <span className="text-gray-500">From (s)</span>
+          <span className="text-gray-500">Load (%)</span>
+          <span />
+          {steps.map((st, i) => (
+            <Fragment key={i}>
+              <SmallNum value={st.at_s} min={0} max={Math.max(0, period - 0.01)} step={0.5} onChange={(v) => set(steps.map((x, j) => (j === i ? { ...x, at_s: v } : x)))} />
+              <SmallNum value={st.pct} min={0} max={1000} step={5} onChange={(v) => set(steps.map((x, j) => (j === i ? { ...x, pct: v } : x)))} />
+              <button
+                type="button"
+                className="cursor-pointer justify-self-start px-1 text-gray-500 hover:text-error-500 disabled:opacity-30"
+                disabled={steps.length <= 1}
+                onClick={() => set(steps.filter((_, j) => j !== i))}
+                aria-label="Remove"
+              >
+                ✕
+              </button>
+            </Fragment>
+          ))}
+        </div>
+        <div className="mt-1.5">
+          <Chip
+            onClick={() => {
+              const last = sorted.length ? sorted[sorted.length - 1].at_s : 0;
+              set([...steps, { at_s: Math.round(((last + period) / 2) * 10) / 10, pct: 50 }]);
+            }}
+          >
+            + step
+          </Chip>
+        </div>
+      </div>
+      <div className="text-xs text-gray-500">
+        <svg viewBox={`0 0 ${W} ${H}`} className="block rounded border border-gray-200 dark:border-gray-800" style={{ width: W, height: H }}>
+          <polyline fill="none" stroke={SERIES_COLORS[0]} strokeWidth={1.6} points={pts.join(' ')} />
+        </svg>
+        <div className="mt-0.5 flex justify-between" style={{ width: W }}>
+          <span>0 s</span>
+          <span>one period</span>
+          <span>{period} s</span>
+        </div>
+      </div>
     </div>
   );
 }

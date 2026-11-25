@@ -31,6 +31,10 @@ type Expected struct {
 	Pairs [][2]int `json:"pairs,omitempty"`
 	// Why, in a few words (also what a written expectation says).
 	Why string `json:"why"`
+	// Either: the tail's load and another line's of the run stayed level for
+	// a quarter of the capture: the server may line them up there, where
+	// nothing tells them apart, so cannot tell is right too.
+	Either bool `json:"either,omitempty"`
 }
 
 // chRef is a channel of a device in the run.
@@ -71,10 +75,11 @@ func channelsOf(run *mapper.Run) runChannels {
 
 // one is the expectation for a single tail channel.
 type one struct {
-	kind  string
-	head  *mapper.EndInfo
-	pairs [][2]int
-	why   string
+	kind   string
+	head   *mapper.EndInfo
+	pairs  [][2]int
+	why    string
+	either bool
 }
 
 func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
@@ -105,6 +110,9 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 		mistake = fmt.Sprintf(" (installation mistake: clamped on %s L%d)", c.Clamp.Terminal, c.Clamp.Slot)
 	}
 	var unknownHeads, twinHeads, twinsOnHeads []string
+	// Another line of the run (a head's, or another tail's) with a level
+	// stretch too: the server may line the two up there.
+	flatOther := false
 	byHead := map[string]*one{}
 	var heads []string
 	for _, h := range rc.heads {
@@ -119,6 +127,7 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 		}
 		e := rc.end[h]
 		if hc.Line.Key != key {
+			flatOther = flatOther || hc.Flat
 			if slices.Contains(c.Twins, hc.Line.Key) && !slices.Contains(twinHeads, e.Name) {
 				twinHeads = append(twinHeads, e.Name)
 				if !slices.Contains(twinsOnHeads, hc.Line.Name) {
@@ -138,6 +147,19 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 	if len(unknownHeads) > 0 {
 		return one{kind: ExpectUnknown, why: "heads that are not simulated: " + strings.Join(unknownHeads, ", ")}
 	}
+	for _, id := range rc.order {
+		for _, t := range rc.tails[id] {
+			if t == k {
+				continue
+			}
+			if tr, ok := recs[t.mac]; ok {
+				if tc := tr.Channels[t.ch-1]; tc.Line != nil && tc.Line.On && tc.Flat && tc.Line.Key != key {
+					flatOther = true
+				}
+			}
+		}
+	}
+	either := c.Flat && flatOther
 	// Another tail of the run on the same line: a head can match only one.
 	self := rc.end[k].ID
 	for _, id := range rc.order {
@@ -146,8 +168,12 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 		}
 		for _, t := range rc.tails[id] {
 			if tr, ok := recs[t.mac]; ok {
-				if tc := tr.Channels[t.ch-1]; tc.Line != nil && tc.Line.On && tc.Line.Key == key && len(heads) > 0 {
-					return one{kind: ExpectInconclusive, why: fmt.Sprintf("%s is also on tail %s in this run: one head, two tails%s", name, rc.tailE[id].Name, mistake)}
+				if tc := tr.Channels[t.ch-1]; tc.Line != nil && tc.Line.On && (tc.Line.Key == key || slices.Contains(c.Twins, tc.Line.Key)) && len(heads) > 0 {
+					also := name + " is also"
+					if tc.Line.Key != key {
+						also = tc.Line.Name + ", alike to " + name + ", is"
+					}
+					return one{kind: ExpectInconclusive, why: fmt.Sprintf("%s on tail %s in this run: one head, two tails%s", also, rc.tailE[id].Name, mistake)}
 				}
 			}
 		}
@@ -157,10 +183,11 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 	}
 	switch len(heads) {
 	case 0:
-		return one{kind: ExpectNoMatch, why: fmt.Sprintf("no head is on %s%s", name, mistake)}
+		return one{kind: ExpectNoMatch, why: fmt.Sprintf("no head is on %s%s", name, mistake), either: either}
 	case 1:
 		o := *byHead[heads[0]]
 		o.why = fmt.Sprintf("both on %s%s", name, mistake)
+		o.either = either
 		return o
 	default:
 		names := make([]string, 0, len(heads))
@@ -193,7 +220,15 @@ func expectEnd(chs []chRef, rc runChannels, recs map[string]Record) Expected {
 		}
 	}
 	if noMatch == len(list) {
-		return Expected{Kind: ExpectNoMatch, Why: list[0].why}
+		either := false
+		for _, o := range list {
+			either = either || o.either
+		}
+		why := list[0].why
+		if either {
+			why += "; its load and another line's stayed level for a quarter of the capture: cannot tell is right too"
+		}
+		return Expected{Kind: ExpectNoMatch, Why: why, Either: either}
 	}
 	if noMatch > 0 {
 		return Expected{Kind: ExpectUnknown, Why: "some channels should match and some should not: the settings contradict"}
@@ -207,7 +242,15 @@ func expectEnd(chs []chRef, rc runChannels, recs map[string]Record) Expected {
 		pairs = append(pairs, o.pairs...)
 	}
 	sortPairs(pairs)
-	return Expected{Kind: ExpectMatch, Head: head, Pairs: pairs, Why: joinWhy(list)}
+	either := false
+	for _, o := range list {
+		either = either || o.either
+	}
+	why := joinWhy(list)
+	if either {
+		why += "; its load and another line's stayed level for a quarter of the capture: cannot tell is right too"
+	}
+	return Expected{Kind: ExpectMatch, Head: head, Pairs: pairs, Why: why, Either: either}
 }
 
 func label(k chRef, n int) string {

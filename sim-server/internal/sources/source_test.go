@@ -119,3 +119,54 @@ func TestThreePhaseTemplate(t *testing.T) {
 		t.Fatal("a second source with the same name")
 	}
 }
+
+func TestStepsShiftBySeed(t *testing.T) {
+	m := mk(Source{Name: "M", Load: Load{Kind: "steps", PeriodS: 10, Steps: []Step{{0, 100}, {4, 5}}}})
+	// Seeds whose shifts differ, and two with the same shift.
+	var a, b, c *Source
+	shifts := map[int]*Source{}
+	for seed := int64(1); seed < 200 && (a == nil || c == nil); seed++ {
+		l := m.Line(seed, 1)
+		if o, ok := shifts[l.StepShift()]; ok && c == nil {
+			b, c = o, l
+		} else if !ok {
+			shifts[l.StepShift()] = l
+		}
+		if a == nil && l.StepShift() != 0 {
+			a = l
+		}
+	}
+	if !Same(b, c) || Same(a, m.Line(0, 1)) {
+		t.Fatal("Same: steps instances are the same only on the same shift")
+	}
+	// A shifted instance switches at another moment, by whole twentieths.
+	shift := float64(a.StepShift()) * 10e6 / StepShifts
+	base := math.Floor(t0/10e6) * 10e6
+	for _, at := range []float64{1e6, 5e6} {
+		if a.LoadPct(base+at-shift) != m.LoadPct(base+at) {
+			t.Fatalf("at %v s: shifted %v, template %v", at/1e6, a.LoadPct(base+at-shift), m.LoadPct(base+at))
+		}
+	}
+	// Constant loads stay the same whatever the seed.
+	k := mk(Source{Name: "K", Load: Load{Kind: "constant"}})
+	if !Same(k.Line(1, 1), k.Line(2, 1)) {
+		t.Fatal("constant loads differ by seed")
+	}
+}
+
+func TestAlikeWithinSlide(t *testing.T) {
+	m := mk(Source{Name: "M", Load: Load{Kind: "steps", PeriodS: 10, Steps: []Step{{0, 100}, {4, 5}}}})
+	byShift := map[int]*Source{}
+	for seed := int64(1); len(byShift) < StepShifts && seed < 2000; seed++ {
+		l := m.Line(seed, 1)
+		byShift[l.StepShift()] = l
+	}
+	a, near, far := byShift[0], byShift[3], byShift[10] // 1.5 s and 5 s apart on 10 s
+	if !Alike(a, near, 3.75e6) || Alike(a, far, 3.75e6) || !Alike(a, byShift[18], 3.75e6) {
+		t.Fatal("alike within the slide (round the period), not beyond it")
+	}
+	f := mk(Source{Name: "F"})
+	if Alike(f.Line(1, 1), f.Line(2, 1), 3.75e6) {
+		t.Fatal("random loads are not alike by sliding")
+	}
+}
