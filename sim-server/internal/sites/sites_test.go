@@ -172,3 +172,17 @@ func TestFromCableEnds(t *testing.T) {
 		t.Fatalf("%+v", site)
 	}
 }
+
+func TestRenameSource(t *testing.T) {
+	s, _ := open(t)
+	if _, err := s.Create(Site{ExternalID: "S", Instances: []Instance{{ID: "a", Source: "F"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenameSource("F", "G"); err != nil {
+		t.Fatal(err)
+	}
+	site, _ := s.Get("S")
+	if site.Instances[0].Source != "G" || site.Instances[0].ID != "a" {
+		t.Fatalf("%+v", site.Instances[0])
+	}
+}

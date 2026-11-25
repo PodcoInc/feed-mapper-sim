@@ -5,6 +5,7 @@ import type { Site, SimDevice, SimErrors, Three } from '../api/types';
 import { lineOf, sameClamp } from '../app/clamps';
 import { useSim } from '../context/SimContext';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner, Toggle, type Tone } from '../components/ui';
+import { useConfirm } from '../components/ui/Confirm';
 
 /** A MAC no real device has: 02 (locally administered), then "SI". */
 function newMac(taken: Set<string>): string {
@@ -127,6 +128,7 @@ function NewDevice({ taken, onError }: { taken: Set<string>; onError: (e: string
 }
 
 function DeviceCard({ d, sites, onError }: { d: SimDevice; sites: Site[]; onError: (e: string | null) => void }) {
+  const confirm = useConfirm();
   const { putDevice, dropDevice, me, setDrawer } = useSim();
   const [busy, setBusy] = useState<string | null>(null);
   const [faults, setFaults] = useState<string[]>([]);
@@ -206,8 +208,8 @@ function DeviceCard({ d, sites, onError }: { d: SimDevice; sites: Site[]; onErro
             size="sm"
             className="ml-auto"
             loading={busy === 'delete'}
-            onClick={() => {
-              if (!window.confirm(`Delete the simulated device ${d.mac}? Its record on mapper-server stays.`)) return;
+            onClick={async () => {
+              if (!(await confirm({ title: `Delete the simulated device ${d.mac}?`, message: 'Its record on mapper-server stays.', confirm: 'Delete', danger: true }))) return;
               void act('delete', async () => {
                 await sim.deleteDevice(d.mac);
                 dropDevice(d.mac);

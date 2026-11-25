@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -91,6 +92,7 @@ func (s *Server) Router() *gin.Engine {
 	v1.POST("/sources/preview", s.previewDraft)
 	v1.PATCH("/sources/:name", s.patchSource)
 	v1.DELETE("/sources/:name", s.deleteSource)
+	v1.POST("/sources/:name/rename", s.renameSource)
 	v1.GET("/sources/:name/preview", s.previewSource)
 	v1.GET("/sources/trend", s.sourcesTrend)
 	v1.GET("/trace", s.trace)
@@ -322,6 +324,27 @@ func (s *Server) patchSource(c *gin.Context) {
 	}
 	src, err := s.Sources.Update(c.Param("name"), raw)
 	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, src)
+}
+
+// renameSource: {"name": new}. The source's instances on sites follow it.
+func (s *Server) renameSource(c *gin.Context) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	from := c.Param("name")
+	src, err := s.Sources.Rename(from, strings.TrimSpace(body.Name))
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	if err := s.Sites.RenameSource(from, src.Name); err != nil {
 		failFor(c, err)
 		return
 	}

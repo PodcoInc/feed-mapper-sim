@@ -7,6 +7,7 @@ import { useSim } from '../context/SimContext';
 import { useSources } from '../context/useSources';
 import { SiteRuns } from './site/SiteRuns';
 import { Workspace } from './site/Workspace';
+import { useConfirm } from '../components/ui/Confirm';
 
 const splitList = (s: string) =>
   s
@@ -98,6 +99,7 @@ export default function SiteDetailPage() {
 }
 
 function Settings({ site, onSaved, onDeleted }: { site: Site; onSaved: (s: Site) => void; onDeleted: () => void }) {
+  const confirm = useConfirm();
   const [name, setName] = useState(site.name);
   const [members, setMembers] = useState(site.members.join(', '));
   const [error, setError] = useState<string | null>(null);
@@ -116,12 +118,13 @@ function Settings({ site, onSaved, onDeleted }: { site: Site; onSaved: (s: Site)
     }
   };
   const remove = async () => {
-    if (
-      !window.confirm(
-        `Delete site ${site.external_id} from the simulator? Only the simulator's record goes: on mapper-server its domain, assignments and results stay.`,
-      )
-    )
-      return;
+    const ok = await confirm({
+      title: `Delete site ${site.external_id}?`,
+      message: "Only the simulator's record goes: on mapper-server its domain, assignments and results stay.",
+      confirm: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await sim.deleteSite(site.external_id);
       onDeleted();

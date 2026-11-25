@@ -9,12 +9,14 @@ import { type Conn, useDomain } from '../../app/useDomain';
 import { UserBar } from '../../app/UserBar';
 import { Badge, Button, Card, ErrorBanner, Spinner } from '../../components/ui';
 import { useSim } from '../../context/SimContext';
+import { useConfirm } from '../../components/ui/Confirm';
 
 /**
  * Steps 2, 6 and 8 of the app at one site, as one app user: the devices (live over the
  * WebSocket), warnings, the queue, this user's run; Run mapping, Install a device, take off.
  */
 export default function SitePage() {
+  const confirm = useConfirm();
   const { user = '', site = '' } = useParams();
   const navigate = useNavigate();
   const d = useDomain(user, site);
@@ -176,9 +178,13 @@ export default function SitePage() {
               disabled={releasable.length === 0}
               loading={busy === 'release'}
               title="POST /devices/release with every head and your own tails"
-              onClick={() => {
-                if (window.confirm(`Take off all ${releasable.length} (the heads and your tails)?`)) void act('release', () => d.api.release(releasable));
-              }}
+              onClick={() =>
+                void confirm({ title: `Take off all ${releasable.length}?`, message: 'The heads and your own tails (POST /devices/release).', confirm: 'Take off all', danger: true }).then(
+                  (ok) => {
+                    if (ok) void act('release', () => d.api.release(releasable));
+                  },
+                )
+              }
             >
               Pick up all
             </Button>
@@ -207,10 +213,13 @@ export default function SitePage() {
                 }
                 editUrl={`${installUrl}?mac=${encodeURIComponent(x.device_id)}`}
                 busy={busy === `rm:${x.device_id}`}
-                onRemove={() => {
-                  if (window.confirm(`Take off ${x.name ?? x.device_id}? (DELETE its assignment)`))
-                    void act(`rm:${x.device_id}`, () => d.api.unassign(x.device_id));
-                }}
+                onRemove={() =>
+                  void confirm({ title: `Take off ${x.name ?? x.device_id}?`, message: 'DELETE its assignment.', confirm: 'Take off', danger: true }).then(
+                    (ok) => {
+                    if (ok) void act(`rm:${x.device_id}`, () => d.api.unassign(x.device_id));
+                  },
+                  )
+                }
               />
             ))}
           </div>

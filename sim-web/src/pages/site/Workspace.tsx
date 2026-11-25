@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, sim } from '../../api/client';
 import type { Instance, ListedSource, SimDevice, Site, Slot, Terminal } from '../../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Toggle } from '../../components/ui';
+import { useConfirm } from '../../components/ui/Confirm';
 
 /**
  * A site's workspace (design §10): head and tail terminals (where cables really start and end)
@@ -79,6 +80,7 @@ const TailIcon = () => (
 );
 
 export function Workspace({ site, sources, devices, onSaved }: { site: Site; sources: ListedSource[]; devices: SimDevice[]; onSaved: (s: Site) => void }) {
+  const confirm = useConfirm();
   const [ws, setWs] = useState<WS>({ instances: site.instances, terminals: site.terminals });
   const [sel, setSel] = useState<Sel>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -180,7 +182,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     }
     setTerm(tid, { slots });
   };
-  const remove = () => {
+  const remove = async () => {
     if (!sel) return;
     if (sel.kind === 'instance') {
       change({
@@ -188,7 +190,16 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
         terminals: ws.terminals.map((t) => ({ ...t, slots: t.slots.map((s) => (s.instance === sel.id ? { ...s, instance: '', conductor: undefined } : s)) })),
       });
     } else {
-      if (installed.has(sel.id) && !window.confirm(`A device is installed on ${sel.id}. Delete the terminal anyway? Its CTs will be on nothing.`)) return;
+      if (
+        installed.has(sel.id) &&
+        !(await confirm({
+          title: `Delete terminal ${sel.id}?`,
+          message: 'A device is installed on it: its CTs will be on nothing.',
+          confirm: 'Delete',
+          danger: true,
+        }))
+      )
+        return;
       change({ ...ws, terminals: ws.terminals.filter((t) => t.id !== sel.id) });
     }
     setSel(null);

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
+import { ConfirmProvider } from './components/ui/Confirm';
 import { SimProvider } from './context/SimContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AppLayout } from './layout/AppLayout';
@@ -54,7 +55,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider>
       <SimProvider>
-        <RouterProvider router={router} />
+        <ConfirmProvider>
+          <RouterProvider router={router} />
+        </ConfirmProvider>
       </SimProvider>
     </ThemeProvider>
   </StrictMode>,

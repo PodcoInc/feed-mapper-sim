@@ -97,9 +97,6 @@ func (s *Store) List() []Listed {
 		if s.UsedBy != nil {
 			l.UsedBy = s.UsedBy(src.Name)
 		}
-		if src.Load.Kind == "constant" {
-			l.Warnings = append(l.Warnings, "a steady load: every instance of it has the same waveform, so a run cannot tell them apart")
-		}
 		out = append(out, l)
 	}
 	return out
@@ -179,6 +176,36 @@ func (s *Store) Update(name string, patch json.RawMessage) (Source, error) {
 		s.OnChange(name)
 	}
 	return next, err
+}
+
+// Rename gives a source a new name. Its instances on sites still name the
+// old one: the caller renames them too (sites.Store.RenameSource).
+func (s *Store) Rename(name, to string) (Source, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.sources[name]
+	if !ok {
+		return Source{}, ErrNotFound
+	}
+	if to == name {
+		return *cur, nil
+	}
+	if _, ok := s.sources[to]; ok {
+		return Source{}, fmt.Errorf("%w: %s", ErrExists, to)
+	}
+	next := *cur
+	next.Name = to
+	if err := next.Validate(); err != nil {
+		return Source{}, err
+	}
+	delete(s.sources, name)
+	s.sources[to] = &next
+	if err := s.save(); err != nil {
+		delete(s.sources, to)
+		s.sources[name] = cur
+		return Source{}, err
+	}
+	return next, nil
 }
 
 // Delete removes a source no channel uses.

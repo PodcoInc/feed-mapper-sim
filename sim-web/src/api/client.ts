@@ -95,6 +95,8 @@ export const sim = {
   updateSource: (name: string, patch: Partial<SignalSource>) =>
     call<SignalSource>('PATCH', `/sim/v1/sources/${encodeURIComponent(name)}`, patch),
   deleteSource: (name: string) => call<void>('DELETE', `/sim/v1/sources/${encodeURIComponent(name)}`),
+  /** Its instances on sites follow the new name. */
+  renameSource: (name: string, to: string) => call<SignalSource>('POST', `/sim/v1/sources/${encodeURIComponent(name)}/rename`, { name: to }),
   /** Parameters not saved yet, as they are being edited. */
   previewDraft: (src: Partial<SignalSource>, o: PreviewOpts) => call<SourcePreview>('POST', `/sim/v1/sources/preview?${previewQuery(o)}`, src),
   /** An instance of a saved source. */

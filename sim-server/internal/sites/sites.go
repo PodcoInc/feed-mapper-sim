@@ -277,6 +277,31 @@ func (s *Store) Update(id string, p Patch) (Site, error) {
 	return clone(&next), nil
 }
 
+// RenameSource makes every instance of a source on every site name it by its
+// new name. Instances keep their ids, numbers and seeds: they are the same
+// lines.
+func (s *Store) RenameSource(from, to string) error {
+	s.mu.Lock()
+	changed := false
+	for _, st := range s.sites {
+		for i := range st.Instances {
+			if st.Instances[i].Source == from {
+				st.Instances[i].Source = to
+				changed = true
+			}
+		}
+	}
+	var err error
+	if changed {
+		err = s.save()
+	}
+	s.mu.Unlock()
+	if changed && s.OnChange != nil {
+		go s.OnChange()
+	}
+	return err
+}
+
 // Delete removes the site from the sim-server only: mapper-server's domain,
 // assignments and results stay.
 func (s *Store) Delete(id string) error {

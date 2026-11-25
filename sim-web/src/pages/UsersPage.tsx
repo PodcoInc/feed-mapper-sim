@@ -4,6 +4,7 @@ import { errorText, sim } from '../api/client';
 import type { AppUser, Site } from '../api/types';
 import { left, useNow } from '../app/UserBar';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner, Toggle } from '../components/ui';
+import { useConfirm } from '../components/ui/Confirm';
 
 /**
  * The app users the simulator acts as, and their tokens (lifetime, auto renew, which domains).
@@ -169,6 +170,7 @@ function NewUser({ onDone }: { onDone: () => void }) {
 }
 
 function UserCard({ u, sites, onChange }: { u: AppUser; sites: Site[]; onChange: () => void }) {
+  const confirm = useConfirm();
   const now = useNow();
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -210,9 +212,13 @@ function UserCard({ u, sites, onChange }: { u: AppUser; sites: Site[]; onChange:
             <Button
               size="xs"
               variant="ghost"
-              onClick={() => {
-                if (window.confirm(`Forget ${u.name}? Their runs and tails on mapper-server stay.`)) void act(() => sim.deleteUser(u.id));
-              }}
+              onClick={() =>
+                void confirm({ title: `Forget ${u.name}?`, message: 'Their runs and tails on mapper-server stay.', confirm: 'Forget', danger: true }).then(
+                  (ok) => {
+                    if (ok) void act(() => sim.deleteUser(u.id));
+                  },
+                )
+              }
             >
               Forget
             </Button>

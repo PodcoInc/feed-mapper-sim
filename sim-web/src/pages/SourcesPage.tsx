@@ -7,6 +7,7 @@ import { useSources } from '../context/useSources';
 import { Clock, useFeeds, type Fetch } from './sources/live';
 import { CaptureView } from './sources/CaptureView';
 import { COMPONENT_COLORS, RmsScope, SERIES_COLORS, Spark, WaveScope, type Series } from './sources/Scopes';
+import { useConfirm } from '../components/ui/Confirm';
 
 /**
  * Signal sources (design §10): templates of a line's current. A list on the left, each with its
@@ -137,9 +138,9 @@ const LOADS: { kind: SourceLoad['kind']; label: string; icon: string; why: strin
     kind: 'steps',
     label: 'Steps',
     icon: '0,4 15,4 15,17 30,17 30,4 45,4 45,17 60,17',
-    apart: true,
-    says: 'Instances can be told apart only if they switch over 3.75 s apart',
-    why: "each instance's seed shifts its steps by a twentieth of the period or more; but the server slides captures up to 3.75 s (5 s captures, a quarter left overlapping) to line them up, so instances switching closer than that look the same. A big, regular swing, like a compressor or pump switching on and off.",
+    apart: false,
+    says: 'Lines of this source: often indistinguishable',
+    why: "each line's seed shifts its steps by a twentieth of the period or more, but the server slides captures up to 3.75 s (5 s captures, a quarter left overlapping) to line them up, so lines switching closer than that look the same; and where both stay level for 1.25 s or more, the server may compare only that, where nothing tells them apart. A big, regular swing, like a compressor or pump switching on and off.",
   },
 ];
 
@@ -324,7 +325,7 @@ export default function SourcesPage() {
               }}
             />
           ) : chosen ? (
-            <Editor key={chosen.name} s={chosen} all={sources} seedOf={seedOf} onChanged={reload} onDeleted={() => (reload(), setParams({}))} onError={setError} />
+            <Editor key={chosen.name} s={chosen} all={sources} seedOf={seedOf} onChanged={reload} onDeleted={() => (reload(), setParams({}))} onRenamed={(n) => (reload(), setParams({ s: n }))} onError={setError} />
           ) : null}
         </div>
       )}
@@ -338,6 +339,7 @@ function Editor({
   seedOf,
   onChanged,
   onDeleted,
+  onRenamed,
   onError,
 }: {
   s: ListedSource;
@@ -345,8 +347,10 @@ function Editor({
   seedOf: (name: string) => number;
   onChanged: () => void;
   onDeleted: () => void;
+  onRenamed: (name: string) => void;
   onError: (e: string | null) => void;
 }) {
+  const confirm = useConfirm();
   const [draft, setDraft] = useState<Draft>(() => draftOf(s));
   const [busy, setBusy] = useState<string | null>(null);
   const [show, setShow] = useState<'one' | 'three' | 'beside'>('one');
@@ -449,7 +453,8 @@ function Editor({
   const loadInfo = LOADS.find((x) => x.kind === L.kind)!;
   // Steps instances lie at most half a period apart (round the period): within the server's slide
   // (3.75 s of a 5 s capture), none can be told apart.
-  const stepsNeverApart = L.kind === 'steps' && (L.period_s ?? 10) / 2 <= 3.75;
+  const stepsNeverApart =
+    L.kind === 'steps' && ((L.period_s ?? 10) / 2 <= 3.75 || new Set((L.steps ?? []).map((x) => x.pct)).size <= 1);
   // The parts can be drawn for one curve only: one instance (L1 of a three-phase one).
   const showParts = parts && show === 'one' && shown.harmonics.length > 0;
   const thd = thdOf(draft.harmonics);
@@ -458,7 +463,7 @@ function Editor({
     <Card
       header={
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-base font-semibold text-gray-900 dark:text-white">{s.name}</span>
+          <SourceName name={s.name} dirty={dirty} onRename={(to) => sim.renameSource(s.name, to).then(() => onRenamed(to))} />
           {s.phases === 3 && <Badge tone="violet">3-phase</Badge>}
           {dirty && <Badge tone="warning">not saved: devices still read the saved one</Badge>}
           <span className="text-xs text-gray-500 dark:text-gray-400">{s.used_by.length ? `on ${s.used_by.join(', ')}` : 'no instance yet'}</span>
@@ -475,7 +480,13 @@ function Editor({
               disabled={s.used_by.length > 0}
               title={s.used_by.length > 0 ? 'Sites have instances of it: delete them first' : undefined}
               loading={busy === 'delete'}
-              onClick={() => window.confirm(`Delete the source ${s.name}?`) && void act('delete', () => sim.deleteSource(s.name), onDeleted)}
+              onClick={() =>
+                void confirm({ title: `Delete the source ${s.name}?`, confirm: 'Delete', danger: true }).then(
+                  (ok) => {
+                    if (ok) void act('delete', () => sim.deleteSource(s.name), onDeleted);
+                  },
+                )
+              }
             >
               Delete
             </Button>
@@ -491,11 +502,11 @@ function Editor({
       <div className="mb-3 space-y-2">
         {previewError && <ErrorBanner>Cannot show these parameters: {previewError}</ErrorBanner>}
         <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-          Show
+          Draw on the charts
           <select className={`${inputClass} py-1 text-xs`} value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
-            <option value="one">one instance{draft.phases > 1 ? ' (L1–L3)' : ''}</option>
-            <option value="three">three instances: how much they differ</option>
-            <option value="beside">beside another source…</option>
+            <option value="one">this source (one line{draft.phases > 1 ? ': L1–L3' : ''})</option>
+            <option value="three">three lines of it (seeds 1–3): how much they differ</option>
+            <option value="beside">this source next to another…</option>
           </select>
           {show === 'beside' && (
             <select className={`${inputClass} py-1 text-xs`} value={beside} onChange={(e) => setBeside(e.target.value)}>
@@ -623,7 +634,7 @@ function Editor({
               <span className="ml-auto" />
               <label
                 className={['flex items-center gap-1.5', draft.harmonics.length && show === 'one' ? '' : 'opacity-50'].join(' ')}
-                title={draft.harmonics.length ? (show === 'one' ? 'Draw the fundamental and each harmonic under the waveform' : 'With one instance only') : 'No harmonics: the waveform is the fundamental alone'}
+                title={draft.harmonics.length ? (show === 'one' ? 'Draw the fundamental and each harmonic under the waveform' : 'Only when drawing this source alone (one line)') : 'No harmonics: the waveform is the fundamental alone'}
               >
                 <input type="checkbox" checked={parts} disabled={!draft.harmonics.length || show !== 'one'} onChange={(e) => setParts(e.target.checked)} />
                 Show components
@@ -704,11 +715,16 @@ function Editor({
                 <p className="mt-1.5 text-xs">
                   <span
                     className={['cursor-help', loadInfo.apart && !stepsNeverApart ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'].join(' ')}
-                    title={loadInfo.why.charAt(0).toUpperCase() + loadInfo.why.slice(1)}
+                    title={`Each drop of this source on a site's workspace is another line (#1, #2…): whether the server can tell two of them apart in a run. ${
+                      stepsNeverApart
+                        ? new Set((L.steps ?? []).map((x) => x.pct)).size <= 1
+                          ? 'Its steps are all at one level: a steady load, in effect.'
+                          : 'On a period this short they switch less than 3.75 s apart, within the server’s slide.' : loadInfo.why.charAt(0).toUpperCase() + loadInfo.why.slice(1)
+                    }`}
                   >
                     {stepsNeverApart
-                      ? 'Instances cannot be told apart: on a period this short they switch less than 3.75 s apart'
-                      : (loadInfo.says ?? (loadInfo.apart ? 'Instances can be told apart' : 'Instances cannot be told apart'))}
+                      ? 'Lines of this source: indistinguishable'
+                      : (loadInfo.says ?? (loadInfo.apart ? 'Lines of this source: distinguishable' : 'Lines of this source: indistinguishable'))}
                   </span>
                 </p>
               </div>
@@ -990,6 +1006,72 @@ function Legend({ series }: { series: Series[] }) {
         </span>
       ))}
     </div>
+  );
+}
+
+/**
+ * A source's name, and renaming it: its instances on sites follow (their lines stay the same). Not
+ * while there are changes not saved: the editor starts afresh under the new name.
+ */
+function SourceName({ name, dirty, onRename }: { name: string; dirty: boolean; onRename: (to: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async () => {
+    const to = text.trim();
+    if (!to || to === name) {
+      setEditing(false);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await onRename(to);
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  };
+  if (!editing)
+    return (
+      <span className="flex items-center gap-2">
+        <span className="text-base font-semibold text-gray-900 dark:text-white">{name}</span>
+        <button
+          type="button"
+          className="cursor-pointer text-xs text-brand-600 hover:underline disabled:cursor-not-allowed disabled:text-gray-400 disabled:no-underline dark:text-brand-400"
+          disabled={dirty}
+          title={dirty ? 'Save or undo the changes first' : 'Rename: its lines on sites follow'}
+          onClick={() => {
+            setText(name);
+            setError(null);
+            setEditing(true);
+          }}
+        >
+          Rename
+        </button>
+      </span>
+    );
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <input
+        className={`${inputClass} w-48 py-1 font-mono`}
+        value={text}
+        autoFocus
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') void submit();
+          if (e.key === 'Escape') setEditing(false);
+        }}
+      />
+      <Button size="xs" loading={busy} onClick={() => void submit()}>
+        Save name
+      </Button>
+      <Button size="xs" variant="secondary" onClick={() => setEditing(false)}>
+        Cancel
+      </Button>
+      {error && <span className="text-xs text-error-600 dark:text-error-400">{error}</span>}
+    </span>
   );
 }
 

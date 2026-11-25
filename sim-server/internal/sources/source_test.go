@@ -170,3 +170,10 @@ func TestAlikeWithinSlide(t *testing.T) {
 		t.Fatal("random loads are not alike by sliding")
 	}
 }
+
+func TestStepsOneLevelIsConstant(t *testing.T) {
+	one := mk(Source{Name: "O", Load: Load{Kind: "steps", PeriodS: 8, Steps: []Step{{0, 100}}}})
+	if !Same(one.Line(1, 1), one.Line(99, 1)) {
+		t.Fatal("steps at one level differ by seed")
+	}
+}

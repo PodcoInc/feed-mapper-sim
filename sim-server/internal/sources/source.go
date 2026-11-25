@@ -221,9 +221,10 @@ func (s *Source) LoadPct(tUs float64) float64 {
 const StepShifts = 20
 
 // StepShift is which part of the period an instance's steps are shifted by
-// (0 without a seed: the template itself).
+// (0 without a seed: the template itself; 0 when the steps never change the
+// level, so shifting them changes nothing).
 func (s *Source) StepShift() int {
-	if s.Load.Kind != "steps" || s.Load.Seed == 0 {
+	if s.Load.Kind != "steps" || s.Load.Seed == 0 || s.stepsLevel() {
 		return 0
 	}
 	return int(hash64(s.seedKey(), 0x5e) % StepShifts)
@@ -315,4 +316,15 @@ func Alike(a, b *Source, lagUs float64) bool {
 	period := a.Load.PeriodS * 1e6
 	d := math.Abs(float64(a.StepShift()-b.StepShift())) * period / StepShifts
 	return math.Min(d, period-d) <= lagUs
+}
+
+// stepsLevel: a steps load whose steps are all at one level (a constant
+// load, in effect).
+func (s *Source) stepsLevel() bool {
+	for _, st := range s.Load.Steps {
+		if st.Pct != s.Load.Steps[0].Pct {
+			return false
+		}
+	}
+	return true
 }
