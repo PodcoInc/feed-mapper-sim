@@ -2,7 +2,7 @@ import { useEffect, useRef, type MutableRefObject } from 'react';
 import { sampleAt, type Clock, type Feed } from './live';
 
 /** Series colours, as the line charts elsewhere. */
-export const SERIES_COLORS = ['var(--color-brand-500)', 'var(--color-warning-500)', 'var(--color-success-500)', '#ee46bc'];
+export const SERIES_COLORS = ['#465fff', '#f79009', '#12b76a', '#ee46bc'];
 
 /** One curve: conductor `line` of feed `feed`. */
 export interface Series {
@@ -48,13 +48,17 @@ function axes(c: HTMLCanvasElement, g: CanvasRenderingContext2D, w: number, h: n
   g.fillText(note, w - PAD.r - g.measureText(note).width, h - 4);
 }
 
-function useFrame(draw: () => void) {
+function useFrame(draw: () => void, everyMs = 0) {
   const fn = useRef(draw);
   fn.current = draw;
   useEffect(() => {
     let id = 0;
-    const loop = () => {
-      fn.current();
+    let last = 0;
+    const loop = (t: number) => {
+      if (t - last >= everyMs) {
+        last = t;
+        fn.current();
+      }
       id = requestAnimationFrame(loop);
     };
     id = requestAnimationFrame(loop);

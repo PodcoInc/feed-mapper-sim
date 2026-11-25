@@ -4,8 +4,8 @@ import type { SourcePreview } from '../../api/types';
 
 /**
  * Live data for the scopes: a line's current is a function of time, so the sim-server can be asked
- * for any stretch of it. A feed keeps the waveform a little ahead of the moment shown (in chunks of
- * 500 ms) and the RMS of each cycle over the last 30 s, and asks for more as time goes on.
+ * for any stretch of it. A feed keeps the waveform of the last 5 s and a little ahead of the moment
+ * shown (more comes in chunks of 500 ms), and the RMS of each cycle over the last 30 s.
  */
 
 export type Fetch = (o: PreviewOpts) => Promise<SourcePreview>;
@@ -45,6 +45,8 @@ export class Clock {
 
 const HISTORY_US = 30e6;
 const CHUNK_MS = 500;
+/** The waveform kept behind the moment shown: the capture view's 5 s. */
+export const CAPTURE_US = 5e6;
 
 function addRms(f: Feed, p: SourcePreview, from: number) {
   const n = p.lines[0]?.rms.length ?? 0;
@@ -63,12 +65,15 @@ async function step(f: Feed, clock: Clock) {
       addRms(f, await f.fetch({ ms: HISTORY_US / 1000, from, waveMs: 0 }), from);
       f.rmsEnd = real;
     } else if (f.waveEnd < sim + 300e3 || f.waveEnd > sim + 3e6) {
-      // The waveform, a little ahead of the moment shown; start again after a jump.
-      const from = f.waveEnd > sim - 1e6 && f.waveEnd <= sim + 3e6 ? f.waveEnd : sim - 200e3;
-      if (from !== f.waveEnd) f.chunks = [];
-      const p = await f.fetch({ ms: CHUNK_MS, from, waveMs: CHUNK_MS });
+      // The waveform, a little ahead of the moment shown; after a jump (or at the start), the
+      // last 5 s with it.
+      const going = f.waveEnd > sim - 1e6 && f.waveEnd <= sim + 3e6;
+      const from = going ? f.waveEnd : sim - CAPTURE_US;
+      const ms = going ? CHUNK_MS : CAPTURE_US / 1000 + CHUNK_MS;
+      if (!going) f.chunks = [];
+      const p = await f.fetch({ ms, from, waveMs: ms });
       f.chunks.push({ from, hz: p.wave_hz, lines: p.lines.map((l) => l.wave) });
-      f.waveEnd = from + CHUNK_MS * 1000;
+      f.waveEnd = from + ms * 1000;
       if (Math.abs(from - f.rmsEnd) < 50e3) {
         addRms(f, p, from);
         f.rmsEnd = f.waveEnd;
@@ -84,7 +89,7 @@ async function step(f: Feed, clock: Clock) {
   } finally {
     f.busy = false;
   }
-  const keepWave = sim - 2e6;
+  const keepWave = sim - CAPTURE_US - 1e6;
   f.chunks = f.chunks.filter((c) => c.from + (c.lines[0]?.length ?? 0) * (1e6 / c.hz) > keepWave);
   const keepRms = real - HISTORY_US - 1e6;
   if (f.rms.length && f.rms[0].t < keepRms) f.rms = f.rms.filter((r) => r.t >= keepRms);
@@ -121,4 +126,29 @@ export function useFeeds(key: string, fetches: Fetch[], freq: number, clock: Clo
     return () => window.clearInterval(t);
   }, [key, freq, clock]);
   return feeds;
+}
+
+/**
+ * The highest and lowest value of conductor k in each of `columns` equal slices of [from, to): how
+ * a long stretch of waveform is drawn (its outline is the load). NaN where there is no data.
+ */
+export function envelope(f: Feed, k: number, from: number, to: number, columns: number): { lo: Float64Array; hi: Float64Array } {
+  const lo = new Float64Array(columns).fill(NaN);
+  const hi = new Float64Array(columns).fill(NaN);
+  const per = (to - from) / columns;
+  for (const c of f.chunks) {
+    const line = c.lines[k];
+    if (!line) continue;
+    const dt = 1e6 / c.hz;
+    const i0 = Math.max(0, Math.ceil((from - c.from) / dt));
+    const i1 = Math.min(line.length, Math.ceil((to - c.from) / dt));
+    for (let i = i0; i < i1; i++) {
+      const col = Math.floor((c.from + i * dt - from) / per);
+      if (col < 0 || col >= columns) continue;
+      const v = line[i];
+      if (!(v >= lo[col])) lo[col] = Number.isNaN(lo[col]) ? v : Math.min(lo[col], v);
+      if (!(v <= hi[col])) hi[col] = Number.isNaN(hi[col]) ? v : Math.max(hi[col], v);
+    }
+  }
+  return { lo, hi };
 }

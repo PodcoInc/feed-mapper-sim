@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { Harmonic, ListedSource, SignalSource, SourceLoad, SourcesTrend } from '../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../components/ui';
 import { useSources } from '../context/useSources';
 import { Clock, useFeeds, type Fetch } from './sources/live';
+import { CaptureView } from './sources/CaptureView';
 import { RmsScope, SERIES_COLORS, Spark, WaveScope, type Series } from './sources/Scopes';
 
 /**
@@ -464,17 +465,40 @@ function Editor({
             why={`Extra frequencies on top of the ${draft.freq_hz} Hz sine: electronics and drives bend the waveform. They change its shape, not how it moves over time.`}
           >
             {draft.harmonics.length === 0 && <p className="text-xs text-gray-500">none: a clean sine</p>}
-            {draft.harmonics.map((h, i) => (
-              <div key={i} className="mb-1.5 flex items-center gap-1.5 text-xs">
-                order
-                <SmallNum value={h.order} min={2} max={25} onChange={(v) => setDraft({ ...draft, harmonics: draft.harmonics.map((x, j) => (j === i ? { ...x, order: v } : x)) })} />
-                at
-                <SmallNum value={h.pct} min={0} max={100} onChange={(v) => setDraft({ ...draft, harmonics: draft.harmonics.map((x, j) => (j === i ? { ...x, pct: v } : x)) })} />%
-                <button type="button" className="cursor-pointer px-1 text-gray-500 hover:text-error-500" onClick={() => setDraft({ ...draft, harmonics: draft.harmonics.filter((_, j) => j !== i) })} aria-label="Remove">
-                  ✕
-                </button>
+            {draft.harmonics.length > 0 && (
+              <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+                <b>order</b>: how many times {draft.freq_hz} Hz (1 is the sine itself, so from 2) · <b>%</b>: its size against the sine · <b>phase</b>: where it
+                sits on the sine, which turns the peaks pointed or flat.
+              </p>
+            )}
+            {draft.harmonics.length > 0 && (
+              <div className="grid grid-cols-[3.5rem_4rem_3.5rem_3.5rem_auto] items-center gap-x-1.5 gap-y-1 text-xs">
+                <span className="text-gray-500">Order</span>
+                <span />
+                <span className="text-gray-500">%</span>
+                <span className="text-gray-500">Phase °</span>
+                <span />
+                {draft.harmonics.map((h, i) => {
+                  const set = (p: Partial<Harmonic>) => setDraft({ ...draft, harmonics: draft.harmonics.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+                  return (
+                    <Fragment key={i}>
+                      <SmallNum value={h.order} min={2} max={25} onChange={(v) => set({ order: Math.round(v) })} />
+                      <span className="font-mono text-gray-500">= {Math.round(h.order * draft.freq_hz)} Hz</span>
+                      <SmallNum value={h.pct} min={0} max={100} step={5} onChange={(v) => set({ pct: v })} />
+                      <SmallNum value={h.phase_deg} min={-360} max={360} step={15} onChange={(v) => set({ phase_deg: v })} />
+                      <button type="button" className="cursor-pointer justify-self-start px-1 text-gray-500 hover:text-error-500" onClick={() => setDraft({ ...draft, harmonics: draft.harmonics.filter((_, j) => j !== i) })} aria-label="Remove">
+                        ✕
+                      </button>
+                      {h.order % 2 === 0 && (
+                        <p className="col-span-5 text-warning-700 dark:text-warning-400">
+                          Even orders are rare in practice: they make the positive and negative halves differ (a fault, or half-wave rectifying).
+                        </p>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </div>
-            ))}
+            )}
             <div className="mt-2 flex flex-wrap gap-1.5">
               <Chip onClick={() => setDraft({ ...draft, harmonics: [...draft.harmonics, { order: draft.harmonics.length ? draft.harmonics[draft.harmonics.length - 1].order + 2 : 3, pct: 10, phase_deg: 0 }] })}>
                 + add
@@ -556,6 +580,9 @@ function Editor({
           </div>
           {show === 'three' && L.kind !== 'random' && <p className="text-xs text-warning-700 dark:text-warning-400">Not a varying load: the three instances lie on top of each other.</p>}
         </div>
+      </div>
+      <div className="mt-5">
+        <CaptureView feeds={feeds} series={series} clock={clock} peak={peak} resetKey={key} />
       </div>
     </Card>
   );
@@ -741,7 +768,8 @@ function Num({ label, value, step, onChange }: { label: string; value: number; s
   );
 }
 
-function SmallNum({ value, min, max, onChange }: { value: number; min: number; max: number; onChange: (v: number) => void }) {
+/** A small number that takes effect as it is typed, once it is a number within min–max. */
+function SmallNum({ value, min, max, step = 1, onChange }: { value: number; min: number; max: number; step?: number; onChange: (v: number) => void }) {
   const [text, setText] = useState(String(value));
   useEffect(() => {
     if (Number(text) !== value) setText(String(value));
@@ -752,12 +780,13 @@ function SmallNum({ value, min, max, onChange }: { value: number; min: number; m
       type="number"
       min={min}
       max={max}
-      className={`${inputClass} w-16 !px-1.5 !py-0.5`}
+      step={step}
+      className={`${inputClass} w-full !px-1.5 !py-0.5`}
       value={text}
       onChange={(e) => {
         setText(e.target.value);
         const n = Number(e.target.value);
-        if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(n);
+        if (e.target.value.trim() !== '' && Number.isFinite(n) && n >= min && n <= max) onChange(n);
       }}
       onBlur={() => setText(String(value))}
     />

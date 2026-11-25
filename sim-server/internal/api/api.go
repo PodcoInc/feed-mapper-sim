@@ -338,7 +338,7 @@ func (s *Server) deleteSource(c *gin.Context) {
 
 // previewSource: every conductor of an instance with ?seed= (default 1), over
 // ?ms= (default 1000, at most 60000) from ?from= (µs since the epoch; default
-// now); the waveform over the first ?wave_ms= (default 200, at most 2000).
+// now); the waveform over the first ?wave_ms= (default 200, at most 6000).
 func (s *Server) previewSource(c *gin.Context) {
 	src := s.Sources.Get(c.Param("name"))
 	if src == nil {
@@ -370,8 +370,8 @@ func (s *Server) preview(c *gin.Context, src *sources.Source) {
 	ms, from, seed, waveMs := 1000, simdevice.NowUs(), int64(1), 200
 	if v := c.Query("wave_ms"); v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 || n > 2000 {
-			fail(c, http.StatusBadRequest, "sim_query_invalid", "wave_ms is 0–2000")
+		if err != nil || n < 0 || n > 6000 {
+			fail(c, http.StatusBadRequest, "sim_query_invalid", "wave_ms is 0–6000")
 			return
 		}
 		waveMs = n
