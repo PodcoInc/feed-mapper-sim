@@ -30,7 +30,7 @@ function snapshot(feeds: Feed[], series: Series[], to: number): uPlot.AlignedDat
 /** Highest and lowest per slice over the 5 s: the overview's outline. */
 function outline(feeds: Feed[], series: Series[], to: number): uPlot.AlignedData {
   const from = to - CAPTURE_US;
-  const cols = 600;
+  const cols = 200; // each slice longer than a mains cycle, so the outline is smooth
   const x = Array.from({ length: cols }, (_, i) => (from + ((i + 0.5) * CAPTURE_US) / cols) / 1e6);
   const out: (number | null)[][] = [];
   for (const s of series) {
@@ -81,9 +81,11 @@ export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: M
     <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <b className="text-sm">As captured</b>
-        <span className="text-gray-500 dark:text-gray-400">
-          every instant over the last 5 s, 4000 a second: what a device uploads in a run and the server compares. Its outline is the load; drag across the chart to
-          zoom in down to single cycles.
+        <span
+          className="cursor-help text-gray-500 dark:text-gray-400"
+          title="Every instant over the last 5 s, 4000 a second: what a device uploads in a run and the server compares. Its outline is the load."
+        >
+          last 5 s, 4000 samples a second · drag to zoom
         </span>
         <span className="ml-auto flex items-center gap-2">
           {paused ? <span className="text-gray-500">paused</span> : <span className="text-success-600 dark:text-success-400">live, taken every second</span>}

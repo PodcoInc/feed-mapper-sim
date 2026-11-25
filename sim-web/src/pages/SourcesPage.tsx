@@ -436,9 +436,35 @@ function Editor({
           {w}
         </p>
       ))}
-      <div className="grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
-        <div className="space-y-3">
-          <Section title="Size and frequency" why="How big the current is (RMS amps, before the load swings) and the mains frequency.">
+      <div className="mb-3 space-y-2">
+        {previewError && <ErrorBanner>Cannot show these parameters: {previewError}</ErrorBanner>}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+          Show
+          <select className={`${inputClass} py-1 text-xs`} value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
+            <option value="one">one instance{draft.phases > 1 ? ' (L1–L3)' : ''}</option>
+            <option value="three">three instances: how much they differ</option>
+            <option value="beside">beside another source…</option>
+          </select>
+          {show === 'beside' && (
+            <select className={`${inputClass} py-1 text-xs`} value={beside} onChange={(e) => setBeside(e.target.value)}>
+              <option value="">—</option>
+              {all
+                .filter((x) => x.name !== s.name)
+                .map((x) => (
+                  <option key={x.name} value={x.name}>
+                    {x.name}
+                  </option>
+                ))}
+            </select>
+          )}
+          <span className="text-gray-500 dark:text-gray-400">the line itself, before any device&apos;s measurement error{dirty ? '; showing the changes not saved yet' : ''}</span>
+        </div>
+        {show === 'three' && L.kind !== 'random' && <p className="text-xs text-warning-700 dark:text-warning-400">Not a varying load: the three instances lie on top of each other.</p>}
+      </div>
+      {/* Each group of parameters, then the chart it shows in, full width. */}
+      <div className="space-y-3">
+        <div className="grid items-start gap-3 lg:grid-cols-2">
+          <Section n={1} title="Waveform: sine">
             <div className="flex flex-wrap items-end gap-3">
               <Num label="Base current (A rms, at 100 % load)" value={draft.rms_a} step={1} onChange={(v) => setDraft({ ...draft, rms_a: v })} />
               <Num label="Frequency (Hz)" value={draft.freq_hz} step={0.01} onChange={(v) => setDraft({ ...draft, freq_hz: v })} />
@@ -451,110 +477,32 @@ function Editor({
                 </select>
               </label>
             </div>
-            <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
-              <b>Actual:</b> {actualText(draft)}
-            </p>
-            {actualLow(draft) < 2 && (
-              <p className="mt-1 text-xs text-warning-700 dark:text-warning-400">Under 2 A the server does not compare: at its lowest this line reads as no current.</p>
-            )}
           </Section>
-          <Section title="How the load rises and falls" why="The most important part: the server tells lines apart by how their current moves over time.">
-            <div className="mb-2 flex gap-2">
-              {LOADS.map((l) => (
-                <button
-                  key={l.kind}
-                  type="button"
-                  onClick={() =>
-                    setDraft({
-                      ...draft,
-                      load:
-                        l.kind === 'random'
-                          ? { kind: 'random', slot_ms: 200, min_pct: 30, max_pct: 170 }
-                          : l.kind === 'steps'
-                            ? { kind: 'steps', period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 5 }] }
-                            : { kind: 'constant' },
-                    })
-                  }
-                  className={[
-                    'flex-1 cursor-pointer rounded-xl border px-2 pt-1.5 pb-1 text-xs',
-                    L.kind === l.kind ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-400' : 'border-gray-300 dark:border-gray-700',
-                  ].join(' ')}
-                >
-                  {l.label}
-                  <svg viewBox="0 0 60 20" className="mt-1 block h-5 w-full">
-                    <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={l.icon} />
-                  </svg>
-                </button>
-              ))}
-            </div>
-            <p className="mb-2 text-xs">
-              <span className={loadInfo.apart ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'}>
-                {loadInfo.apart ? 'Instances can be told apart' : 'Instances cannot be told apart'}
-              </span>
-              : {loadInfo.why}
-            </p>
-            {L.kind === 'random' && (
-              <>
-                <div className="flex flex-wrap items-end gap-3">
-                  <Num label="A new level every (ms)" value={L.slot_ms ?? 200} step={50} onChange={(v) => setLoad({ slot_ms: v })} />
-                  <Num label="From (%)" value={L.min_pct ?? 30} step={5} onChange={(v) => setLoad({ min_pct: v })} />
-                  <Num label="To (%)" value={L.max_pct ?? 170} step={5} onChange={(v) => setLoad({ max_pct: v })} />
-                </div>
-                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                  Every {L.slot_ms ?? 200} ms the load moves to a new random level between {L.min_pct ?? 30} % and {L.max_pct ?? 170} % of {draft.rms_a} A, smoothly.
-                  Shorter steps and a wider range make lines easier to tell apart.
-                </p>
-              </>
-            )}
-            {L.kind === 'steps' && (
-              <div className="flex flex-wrap items-end gap-3">
-                <Num label="Repeats every (s)" value={L.period_s ?? 10} step={1} onChange={(v) => setLoad({ period_s: v })} />
-                <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-                  Steps (at s : %, …)
-                  <input
-                    key={JSON.stringify(L.steps)}
-                    className={`${inputClass} w-48 font-mono`}
-                    defaultValue={(L.steps ?? []).map((st) => `${st.at_s}:${st.pct}`).join(', ')}
-                    onBlur={(e) =>
-                      setLoad({
-                        steps: e.target.value
-                          .split(',')
-                          .map((p) => p.split(':').map((x) => Number(x.trim())))
-                          .filter((p) => p.length === 2 && p.every(Number.isFinite))
-                          .map(([at_s, pct]) => ({ at_s, pct })),
-                      })
-                    }
-                  />
-                </label>
-              </div>
-            )}
-            {L.kind === 'constant' && <p className="text-xs text-gray-500">Always {draft.rms_a} A.</p>}
-          </Section>
-          <Section
-            title="Waveform shape (harmonics)"
-            why={`Extra frequencies on top of the ${draft.freq_hz} Hz sine: electronics and drives bend the waveform. They change its shape, not how it moves over time.`}
-          >
+          <Section n={2} title="Waveform: harmonics">
             {draft.harmonics.length === 0 && <p className="text-xs text-gray-500">none: a clean sine</p>}
-            <p className="mb-2 text-xs">
-              <b>THD {thd.toFixed(0)} %</b>
-              <span className="text-gray-500 dark:text-gray-400">
-                {' '}
-                (total harmonic distortion: all harmonics together against the fundamental, √(sum of %²). A sine is 0 %; electronics often 80–120 %, drives
-                about 25–40 %.)
-              </span>
-            </p>
             {draft.harmonics.length > 0 && (
-              <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
-                <b>order</b>: how many times {draft.freq_hz} Hz (1 is the sine itself, so from 2) · <b>%</b>: its size against the sine · <b>phase</b>: where it
-                sits on the sine, which turns the peaks pointed or flat.
+              <p
+                className="mb-2 w-fit cursor-help text-xs font-semibold"
+                title="Total harmonic distortion: all harmonics together against the sine, √(sum of %²). A sine is 0 %; electronics often 80–120 %, drives about 25–40 %."
+              >
+                THD {thd.toFixed(0)} %
+                <span className="ml-2 font-mono font-normal text-gray-500 dark:text-gray-400">
+                  = √({draft.harmonics.map((h) => `${h.pct}²`).join(' + ')}) = √{Math.round(draft.harmonics.reduce((a, h) => a + h.pct * h.pct, 0))}
+                </span>
               </p>
             )}
             {draft.harmonics.length > 0 && (
               <div className="grid grid-cols-[3.5rem_4rem_3.5rem_3.5rem_auto] items-center gap-x-1.5 gap-y-1 text-xs">
-                <span className="text-gray-500">Order</span>
+                <span className="cursor-help text-gray-500" title={`How many times ${draft.freq_hz} Hz (1 is the sine itself, so from 2)`}>
+                  Order
+                </span>
                 <span />
-                <span className="text-gray-500">%</span>
-                <span className="text-gray-500">Phase °</span>
+                <span className="cursor-help text-gray-500" title="Its size against the sine">
+                  %
+                </span>
+                <span className="cursor-help text-gray-500" title="Where it sits on the sine: turns the peaks pointed or flat">
+                  Phase °
+                </span>
                 <span />
                 {draft.harmonics.map((h, i) => {
                   const set = (p: Partial<Harmonic>) => setDraft({ ...draft, harmonics: draft.harmonics.map((x, j) => (j === i ? { ...x, ...p } : x)) });
@@ -589,8 +537,6 @@ function Editor({
             </div>
           </Section>
         </div>
-        <div className="min-w-0 space-y-3">
-          {previewError && <ErrorBanner>Cannot show these parameters: {previewError}</ErrorBanner>}
           <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <b className="text-sm">Waveform</b>
@@ -624,7 +570,7 @@ function Editor({
               )}
             </div>
             <div className="mt-1.5">
-              <WaveScope feeds={feeds} series={series} clock={clock} freq={shown.freq_hz} peak={peak} steady={steady} components={showParts ? shown.harmonics : null} />
+              <WaveScope feeds={feeds} series={series} clock={clock} freq={shown.freq_hz} peak={peak} steady={steady} components={showParts ? shown.harmonics : null} height={240} />
             </div>
             <Legend series={series} />
             {showParts && (
@@ -644,10 +590,91 @@ function Editor({
               </div>
             )}
           </div>
+          <Section n={3} title="Load (RMS)">
+            {/* One row: the kind of load, its settings, what the current then is. */}
+            <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+              <div className="w-72">
+                <div className="flex gap-2">
+                  {LOADS.map((l) => (
+                    <button
+                      key={l.kind}
+                      type="button"
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          load:
+                            l.kind === 'random'
+                              ? { kind: 'random', slot_ms: 200, min_pct: 30, max_pct: 170 }
+                              : l.kind === 'steps'
+                                ? { kind: 'steps', period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 5 }] }
+                                : { kind: 'constant' },
+                        })
+                      }
+                      className={[
+                        'flex-1 cursor-pointer rounded-xl border px-2 pt-1.5 pb-1 text-xs',
+                        L.kind === l.kind ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-400' : 'border-gray-300 dark:border-gray-700',
+                      ].join(' ')}
+                    >
+                      {l.label}
+                      <svg viewBox="0 0 60 20" className="mt-1 block h-5 w-full">
+                        <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={l.icon} />
+                      </svg>
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-xs">
+                  <span
+                    className={['cursor-help', loadInfo.apart ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'].join(' ')}
+                    title={loadInfo.why.charAt(0).toUpperCase() + loadInfo.why.slice(1)}
+                  >
+                    {loadInfo.apart ? 'Instances can be told apart' : 'Instances cannot be told apart'}
+                  </span>
+                </p>
+              </div>
+              {L.kind === 'random' && (
+                <>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <Num label="A new level every (ms)" value={L.slot_ms ?? 200} step={50} onChange={(v) => setLoad({ slot_ms: v })} />
+                    <Num label="From (%)" value={L.min_pct ?? 30} step={5} onChange={(v) => setLoad({ min_pct: v })} />
+                    <Num label="To (%)" value={L.max_pct ?? 170} step={5} onChange={(v) => setLoad({ max_pct: v })} />
+                  </div>
+                </>
+              )}
+              {L.kind === 'steps' && (
+                <div className="flex flex-wrap items-end gap-3">
+                  <Num label="Repeats every (s)" value={L.period_s ?? 10} step={1} onChange={(v) => setLoad({ period_s: v })} />
+                  <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
+                    Steps (at s : %, …)
+                    <input
+                      key={JSON.stringify(L.steps)}
+                      className={`${inputClass} w-48 font-mono`}
+                      defaultValue={(L.steps ?? []).map((st) => `${st.at_s}:${st.pct}`).join(', ')}
+                      onBlur={(e) =>
+                        setLoad({
+                          steps: e.target.value
+                            .split(',')
+                            .map((p) => p.split(':').map((x) => Number(x.trim())))
+                            .filter((p) => p.length === 2 && p.every(Number.isFinite))
+                            .map(([at_s, pct]) => ({ at_s, pct })),
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              )}
+              <div className="max-w-xs self-end pb-2">
+                <p className="text-xs text-gray-600 dark:text-gray-300">
+                  <b>Actual:</b> {actualText(draft)}
+                </p>
+                {actualLow(draft) < 2 && (
+                  <p className="mt-1 text-xs text-warning-700 dark:text-warning-400">Under 2 A the server does not compare: at its lowest this line reads as no current.</p>
+                )}
+              </div>
+            </div>
+          </Section>
           <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <b className="text-sm">Current over time</b>
-              <span className="text-gray-500">RMS, rolling</span>
+              <b className="text-sm">Load (RMS)</b>
               <Live />
 <select
                 className={`${inputClass} ml-auto py-1 text-xs`}
@@ -668,32 +695,9 @@ function Editor({
               </select>
             </div>
             <div className="mt-1.5">
-              <RmsScope feeds={feeds} series={series} hi={hi} seconds={seconds} cycles={cycles} />
+              <RmsScope feeds={feeds} series={series} hi={hi} seconds={seconds} cycles={cycles} height={200} />
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-            Show
-            <select className={`${inputClass} py-1 text-xs`} value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
-              <option value="one">one instance{draft.phases > 1 ? ' (L1–L3)' : ''}</option>
-              <option value="three">three instances: how much they differ</option>
-              <option value="beside">beside another source…</option>
-            </select>
-            {show === 'beside' && (
-              <select className={`${inputClass} py-1 text-xs`} value={beside} onChange={(e) => setBeside(e.target.value)}>
-                <option value="">—</option>
-                {all
-                  .filter((x) => x.name !== s.name)
-                  .map((x) => (
-                    <option key={x.name} value={x.name}>
-                      {x.name}
-                    </option>
-                  ))}
-              </select>
-            )}
-            <span className="text-gray-500 dark:text-gray-400">the line itself, before any device&apos;s measurement error{dirty ? '; showing the changes not saved yet' : ''}</span>
-          </div>
-          {show === 'three' && L.kind !== 'random' && <p className="text-xs text-warning-700 dark:text-warning-400">Not a varying load: the three instances lie on top of each other.</p>}
-        </div>
       </div>
       <div className="mt-5">
         <CaptureView feeds={feeds} series={series} clock={clock} peak={peak} resetKey={key} />
@@ -816,11 +820,14 @@ function Thumb({ src }: { src: Omit<Draft, 'name'> }) {
   );
 }
 
-function Section({ title, why, children }: { title: string; why: string; children: React.ReactNode }) {
+/** One group of parameters, titled as the chart it shows in. */
+function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
     <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
-      <div className="text-sm font-semibold">{title}</div>
-      <p className="mb-2.5 text-xs text-gray-500 dark:text-gray-400">{why}</p>
+      <div className="mb-2.5 flex items-center gap-2">
+        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-[11px] font-semibold text-white">{n}</span>
+        <span className="text-sm font-semibold">{title}</span>
+      </div>
       {children}
     </div>
   );
