@@ -1,0 +1,175 @@
+import { useEffect, useRef, type MutableRefObject } from 'react';
+import { sampleAt, type Clock, type Feed } from './live';
+
+/** Series colours, as the line charts elsewhere. */
+export const SERIES_COLORS = ['var(--color-brand-500)', 'var(--color-warning-500)', 'var(--color-success-500)', '#ee46bc'];
+
+/** One curve: conductor `line` of feed `feed`. */
+export interface Series {
+  label: string;
+  feed: number;
+  line: number;
+}
+
+function cssColor(el: Element, c: string): string {
+  if (!c.startsWith('var(')) return c;
+  return getComputedStyle(el).getPropertyValue(c.slice(4, -1)).trim() || '#888';
+}
+
+function prep(c: HTMLCanvasElement) {
+  const r = c.getBoundingClientRect();
+  const d = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(r.width * d) || c.height !== Math.round(r.height * d)) {
+    c.width = Math.round(r.width * d);
+    c.height = Math.round(r.height * d);
+  }
+  const g = c.getContext('2d')!;
+  g.setTransform(d, 0, 0, d, 0, 0);
+  g.clearRect(0, 0, r.width, r.height);
+  return { g, w: r.width, h: r.height };
+}
+
+const PAD = { l: 48, r: 8, t: 8, b: 18 };
+
+function axes(c: HTMLCanvasElement, g: CanvasRenderingContext2D, w: number, h: number, lo: number, hi: number, note: string) {
+  const dark = document.documentElement.classList.contains('dark');
+  g.strokeStyle = dark ? '#1d2939' : '#eaecf0';
+  g.fillStyle = cssColor(c, 'var(--color-gray-500)');
+  g.font = '11px Outfit, system-ui, sans-serif';
+  g.lineWidth = 1;
+  for (const v of [lo, (lo + hi) / 2, hi]) {
+    const y = PAD.t + (1 - (v - lo) / (hi - lo)) * (h - PAD.t - PAD.b);
+    g.beginPath();
+    g.moveTo(PAD.l, y);
+    g.lineTo(w - PAD.r, y);
+    g.stroke();
+    g.fillText(`${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)} A`, 2, y + 4);
+  }
+  g.fillText(note, w - PAD.r - g.measureText(note).width, h - 4);
+}
+
+function useFrame(draw: () => void) {
+  const fn = useRef(draw);
+  fn.current = draw;
+  useEffect(() => {
+    let id = 0;
+    const loop = () => {
+      fn.current();
+      id = requestAnimationFrame(loop);
+    };
+    id = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(id);
+  }, []);
+}
+
+/**
+ * The waveform as it happens. Steady: the last three cycles, aligned like a triggered scope, so the
+ * shape stands still and only its size follows the load. Scroll: the last 60 ms moving left, at
+ * the clock's speed (slowed down to see each cycle).
+ */
+export function WaveScope({
+  feeds,
+  series,
+  clock,
+  freq,
+  peak,
+  steady,
+  height = 190,
+}: {
+  feeds: MutableRefObject<Feed[]>;
+  series: Series[];
+  clock: Clock;
+  freq: number;
+  peak: number;
+  steady: boolean;
+  height?: number;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useFrame(() => {
+    const c = ref.current;
+    if (!c) return;
+    const { g, w, h } = prep(c);
+    const sim = clock.now();
+    const per = 1e6 / freq;
+    let start: number;
+    let span: number;
+    if (steady) {
+      span = 3 * per;
+      start = (Math.floor(sim / per) - 3) * per;
+    } else {
+      span = 60e3;
+      start = sim - span;
+    }
+    axes(c, g, w, h, -peak, peak, steady ? '3 cycles, held still' : `last 60 ms${clock.speed === 1 ? '' : ` · ${Math.round(1 / clock.speed)}× slower`}`);
+    const N = Math.min(600, Math.round(w));
+    series.forEach((s, i) => {
+      const f = feeds.current[s.feed];
+      if (!f) return;
+      g.strokeStyle = cssColor(c, SERIES_COLORS[i % SERIES_COLORS.length]);
+      g.lineWidth = 1.8;
+      g.beginPath();
+      let pen = false;
+      for (let k = 0; k <= N; k++) {
+        const v = sampleAt(f, s.line, start + (span * k) / N);
+        if (v === null) {
+          pen = false;
+          continue;
+        }
+        const x = PAD.l + ((w - PAD.l - PAD.r) * k) / N;
+        const y = PAD.t + (1 - (v + peak) / (2 * peak)) * (h - PAD.t - PAD.b);
+        if (pen) g.lineTo(x, y);
+        else g.moveTo(x, y);
+        pen = true;
+      }
+      g.stroke();
+    });
+  });
+  return <canvas ref={ref} className="block w-full" style={{ height }} />;
+}
+
+/** The RMS of each cycle over the last `seconds`, moving left in real time. */
+export function RmsScope({ feeds, series, hi, seconds, height = 150 }: { feeds: MutableRefObject<Feed[]>; series: Series[]; hi: number; seconds: number; height?: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useFrame(() => {
+    const c = ref.current;
+    if (!c) return;
+    const { g, w, h } = prep(c);
+    const now = Date.now() * 1000;
+    const from = now - seconds * 1e6;
+    axes(c, g, w, h, 0, hi, `last ${seconds} s`);
+    const seen = new Set<number>();
+    series.forEach((s, i) => {
+      const f = feeds.current[s.feed];
+      if (!f) return;
+      // The conductors of one instance share its load: one curve is enough.
+      if (seen.has(s.feed) && series.filter((x) => x.feed === s.feed).length > 1 && s.line > 0) return;
+      seen.add(s.feed);
+      g.strokeStyle = cssColor(c, SERIES_COLORS[i % SERIES_COLORS.length]);
+      g.lineWidth = 1.6;
+      g.beginPath();
+      let pen = false;
+      for (const r of f.rms) {
+        if (r.t < from || r.t > now) continue;
+        const x = PAD.l + ((r.t - from) / (now - from)) * (w - PAD.l - PAD.r);
+        const y = PAD.t + (1 - Math.min(r.v[s.line] ?? 0, hi) / hi) * (h - PAD.t - PAD.b);
+        if (pen) g.lineTo(x, y);
+        else g.moveTo(x, y);
+        pen = true;
+      }
+      g.stroke();
+    });
+  });
+  return <canvas ref={ref} className="block w-full" style={{ height }} />;
+}
+
+/** A small curve of evenly spaced values (the list's and the examples' moving curves). */
+export function Spark({ values, hi, color = 'var(--color-brand-500)', height = 26 }: { values: number[]; hi: number; color?: string; height?: number }) {
+  if (values.length < 2) return <div style={{ height }} />;
+  const w = 200;
+  const pts = values.map((v, k) => `${((k / (values.length - 1)) * w).toFixed(1)},${(height - 2 - (Math.min(v, hi) / hi) * (height - 4)).toFixed(1)}`).join(' ');
+  return (
+    <svg viewBox={`0 0 ${w} ${height}`} preserveAspectRatio="none" className="block w-full" style={{ height }}>
+      <polyline fill="none" stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" points={pts} />
+    </svg>
+  );
+}

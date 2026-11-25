@@ -5,6 +5,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -91,6 +92,7 @@ func (s *Server) Router() *gin.Engine {
 	v1.PATCH("/sources/:name", s.patchSource)
 	v1.DELETE("/sources/:name", s.deleteSource)
 	v1.GET("/sources/:name/preview", s.previewSource)
+	v1.GET("/sources/trend", s.sourcesTrend)
 	v1.GET("/trace", s.trace)
 	v1.GET("/verdicts", s.domainVerdicts)
 	v1.GET("/verdicts/:domain/:run", s.runVerdict)
@@ -336,7 +338,7 @@ func (s *Server) deleteSource(c *gin.Context) {
 
 // previewSource: every conductor of an instance with ?seed= (default 1), over
 // ?ms= (default 1000, at most 60000) from ?from= (µs since the epoch; default
-// now).
+// now); the waveform over the first ?wave_ms= (default 200, at most 2000).
 func (s *Server) previewSource(c *gin.Context) {
 	src := s.Sources.Get(c.Param("name"))
 	if src == nil {
@@ -365,7 +367,15 @@ func (s *Server) previewDraft(c *gin.Context) {
 }
 
 func (s *Server) preview(c *gin.Context, src *sources.Source) {
-	ms, from, seed := 1000, simdevice.NowUs(), int64(1)
+	ms, from, seed, waveMs := 1000, simdevice.NowUs(), int64(1), 200
+	if v := c.Query("wave_ms"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 2000 {
+			fail(c, http.StatusBadRequest, "sim_query_invalid", "wave_ms is 0–2000")
+			return
+		}
+		waveMs = n
+	}
 	if v := c.Query("seed"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n == 0 {
@@ -390,7 +400,7 @@ func (s *Server) preview(c *gin.Context, src *sources.Source) {
 		}
 		from = n
 	}
-	c.JSON(http.StatusOK, sources.MakePreview(src, seed, from, ms))
+	c.JSON(http.StatusOK, sources.MakePreview(src, seed, from, ms, waveMs))
 }
 
 // putClamps: installation mistakes, {"clamps": [{terminal, slot} | null ×3]},
@@ -409,4 +419,35 @@ func (s *Server) putClamps(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, v)
+}
+
+// sourcesTrend: every source's RMS (L1, shown with its own seed) every ?step_ms=
+// (default 125, at least 20) over ?ms= (default 10000, at most 60000) up to
+// now, or from ?from= (µs since the epoch): the moving curves of the list.
+func (s *Server) sourcesTrend(c *gin.Context) {
+	ms, step := 10000, 125
+	for _, q := range []struct {
+		name     string
+		v        *int
+		min, max int
+	}{{"ms", &ms, 100, 60000}, {"step_ms", &step, 20, 10000}} {
+		if v := c.Query(q.name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < q.min || n > q.max {
+				fail(c, http.StatusBadRequest, "sim_query_invalid", fmt.Sprintf("%s is %d–%d", q.name, q.min, q.max))
+				return
+			}
+			*q.v = n
+		}
+	}
+	from := simdevice.NowUs() - int64(ms)*1000
+	if v := c.Query("from"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			fail(c, http.StatusBadRequest, "sim_query_invalid", "from is µs since the epoch")
+			return
+		}
+		from = n
+	}
+	c.JSON(http.StatusOK, gin.H{"from_us": from, "step_ms": step, "sources": s.Sources.Trends(from, ms, step)})
 }

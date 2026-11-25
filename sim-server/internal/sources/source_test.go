@@ -107,7 +107,7 @@ func TestThreePhaseTemplate(t *testing.T) {
 	if l2.PhaseDeg-l1.PhaseDeg != 120 || l1.LoadPct(t0) != l2.LoadPct(t0) || f.Line(7, 4) != nil {
 		t.Fatalf("%+v %+v", l1, l2)
 	}
-	if p := MakePreview(f, 7, int64(t0), 100); len(p.Lines) != 3 {
+	if p := MakePreview(f, 7, int64(t0), 100, 100); len(p.Lines) != 3 {
 		t.Fatalf("preview lines %d", len(p.Lines))
 	}
 	// Saved and read back.

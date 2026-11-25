@@ -1,4 +1,4 @@
-import type { AppUser, ErrorBody, RunVerdict, VerdictSummary, ListedSource, Me, Site, SiteDomain, SignalSource, Clamp, SimDevice, SimErrors, SourcePreview, Three } from './types';
+import type { AppUser, ErrorBody, RunVerdict, VerdictSummary, ListedSource, Me, Site, SiteDomain, SignalSource, Clamp, SimDevice, SimErrors, SourcePreview, SourcesTrend, Three } from './types';
 
 /** On every request that changes something (the sim-server refuses it without, when sign-in is on). */
 export const csrfHeaders = { 'X-Requested-With': 'sim-web' };
@@ -41,6 +41,16 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   }
   return (await res.json()) as T;
 }
+
+/** A stretch of an instance: ms of RMS per cycle from `from` (µs since the epoch; default now), the waveform over the first waveMs. */
+export interface PreviewOpts {
+  ms: number;
+  from?: number;
+  seed?: number;
+  waveMs?: number;
+}
+const previewQuery = (o: PreviewOpts) =>
+  `ms=${o.ms}&seed=${o.seed ?? 1}&wave_ms=${o.waveMs ?? Math.min(o.ms, 200)}${o.from ? `&from=${Math.round(o.from)}` : ''}`;
 
 const dev = (mac: string) => `/sim/v1/devices/${encodeURIComponent(mac)}`;
 
@@ -86,11 +96,11 @@ export const sim = {
     call<SignalSource>('PATCH', `/sim/v1/sources/${encodeURIComponent(name)}`, patch),
   deleteSource: (name: string) => call<void>('DELETE', `/sim/v1/sources/${encodeURIComponent(name)}`),
   /** Parameters not saved yet, as they are being edited. */
-  previewDraft: (src: Partial<SignalSource>, ms: number, from?: number, seed = 1) =>
-    call<SourcePreview>('POST', `/sim/v1/sources/preview?ms=${ms}&seed=${seed}${from ? `&from=${from}` : ''}`, src),
-  /** An instance of a saved source with seed. */
-  preview: (name: string, ms: number, from?: number, seed = 1) =>
-    call<SourcePreview>('GET', `/sim/v1/sources/${encodeURIComponent(name)}/preview?ms=${ms}&seed=${seed}${from ? `&from=${from}` : ''}`),
+  previewDraft: (src: Partial<SignalSource>, o: PreviewOpts) => call<SourcePreview>('POST', `/sim/v1/sources/preview?${previewQuery(o)}`, src),
+  /** An instance of a saved source. */
+  preview: (name: string, o: PreviewOpts) => call<SourcePreview>('GET', `/sim/v1/sources/${encodeURIComponent(name)}/preview?${previewQuery(o)}`),
+  /** Every source's RMS over the last ms (each shown with its own seed): the list's moving curves. */
+  sourcesTrend: (ms: number, stepMs: number) => call<SourcesTrend>('GET', `/sim/v1/sources/trend?ms=${ms}&step_ms=${stepMs}`),
   /** 202 {state} while the run has not ended. */
   verdict: (domain: string, runId: string) =>
     call<RunVerdict | { state: string }>('GET', `/sim/v1/verdicts/${encodeURIComponent(domain)}/${encodeURIComponent(runId)}`),

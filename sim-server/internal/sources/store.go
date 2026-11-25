@@ -198,7 +198,7 @@ func (s *Store) Delete(name string) error {
 }
 
 // Preview is a stretch of a line: per conductor, the waveform at 4000 Hz over
-// the first WaveMs, and the RMS of each mains cycle over the whole stretch.
+// the first waveMs, and the RMS of each mains cycle over the whole stretch.
 type Preview struct {
 	FromUs int64         `json:"from_us"`
 	Ms     int           `json:"ms"`
@@ -214,10 +214,11 @@ type PreviewLine struct {
 }
 
 // MakePreview samples every conductor of src, as an instance with seed, over
-// ms milliseconds from fromUs.
-func MakePreview(src *Source, seed int64, fromUs int64, ms int) Preview {
+// ms milliseconds from fromUs: the waveform over the first waveMs of it, the
+// RMS of each cycle over all of it.
+func MakePreview(src *Source, seed int64, fromUs int64, ms, waveMs int) Preview {
 	const waveHz = 4000
-	waveMs := min(ms, 200)
+	waveMs = min(waveMs, ms)
 	p := Preview{FromUs: fromUs, Ms: ms, WaveHz: waveHz, Lines: []PreviewLine{}}
 	for k := 1; k <= src.Phases; k++ {
 		ln := src.Line(seed, k)
@@ -241,3 +242,33 @@ func MakePreview(src *Source, seed int64, fromUs int64, ms int) Preview {
 }
 
 func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
+
+// Trend is a source's current over time: RMS amps of L1 of an instance with
+// Seed (taken from the name, so sources alike still draw apart) every stepMs.
+type Trend struct {
+	Name string    `json:"name"`
+	Seed int64     `json:"seed"`
+	Rms  []float64 `json:"rms"`
+}
+
+// ShowSeed is the seed a source is shown with when no instance is meant.
+func ShowSeed(name string) int64 { return int64(hash64(name, 7)%999_983) + 1 }
+
+// Trends is every source's trend over ms milliseconds from fromUs. The RMS
+// of a cycle is RmsA × the load then (harmonics are scaled to keep it so).
+func (s *Store) Trends(fromUs int64, ms, stepMs int) []Trend {
+	s.mu.RLock()
+	list := s.listLocked()
+	s.mu.RUnlock()
+	out := make([]Trend, 0, len(list))
+	for _, src := range list {
+		seed := ShowSeed(src.Name)
+		ln := src.Line(seed, 1)
+		t := Trend{Name: src.Name, Seed: seed, Rms: []float64{}}
+		for at := 0; at <= ms; at += stepMs {
+			t.Rms = append(t.Rms, round3(ln.RmsA*ln.LoadPct(float64(fromUs)+float64(at)*1000)))
+		}
+		out = append(out, t)
+	}
+	return out
+}

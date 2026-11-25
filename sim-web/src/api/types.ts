@@ -95,6 +95,13 @@ export interface ListedSource extends SignalSource {
   warnings: string[];
 }
 
+/** Every source's RMS over a stretch (GET /sources/trend). */
+export interface SourcesTrend {
+  from_us: number;
+  step_ms: number;
+  sources: { name: string; seed: number; rms: number[] }[];
+}
+
 /** A stretch of an instance's current, one entry per conductor. */
 export interface SourcePreview {
   from_us: number;

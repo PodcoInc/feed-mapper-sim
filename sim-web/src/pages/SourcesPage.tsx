@@ -1,165 +1,363 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
-import type { Harmonic, ListedSource, SignalSource, SourceLoad } from '../api/types';
-import { LineChart } from '../components/LineChart';
+import type { Harmonic, ListedSource, SignalSource, SourceLoad, SourcesTrend } from '../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../components/ui';
 import { useSources } from '../context/useSources';
+import { Clock, useFeeds, type Fetch } from './sources/live';
+import { RmsScope, SERIES_COLORS, Spark, WaveScope, type Series } from './sources/Scopes';
 
-const TEMPLATES = [
-  { value: 'varying', label: 'Varying load', hint: 'A new random level every 200 ms (30–170 %), smoothly joined' },
-  { value: 'steady', label: 'Steady load', hint: 'A constant load: hard to tell from another constant one' },
-  { value: 'motor', label: 'Motor start/stop', hint: 'On for 4 s, nearly off for 6 s, again and again' },
-  { value: 'three_phase', label: 'Three-phase', hint: 'Conductors L1, L2, L3 at 0°, 120°, 240°, one varying load' },
+/**
+ * Signal sources (design §10): templates of a line's current. A list on the left, each with its
+ * current moving; the chosen one on the right, its parameters in three groups that say what each
+ * does, beside a live scope that follows the edits before they are saved. New sources start from
+ * an example.
+ */
+
+type Draft = Pick<SignalSource, 'name' | 'phases' | 'freq_hz' | 'rms_a' | 'phase_deg' | 'harmonics' | 'load'>;
+
+const draftOf = (s: SignalSource): Draft => ({
+  name: s.name,
+  phases: s.phases,
+  freq_hz: s.freq_hz,
+  rms_a: s.rms_a,
+  phase_deg: s.phase_deg,
+  harmonics: s.harmonics,
+  load: s.load,
+});
+const payload = ({ name: _n, ...rest }: Draft): Partial<SignalSource> => rest;
+
+const EXAMPLES: { key: string; label: string; name: string; why: string; src: Omit<Draft, 'name'> }[] = [
+  {
+    key: 'feeder',
+    label: 'General feeder',
+    name: 'Feeder',
+    why: 'The load rises and falls at random: instances of it can be told apart. The usual choice.',
+    src: { phases: 1, freq_hz: 50, rms_a: 25, phase_deg: 0, harmonics: [], load: { kind: 'random', slot_ms: 200, min_pct: 30, max_pct: 170 } },
+  },
+  {
+    key: 'lights',
+    label: 'Lighting',
+    name: 'Lights',
+    why: 'A steady load: every instance has the same current, so they cannot be told apart. For testing "cannot tell".',
+    src: { phases: 1, freq_hz: 50, rms_a: 10, phase_deg: 0, harmonics: [], load: { kind: 'constant' } },
+  },
+  {
+    key: 'motor',
+    label: 'Motor start/stop',
+    name: 'Motor',
+    why: 'On for 4 s, nearly off for 6 s, again and again: big, regular swings.',
+    src: { phases: 1, freq_hz: 50, rms_a: 15, phase_deg: 0, harmonics: [], load: { kind: 'steps', period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 5 }] } },
+  },
+  {
+    key: 'vfd',
+    label: 'Variable-speed drive',
+    name: 'VFD',
+    why: 'Three-phase with strong 5th and 7th harmonics: a pointed, notched waveform.',
+    src: {
+      phases: 3,
+      freq_hz: 50,
+      rms_a: 40,
+      phase_deg: 0,
+      harmonics: [
+        { order: 5, pct: 35, phase_deg: 0 },
+        { order: 7, pct: 20, phase_deg: 0 },
+      ],
+      load: { kind: 'random', slot_ms: 1500, min_pct: 40, max_pct: 110 },
+    },
+  },
+  {
+    key: 'led',
+    label: 'LED drivers',
+    name: 'LED',
+    why: 'A strong 3rd harmonic: a peaky waveform; slow, small load swings.',
+    src: {
+      phases: 1,
+      freq_hz: 50,
+      rms_a: 6,
+      phase_deg: 0,
+      harmonics: [
+        { order: 3, pct: 60, phase_deg: 0 },
+        { order: 5, pct: 30, phase_deg: 0 },
+      ],
+      load: { kind: 'random', slot_ms: 3000, min_pct: 85, max_pct: 115 },
+    },
+  },
+  {
+    key: 'three',
+    label: 'Three-phase feeder',
+    name: 'Feeder-3P',
+    why: 'L1–L3 at 0°, 120°, 240°, sharing one load, like a real three-phase feeder.',
+    src: { phases: 3, freq_hz: 50, rms_a: 30, phase_deg: 0, harmonics: [], load: { kind: 'random', slot_ms: 400, min_pct: 50, max_pct: 150 } },
+  },
 ];
+
+const HARM_PRESETS: { label: string; h: Harmonic[] }[] = [
+  { label: 'none', h: [] },
+  {
+    label: 'LED / electronics',
+    h: [
+      { order: 3, pct: 60, phase_deg: 0 },
+      { order: 5, pct: 30, phase_deg: 0 },
+    ],
+  },
+  {
+    label: 'Variable-speed drive',
+    h: [
+      { order: 5, pct: 35, phase_deg: 0 },
+      { order: 7, pct: 20, phase_deg: 0 },
+    ],
+  },
+  {
+    label: 'Slightly distorted',
+    h: [
+      { order: 3, pct: 8, phase_deg: 0 },
+      { order: 5, pct: 4, phase_deg: 0 },
+    ],
+  },
+];
+
+const LOADS: { kind: SourceLoad['kind']; label: string; icon: string; why: string; apart: boolean }[] = [
+  {
+    kind: 'random',
+    label: 'Varying',
+    icon: '0,12 8,6 16,9 24,15 32,5 40,11 48,8 54,16 60,10',
+    apart: true,
+    why: 'each instance has its own seed, so its rises and falls are its own. This is what lets the server match lines.',
+  },
+  {
+    kind: 'constant',
+    label: 'Steady',
+    icon: '0,10 60,10',
+    apart: false,
+    why: 'the current never changes, so every instance looks the same. Use it to test that the server says it cannot tell.',
+  },
+  {
+    kind: 'steps',
+    label: 'Steps',
+    icon: '0,4 15,4 15,17 30,17 30,4 45,4 45,17 60,17',
+    apart: false,
+    why: 'every instance steps at the same moments. A big, regular swing, like a motor starting and stopping.',
+  },
+];
+
+const loadName = (k: SourceLoad['kind']) => LOADS.find((l) => l.kind === k)?.label.toLowerCase() ?? k;
+
+/** The highest load, as a fraction of rms_a. */
+function maxLoad(l: SourceLoad): number {
+  if (l.kind === 'random') return (l.max_pct ?? 170) / 100;
+  if (l.kind === 'steps') return Math.max(1, ...(l.steps ?? []).map((s) => s.pct)) / 100;
+  return 1;
+}
+/** The highest instantaneous current, roughly: the scopes' scale. */
+function peakOf(d: Pick<Draft, 'rms_a' | 'harmonics' | 'load'>): number {
+  const sum = d.harmonics.reduce((a, h) => a + h.pct / 100, 1);
+  const rms = Math.sqrt(d.harmonics.reduce((a, h) => a + (h.pct / 100) ** 2, 1));
+  return Math.max(1, d.rms_a * maxLoad(d.load) * Math.SQRT2 * (sum / rms));
+}
+
+/** Every source's current over the last 10 s, read again twice a second. */
+function useTrend() {
+  const [trend, setTrend] = useState<SourcesTrend | null>(null);
+  useEffect(() => {
+    let stop = false;
+    const load = () =>
+      sim
+        .sourcesTrend(10000, 125)
+        .then((t) => !stop && setTrend(t))
+        .catch(() => undefined);
+    void load();
+    const t = window.setInterval(() => void load(), 500);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, []);
+  return trend;
+}
 
 export default function SourcesPage() {
   const { sources, reload } = useSources();
+  const trend = useTrend();
+  const [params, setParams] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
+  const adding = params.get('new') !== null;
+  const chosen = sources?.find((s) => s.name === params.get('s')) ?? sources?.[0];
+  const seedOf = useCallback((name: string) => trend?.sources.find((t) => t.name === name)?.seed ?? 1, [trend]);
+
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
-      <div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Signal sources</h1>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          A source is a template: what the current on a kind of line looks like over time. On a site's workspace, each drop
-          of a source is an instance of it, one real line with a seed of its own; a head and a tail slot on the same instance
-          are the two ends of one cable, so they should match. How the load varies over time is what tells lines apart: two
-          instances of a varying source look alike but differ, two of a steady one cannot be told apart. Open a preview and it
-          follows your edits before you save them.
-        </p>
+        <span className="text-sm text-gray-500 dark:text-gray-400">templates of a line&apos;s current; each drop on a site&apos;s workspace is an instance of one</span>
+        <Button className="ml-auto" onClick={() => setParams({ new: '' })}>
+          + New source
+        </Button>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
-      <NewSource onCreated={reload} onError={setError} />
       {sources === null ? (
-        <div className="flex justify-center py-12 text-gray-500">
-          <Spinner />
-        </div>
-      ) : sources.length === 0 ? (
-        <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">No sources yet.</p>
+        <Spinner />
       ) : (
-        <div className="space-y-4">
-          {sources.map((s) => (
-            <SourceCard key={s.name} s={s} all={sources} onChanged={reload} onError={setError} />
-          ))}
+        <div className="grid items-start gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+          <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+            {sources.length === 0 && <p className="p-4 text-sm text-gray-500">No sources yet: + New source.</p>}
+            {sources.map((s) => {
+              const t = trend?.sources.find((x) => x.name === s.name);
+              const on = !adding && chosen?.name === s.name;
+              return (
+                <button
+                  key={s.name}
+                  type="button"
+                  onClick={() => setParams({ s: s.name })}
+                  className={['block w-full cursor-pointer border-b border-gray-100 px-3 py-2.5 text-left last:border-b-0 dark:border-gray-800', on ? 'bg-brand-50 dark:bg-brand-500/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50'].join(' ')}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <b className="truncate text-sm">{s.name}</b>
+                    {s.phases === 3 && <Badge tone="violet">3-phase</Badge>}
+                    <Badge tone="brand">{loadName(s.load.kind)}</Badge>
+                    <span className="ml-auto shrink-0 text-xs text-gray-500">{s.rms_a} A</span>
+                  </div>
+                  <div className="mt-1">
+                    <Spark values={t?.rms ?? []} hi={s.rms_a * maxLoad(s.load) * 1.1 || 1} />
+                  </div>
+                  <div className="text-xs text-gray-500">{s.used_by.length ? `${s.used_by.length} instance${s.used_by.length > 1 ? 's' : ''}` : 'no instance yet'}</div>
+                </button>
+              );
+            })}
+          </div>
+          {adding ? (
+            <Gallery
+              taken={sources.map((s) => s.name)}
+              onCancel={() => setParams(chosen ? { s: chosen.name } : {})}
+              onCreated={(name) => {
+                reload();
+                setParams({ s: name });
+              }}
+            />
+          ) : chosen ? (
+            <Editor key={chosen.name} s={chosen} all={sources} seedOf={seedOf} onChanged={reload} onDeleted={() => (reload(), setParams({}))} onError={setError} />
+          ) : null}
         </div>
       )}
     </div>
   );
 }
 
-function NewSource({ onCreated, onError }: { onCreated: () => void; onError: (e: string | null) => void }) {
-  const [name, setName] = useState('');
-  const [template, setTemplate] = useState('varying');
-  const [rms, setRms] = useState('20');
-  const [busy, setBusy] = useState(false);
-  const create = async () => {
-    setBusy(true);
-    onError(null);
-    try {
-      await sim.createSource({ name: name.trim(), template, rms_a: Number(rms) || undefined });
-      setName('');
-      onCreated();
-    } catch (e) {
-      onError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Card>
-      <form
-        className="flex flex-wrap items-end gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void create();
-        }}
-      >
-        <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-          Name
-          <input className={`${inputClass} w-48 font-mono`} placeholder="e.g. MDB-F1" value={name} onChange={(e) => setName(e.target.value)} required />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-          Template
-          <select className={inputClass} value={template} onChange={(e) => setTemplate(e.target.value)} title={TEMPLATES.find((t) => t.value === template)?.hint}>
-            {TEMPLATES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-          Current (A rms)
-          <input type="number" className={`${inputClass} w-24`} min={0} step={1} value={rms} onChange={(e) => setRms(e.target.value)} />
-        </label>
-        <Button type="submit" loading={busy} disabled={!name.trim()}>
-          New source
-        </Button>
-        <span className="text-xs text-gray-500 dark:text-gray-400">{TEMPLATES.find((t) => t.value === template)?.hint}</span>
-      </form>
-    </Card>
-  );
-}
-
-const num = (v: string, fallback: number) => (v.trim() === '' || !Number.isFinite(Number(v)) ? fallback : Number(v));
-
-function SourceCard({ s, all, onChanged, onError }: { s: ListedSource; all: ListedSource[]; onChanged: () => void; onError: (e: string | null) => void }) {
-  const [draft, setDraft] = useState<SignalSource>(() => strip(s));
+function Editor({
+  s,
+  all,
+  seedOf,
+  onChanged,
+  onDeleted,
+  onError,
+}: {
+  s: ListedSource;
+  all: ListedSource[];
+  seedOf: (name: string) => number;
+  onChanged: () => void;
+  onDeleted: () => void;
+  onError: (e: string | null) => void;
+}) {
+  const [draft, setDraft] = useState<Draft>(() => draftOf(s));
   const [busy, setBusy] = useState<string | null>(null);
-  const [showPreview, setShowPreview] = useState(false);
-  // Edits are kept until saved; a saved change from elsewhere comes back with the list.
-  const dirty = JSON.stringify(draft) !== JSON.stringify(strip(s));
+  const [show, setShow] = useState<'one' | 'three' | 'beside'>('one');
+  const [beside, setBeside] = useState('');
+  const [steady, setSteady] = useState(true);
+  const [speed, setSpeed] = useState(1);
+  const [seconds, setSeconds] = useState(30);
+  const clock = useMemo(() => new Clock(), []);
+  const saved = JSON.stringify(draftOf(s));
+  const dirty = JSON.stringify(draft) !== saved;
+  // A saved change from elsewhere comes back with the list.
   useEffect(() => {
-    if (!dirty) setDraft(strip(s));
+    if (!dirty) setDraft(JSON.parse(saved) as Draft);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s]);
+  }, [saved]);
 
-  const act = async (what: string, fn: () => Promise<unknown>) => {
+  // The scopes start again a moment after an edit, not on every keystroke.
+  const [key, setKey] = useState('');
+  const want = JSON.stringify([draft, show, beside]);
+  useEffect(() => {
+    const t = window.setTimeout(() => setKey(want), key ? 200 : 0);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [want]);
+  const shown: Draft = key ? (JSON.parse(key)[0] as Draft) : draft;
+  const other = show === 'beside' ? all.find((x) => x.name === beside) : undefined;
+
+  const { fetches, series } = useMemo(() => {
+    const body = payload(shown);
+    const mine = (seed: number): Fetch => (o) => sim.previewDraft(body, { ...o, seed });
+    if (show === 'three') {
+      return {
+        fetches: [1, 2, 3].map((k) => mine(k)),
+        series: [0, 1, 2].map((k): Series => ({ label: `#${k + 1}${shown.phases > 1 ? ' L1' : ''}`, feed: k, line: 0 })),
+      };
+    }
+    const own = mine(seedOf(s.name));
+    if (other) {
+      return {
+        fetches: [own, (o) => sim.preview(other.name, { ...o, seed: seedOf(other.name) })] as Fetch[],
+        series: [
+          { label: s.name, feed: 0, line: 0 },
+          { label: other.name, feed: 1, line: 0 },
+        ],
+      };
+    }
+    return {
+      fetches: [own],
+      series: Array.from({ length: shown.phases }, (_, k): Series => ({ label: shown.phases > 1 ? `L${k + 1}` : s.name, feed: 0, line: k })),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, seedOf]);
+  const feeds = useFeeds(key, fetches, shown.freq_hz, clock);
+  // Parameters the sim-server refuses (a frequency out of range…) leave the scopes empty: say why.
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  useEffect(() => {
+    const t = window.setInterval(() => setPreviewError(feeds.current.map((f) => f.error).find(Boolean) ?? null), 500);
+    return () => window.clearInterval(t);
+  }, [feeds]);
+  const peak = Math.max(peakOf(shown), other ? peakOf(other) : 0);
+  const hi = Math.max(shown.rms_a * maxLoad(shown.load), other ? other.rms_a * maxLoad(other.load) : 0) * 1.1 || 1;
+
+  const act = async (what: string, fn: () => Promise<unknown>, after: () => void) => {
     setBusy(what);
     onError(null);
     try {
       await fn();
-      onChanged();
+      after();
     } catch (e) {
       onError(`${s.name}: ${errorText(e)}`);
     } finally {
       setBusy(null);
     }
   };
-  const load = draft.load;
-  const setLoad = (l: Partial<SourceLoad>) => setDraft({ ...draft, load: { ...load, ...l } });
+  const L = draft.load;
+  const setLoad = (p: Partial<SourceLoad>) => setDraft({ ...draft, load: { ...L, ...p } });
+  const loadInfo = LOADS.find((x) => x.kind === L.kind)!;
 
   return (
     <Card
       header={
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-semibold text-gray-900 dark:text-white">{s.name}</span>
-          {s.phases === 3 && <Badge tone="violet">three-phase</Badge>}
-          <Badge tone="brand">{load.kind}</Badge>
-          <span className="text-xs text-gray-500 dark:text-gray-400">
-            {s.rms_a} A · {s.freq_hz} Hz{s.phase_deg ? ` · ${s.phase_deg}°` : ''}
-          </span>
-          {s.used_by.length === 0 ? (
-            <span className="text-xs text-gray-500 dark:text-gray-400">no instance on any site</span>
-          ) : (
-            s.used_by.map((u) => (
-              <Badge key={u} tone="gray" className="font-mono">
-                {u}
-              </Badge>
-            ))
-          )}
+          <span className="text-base font-semibold text-gray-900 dark:text-white">{s.name}</span>
+          {s.phases === 3 && <Badge tone="violet">3-phase</Badge>}
+          {dirty && <Badge tone="warning">not saved: devices still read the saved one</Badge>}
+          <span className="text-xs text-gray-500 dark:text-gray-400">{s.used_by.length ? `on ${s.used_by.join(', ')}` : 'no instance yet'}</span>
           <span className="ml-auto flex gap-2">
-            <Button variant="soft" size="sm" onClick={() => setShowPreview((v) => !v)}>
-              {showPreview ? 'Hide preview' : 'Preview'}
+            <Button size="sm" disabled={!dirty} loading={busy === 'save'} onClick={() => void act('save', () => sim.updateSource(s.name, payload(draft)), onChanged)}>
+              Save
+            </Button>
+            <Button size="sm" variant="secondary" disabled={!dirty} onClick={() => setDraft(draftOf(s))}>
+              Undo
             </Button>
             <Button
-              variant="ghost"
               size="sm"
+              variant="ghost"
               disabled={s.used_by.length > 0}
               title={s.used_by.length > 0 ? 'Sites have instances of it: delete them first' : undefined}
               loading={busy === 'delete'}
-              onClick={() => {
-                if (window.confirm(`Delete the source ${s.name}?`)) void act('delete', () => sim.deleteSource(s.name));
-              }}
+              onClick={() => window.confirm(`Delete the source ${s.name}?`) && void act('delete', () => sim.deleteSource(s.name), onDeleted)}
             >
               Delete
             </Button>
@@ -167,256 +365,401 @@ function SourceCard({ s, all, onChanged, onError }: { s: ListedSource; all: List
         </div>
       }
     >
-      <div className="space-y-4">
-        {s.warnings.map((w) => (
-          <p key={w} className="rounded-lg bg-warning-50 px-3 py-1.5 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
-            {w}
-          </p>
-        ))}
-        <div className="flex flex-wrap items-end gap-4 text-xs text-gray-600 dark:text-gray-300">
-          <Num label="Current (A rms)" value={draft.rms_a} step={1} onChange={(v) => setDraft({ ...draft, rms_a: v })} />
-          <Num label="Frequency (Hz)" value={draft.freq_hz} step={0.01} onChange={(v) => setDraft({ ...draft, freq_hz: v })} />
-          <Num label="Phase (°)" value={draft.phase_deg} step={1} onChange={(v) => setDraft({ ...draft, phase_deg: v })} />
-          <label className="flex flex-col gap-1">
-            Conductors
-            <select className={inputClass} value={draft.phases} onChange={(e) => setDraft({ ...draft, phases: Number(e.target.value) as 1 | 3 })}>
-              <option value={1}>1 (single-phase)</option>
-              <option value={3}>3 (L1–L3 at +0°, +120°, +240°)</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1">
-            Load
-            <select className={inputClass} value={load.kind} onChange={(e) => setDraft({ ...draft, load: defaultsFor(e.target.value as SourceLoad['kind'], load) })}>
-              <option value="random">random</option>
-              <option value="constant">constant</option>
-              <option value="steps">steps</option>
-            </select>
-          </label>
-          {load.kind === 'random' && (
-            <>
-              <Num label="Every (ms)" value={load.slot_ms ?? 200} step={10} onChange={(v) => setLoad({ slot_ms: v })} />
-              <Num label="From (%)" value={load.min_pct ?? 30} step={5} onChange={(v) => setLoad({ min_pct: v })} />
-              <Num label="To (%)" value={load.max_pct ?? 170} step={5} onChange={(v) => setLoad({ max_pct: v })} />
-            </>
-          )}
-          {load.kind === 'steps' && (
-            <>
-              <Num label="Period (s)" value={load.period_s ?? 10} step={1} onChange={(v) => setLoad({ period_s: v })} />
-              <label className="flex flex-col gap-1">
-                Steps (at s : %, …)
-                <input
-                  className={`${inputClass} w-56 font-mono`}
-                  defaultValue={(load.steps ?? []).map((st) => `${st.at_s}:${st.pct}`).join(', ')}
-                  onBlur={(e) =>
-                    setLoad({
-                      steps: e.target.value
-                        .split(',')
-                        .map((p) => p.split(':').map((x) => Number(x.trim())))
-                        .filter((p) => p.length === 2 && p.every(Number.isFinite))
-                        .map(([at_s, pct]) => ({ at_s, pct })),
+      {s.warnings.map((w) => (
+        <p key={w} className="mb-3 rounded-lg bg-warning-50 px-3 py-1.5 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+          {w}
+        </p>
+      ))}
+      <div className="grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
+        <div className="space-y-3">
+          <Section title="Size and frequency" why="How big the current is (RMS amps, before the load swings) and the mains frequency.">
+            <div className="flex flex-wrap items-end gap-3">
+              <Num label="Current (A rms)" value={draft.rms_a} step={1} onChange={(v) => setDraft({ ...draft, rms_a: v })} />
+              <Num label="Frequency (Hz)" value={draft.freq_hz} step={0.01} onChange={(v) => setDraft({ ...draft, freq_hz: v })} />
+              <Num label="Phase (°)" value={draft.phase_deg} step={5} onChange={(v) => setDraft({ ...draft, phase_deg: v })} />
+              <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
+                Conductors
+                <select className={inputClass} value={draft.phases} onChange={(e) => setDraft({ ...draft, phases: Number(e.target.value) as 1 | 3 })}>
+                  <option value={1}>1 · single-phase</option>
+                  <option value={3}>3 · L1–L3, 120° apart</option>
+                </select>
+              </label>
+            </div>
+            {draft.rms_a < 2 && <p className="mt-2 text-xs text-warning-700 dark:text-warning-400">Under 2 A the server does not compare: it reads as no current.</p>}
+          </Section>
+          <Section title="How the load rises and falls" why="The most important part: the server tells lines apart by how their current moves over time.">
+            <div className="mb-2 flex gap-2">
+              {LOADS.map((l) => (
+                <button
+                  key={l.kind}
+                  type="button"
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      load:
+                        l.kind === 'random'
+                          ? { kind: 'random', slot_ms: 200, min_pct: 30, max_pct: 170 }
+                          : l.kind === 'steps'
+                            ? { kind: 'steps', period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 5 }] }
+                            : { kind: 'constant' },
                     })
                   }
-                />
-              </label>
-            </>
-          )}
+                  className={[
+                    'flex-1 cursor-pointer rounded-xl border px-2 pt-1.5 pb-1 text-xs',
+                    L.kind === l.kind ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-400' : 'border-gray-300 dark:border-gray-700',
+                  ].join(' ')}
+                >
+                  {l.label}
+                  <svg viewBox="0 0 60 20" className="mt-1 block h-5 w-full">
+                    <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={l.icon} />
+                  </svg>
+                </button>
+              ))}
+            </div>
+            <p className="mb-2 text-xs">
+              <span className={loadInfo.apart ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'}>
+                {loadInfo.apart ? 'Instances can be told apart' : 'Instances cannot be told apart'}
+              </span>
+              : {loadInfo.why}
+            </p>
+            {L.kind === 'random' && (
+              <>
+                <div className="flex flex-wrap items-end gap-3">
+                  <Num label="A new level every (ms)" value={L.slot_ms ?? 200} step={50} onChange={(v) => setLoad({ slot_ms: v })} />
+                  <Num label="From (%)" value={L.min_pct ?? 30} step={5} onChange={(v) => setLoad({ min_pct: v })} />
+                  <Num label="To (%)" value={L.max_pct ?? 170} step={5} onChange={(v) => setLoad({ max_pct: v })} />
+                </div>
+                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                  Every {L.slot_ms ?? 200} ms the load moves to a new random level between {L.min_pct ?? 30} % and {L.max_pct ?? 170} % of {draft.rms_a} A, smoothly.
+                  Shorter steps and a wider range make lines easier to tell apart.
+                </p>
+              </>
+            )}
+            {L.kind === 'steps' && (
+              <div className="flex flex-wrap items-end gap-3">
+                <Num label="Repeats every (s)" value={L.period_s ?? 10} step={1} onChange={(v) => setLoad({ period_s: v })} />
+                <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
+                  Steps (at s : %, …)
+                  <input
+                    key={JSON.stringify(L.steps)}
+                    className={`${inputClass} w-48 font-mono`}
+                    defaultValue={(L.steps ?? []).map((st) => `${st.at_s}:${st.pct}`).join(', ')}
+                    onBlur={(e) =>
+                      setLoad({
+                        steps: e.target.value
+                          .split(',')
+                          .map((p) => p.split(':').map((x) => Number(x.trim())))
+                          .filter((p) => p.length === 2 && p.every(Number.isFinite))
+                          .map(([at_s, pct]) => ({ at_s, pct })),
+                      })
+                    }
+                  />
+                </label>
+              </div>
+            )}
+            {L.kind === 'constant' && <p className="text-xs text-gray-500">Always {draft.rms_a} A.</p>}
+          </Section>
+          <Section
+            title="Waveform shape (harmonics)"
+            why={`Extra frequencies on top of the ${draft.freq_hz} Hz sine: electronics and drives bend the waveform. They change its shape, not how it moves over time.`}
+          >
+            {draft.harmonics.length === 0 && <p className="text-xs text-gray-500">none: a clean sine</p>}
+            {draft.harmonics.map((h, i) => (
+              <div key={i} className="mb-1.5 flex items-center gap-1.5 text-xs">
+                order
+                <SmallNum value={h.order} min={2} max={25} onChange={(v) => setDraft({ ...draft, harmonics: draft.harmonics.map((x, j) => (j === i ? { ...x, order: v } : x)) })} />
+                at
+                <SmallNum value={h.pct} min={0} max={100} onChange={(v) => setDraft({ ...draft, harmonics: draft.harmonics.map((x, j) => (j === i ? { ...x, pct: v } : x)) })} />%
+                <button type="button" className="cursor-pointer px-1 text-gray-500 hover:text-error-500" onClick={() => setDraft({ ...draft, harmonics: draft.harmonics.filter((_, j) => j !== i) })} aria-label="Remove">
+                  ✕
+                </button>
+              </div>
+            ))}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <Chip onClick={() => setDraft({ ...draft, harmonics: [...draft.harmonics, { order: draft.harmonics.length ? draft.harmonics[draft.harmonics.length - 1].order + 2 : 3, pct: 10, phase_deg: 0 }] })}>
+                + add
+              </Chip>
+              {HARM_PRESETS.map((p) => (
+                <Chip key={p.label} onClick={() => setDraft({ ...draft, harmonics: p.h })}>
+                  {p.label}
+                </Chip>
+              ))}
+            </div>
+          </Section>
         </div>
-        <Harmonics list={draft.harmonics} onChange={(harmonics) => setDraft({ ...draft, harmonics })} />
-        <div className="flex gap-2">
-          <Button size="sm" disabled={!dirty} loading={busy === 'save'} onClick={() => void act('save', () => sim.updateSource(s.name, payload(draft)))}>
-            Save
-          </Button>
-          {dirty && (
-            <Button variant="ghost" size="sm" onClick={() => setDraft(strip(s))}>
-              Undo changes
-            </Button>
-          )}
-          {dirty && <span className="self-center text-xs text-warning-700 dark:text-warning-400">Not saved: the devices still read the saved parameters.</span>}
+        <div className="min-w-0 space-y-3">
+          {previewError && <ErrorBanner>Cannot show these parameters: {previewError}</ErrorBanner>}
+          <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <b className="text-sm">Waveform</b>
+              <Live />
+              <span className="ml-auto" />
+              <select className={`${inputClass} py-1 text-xs`} value={steady ? 'steady' : 'scroll'} onChange={(e) => setSteady(e.target.value === 'steady')}>
+                <option value="steady">Steady (held still, like a scope)</option>
+                <option value="scroll">Scroll</option>
+              </select>
+              {!steady && (
+                <select
+                  className={`${inputClass} py-1 text-xs`}
+                  value={speed}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    clock.setSpeed(v);
+                    setSpeed(v);
+                  }}
+                >
+                  <option value={1}>real time</option>
+                  <option value={0.1}>1/10 speed</option>
+                  <option value={0.02}>1/50 speed</option>
+                </select>
+              )}
+            </div>
+            <div className="mt-1.5">
+              <WaveScope feeds={feeds} series={series} clock={clock} freq={shown.freq_hz} peak={peak} steady={steady} />
+            </div>
+            <Legend series={series} />
+          </div>
+          <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <b className="text-sm">Current over time</b>
+              <span className="text-gray-500">RMS of each cycle, rolling</span>
+              <Live />
+              <select className={`${inputClass} ml-auto py-1 text-xs`} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
+                <option value={5}>last 5 s</option>
+                <option value={30}>last 30 s</option>
+              </select>
+            </div>
+            <div className="mt-1.5">
+              <RmsScope feeds={feeds} series={series} hi={hi} seconds={seconds} />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+            Show
+            <select className={`${inputClass} py-1 text-xs`} value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
+              <option value="one">one instance{draft.phases > 1 ? ' (L1–L3)' : ''}</option>
+              <option value="three">three instances: how much they differ</option>
+              <option value="beside">beside another source…</option>
+            </select>
+            {show === 'beside' && (
+              <select className={`${inputClass} py-1 text-xs`} value={beside} onChange={(e) => setBeside(e.target.value)}>
+                <option value="">—</option>
+                {all
+                  .filter((x) => x.name !== s.name)
+                  .map((x) => (
+                    <option key={x.name} value={x.name}>
+                      {x.name}
+                    </option>
+                  ))}
+              </select>
+            )}
+            <span className="text-gray-500 dark:text-gray-400">the line itself, before any device&apos;s measurement error{dirty ? '; showing the changes not saved yet' : ''}</span>
+          </div>
+          {show === 'three' && L.kind !== 'random' && <p className="text-xs text-warning-700 dark:text-warning-400">Not a varying load: the three instances lie on top of each other.</p>}
         </div>
-        {showPreview && <Preview draft={draft} dirty={dirty} all={all} />}
       </div>
     </Card>
   );
 }
 
-function strip(s: ListedSource | SignalSource): SignalSource {
-  const { name, phases, freq_hz, rms_a, phase_deg, harmonics, load } = s;
-  return { name, phases, freq_hz, rms_a, phase_deg, harmonics, load };
+function Gallery({ taken, onCancel, onCreated }: { taken: string[]; onCancel: () => void; onCreated: (name: string) => void }) {
+  const [pick, setPick] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ex = EXAMPLES.find((e) => e.key === pick);
+  const create = async () => {
+    if (!ex) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const n = name.trim();
+      await sim.createSource({ ...ex.src, name: n });
+      onCreated(n);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card
+      header={
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-base font-semibold text-gray-900 dark:text-white">New source</span>
+          <span className="text-xs text-gray-500">start from an example; every parameter can be changed after</span>
+          <Button size="sm" variant="secondary" className="ml-auto" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {EXAMPLES.map((e) => (
+          <button
+            key={e.key}
+            type="button"
+            onClick={() => {
+              setPick(e.key);
+              let n = e.name;
+              for (let k = 2; taken.includes(n); k++) n = `${e.name}-${k}`;
+              setName(n);
+            }}
+            className={['cursor-pointer rounded-xl border p-3 text-left', pick === e.key ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-gray-200 hover:border-brand-400 dark:border-gray-800'].join(' ')}
+          >
+            <div className="flex items-center gap-1.5">
+              <b className="text-sm">{e.label}</b>
+              {e.src.phases > 1 && <Badge tone="violet">3-phase</Badge>}
+            </div>
+            <Thumb src={e.src} />
+            <div className="text-xs text-gray-500 dark:text-gray-400">{e.why}</div>
+          </button>
+        ))}
+      </div>
+      {ex && (
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
+            Name
+            <input className={`${inputClass} w-48 font-mono`} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <Button loading={busy} disabled={!name.trim()} onClick={() => void create()}>
+            Create {ex.label.toLowerCase()}
+          </Button>
+        </div>
+      )}
+      {error && (
+        <div className="mt-3">
+          <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>
+        </div>
+      )}
+    </Card>
+  );
 }
 
-function payload(d: SignalSource): Partial<SignalSource> {
-  const { phases, freq_hz, rms_a, phase_deg, harmonics, load } = d;
-  return { phases, freq_hz, rms_a, phase_deg, harmonics, load };
+/** An example's two cycles and its last 10 s of current, read again every second. */
+function Thumb({ src }: { src: Omit<Draft, 'name'> }) {
+  const [p, setP] = useState<{ wave: number[][]; rms: number[] } | null>(null);
+  useEffect(() => {
+    let stop = false;
+    const body = src;
+    const load = () => {
+      const now = Date.now() * 1000;
+      Promise.all([sim.previewDraft(body, { ms: 10000, from: now - 10e6, waveMs: 0 }), sim.previewDraft(body, { ms: 40, from: now - 40e3, waveMs: 40 })])
+        .then(([long, short]) => !stop && setP({ wave: short.lines.map((l) => l.wave), rms: long.lines[0].rms }))
+        .catch(() => undefined);
+    };
+    load();
+    const t = window.setInterval(load, 1000);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, [src]);
+  const peak = peakOf(src);
+  const H = 56;
+  return (
+    <div className="my-2 grid grid-cols-2 gap-2">
+      <svg viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" className="block w-full" style={{ height: H }}>
+        {p?.wave.map((w, k) => (
+          <polyline
+            key={k}
+            fill="none"
+            stroke={SERIES_COLORS[k]}
+            strokeWidth={1.3}
+            vectorEffect="non-scaling-stroke"
+            points={w.map((v, i) => `${((i / Math.max(w.length - 1, 1)) * 100).toFixed(1)},${(H / 2 - (v / peak) * (H / 2 - 2)).toFixed(1)}`).join(' ')}
+          />
+        ))}
+      </svg>
+      <Spark values={(p?.rms ?? []).filter((_, i) => i % 5 === 0)} hi={src.rms_a * maxLoad(src.load) * 1.1} height={H} />
+    </div>
+  );
 }
 
-function defaultsFor(kind: SourceLoad['kind'], cur: SourceLoad): SourceLoad {
-  if (kind === 'random') return { kind, slot_ms: cur.slot_ms ?? 200, min_pct: cur.min_pct ?? 30, max_pct: cur.max_pct ?? 170 };
-  if (kind === 'steps') return { kind, period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 5 }] };
-  return { kind };
+function Section({ title, why, children }: { title: string; why: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+      <div className="text-sm font-semibold">{title}</div>
+      <p className="mb-2.5 text-xs text-gray-500 dark:text-gray-400">{why}</p>
+      {children}
+    </div>
+  );
 }
 
+function Live() {
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] text-success-600 dark:text-success-400">
+      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success-500" />
+      live
+    </span>
+  );
+}
+
+function Legend({ series }: { series: Series[] }) {
+  return (
+    <div className="mt-1 flex flex-wrap gap-3 text-xs text-gray-500">
+      {series.map((s, i) => (
+        <span key={i} className="flex items-center gap-1.5">
+          <span className="inline-block h-[3px] w-3.5 rounded" style={{ background: SERIES_COLORS[i % SERIES_COLORS.length] }} />
+          {s.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Chip({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="cursor-pointer rounded-full border border-dashed border-gray-300 px-2.5 py-0.5 text-xs hover:border-brand-500 dark:border-gray-600">
+      {children}
+    </button>
+  );
+}
+
+/** A number that takes effect as it is typed (once it is a number). */
 function Num({ label, value, step, onChange }: { label: string; value: number; step: number; onChange: (v: number) => void }) {
   const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
+  useEffect(() => {
+    if (Number(text) !== value) setText(String(value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
   return (
-    <label className="flex flex-col gap-1">
+    <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
       {label}
       <input
         type="number"
         className={`${inputClass} w-28`}
         step={step}
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => onChange(num(text, value))}
+        onChange={(e) => {
+          setText(e.target.value);
+          const n = Number(e.target.value);
+          if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(n);
+        }}
+        onBlur={() => setText(String(value))}
       />
     </label>
   );
 }
 
-function Harmonics({ list, onChange }: { list: Harmonic[]; onChange: (l: Harmonic[]) => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-      <span>Harmonics</span>
-      {list.length === 0 && <span className="text-gray-400">none</span>}
-      {list.map((h, i) => (
-        <span key={i} className="flex items-center gap-1 rounded-lg bg-gray-100 px-2 py-1 dark:bg-gray-800">
-          order
-          <input
-            type="number"
-            className={`${inputClass} w-14 !px-1.5 !py-0.5`}
-            min={2}
-            max={25}
-            value={h.order}
-            onChange={(e) => onChange(list.map((x, j) => (j === i ? { ...x, order: Number(e.target.value) } : x)))}
-          />
-          %
-          <input
-            type="number"
-            className={`${inputClass} w-16 !px-1.5 !py-0.5`}
-            min={0}
-            max={100}
-            value={h.pct}
-            onChange={(e) => onChange(list.map((x, j) => (j === i ? { ...x, pct: Number(e.target.value) } : x)))}
-          />
-          <button type="button" className="cursor-pointer px-1 text-gray-500 hover:text-error-500" onClick={() => onChange(list.filter((_, j) => j !== i))} aria-label="Remove">
-            ✕
-          </button>
-        </span>
-      ))}
-      <Button variant="ghost" size="xs" onClick={() => onChange([...list, { order: list.length ? list[list.length - 1].order + 2 : 3, pct: 10, phase_deg: 0 }])}>
-        + Add
-      </Button>
-    </div>
-  );
-}
-
-const INSTANCES = '#instances';
-
-/**
- * 200 ms of waveform and 10 s of per-cycle RMS from the same moment: an instance of the source
- * (every conductor of a three-phase one), three instances (seeds 1–3) to see how much they differ,
- * or beside another source. It follows the edits as they are made (the parameters not saved yet).
- */
-function Preview({ draft, dirty, all }: { draft: SignalSource; dirty: boolean; all: ListedSource[] }) {
-  const name = draft.name;
-  const key = JSON.stringify(draft);
-  const [other, setOther] = useState('');
-  const [data, setData] = useState<{ wave: { label: string; values: number[] }[]; rms: { label: string; values: number[] }[]; waveHz: number } | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [tick, setTick] = useState(0);
-
+function SmallNum({ value, min, max, onChange }: { value: number; min: number; max: number; onChange: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
   useEffect(() => {
-    let stop = false;
-    // A moment after the last edit, not on every keystroke.
-    const timer = setTimeout(() => {
-      const from = Date.now() * 1000;
-      const src = JSON.parse(key) as SignalSource;
-      const me = dirty ? `${name} (not saved)` : name;
-      const mine = (ms: number, seed = 1) => sim.previewDraft(src, ms, from, seed);
-      const run = async () => {
-        if (other === INSTANCES) {
-          const short = await Promise.all([1, 2, 3].map((k) => mine(200, k)));
-          const long = await Promise.all([1, 2, 3].map((k) => mine(10_000, k)));
-          return {
-            waveHz: short[0].wave_hz,
-            wave: short.map((p, k) => ({ label: `#${k + 1}`, values: p.lines[0].wave })),
-            rms: long.map((p, k) => ({ label: `#${k + 1}`, values: p.lines[0].rms })),
-          };
-        }
-        const [a, aLong] = await Promise.all([mine(200), mine(10_000)]);
-        if (other) {
-          const [b, bLong] = await Promise.all([sim.preview(other, 200, from), sim.preview(other, 10_000, from)]);
-          return {
-            waveHz: a.wave_hz,
-            wave: [
-              { label: me, values: a.lines[0].wave },
-              { label: other, values: b.lines[0].wave },
-            ],
-            rms: [
-              { label: me, values: aLong.lines[0].rms },
-              { label: other, values: bLong.lines[0].rms },
-            ],
-          };
-        }
-        const multi = a.lines.length > 1;
-        return {
-          waveHz: a.wave_hz,
-          wave: a.lines.map((l, k) => ({ label: multi ? `${me} L${k + 1}` : me, values: l.wave })),
-          rms: aLong.lines.slice(0, 1).map((l) => ({ label: multi ? `${me} L1` : me, values: l.rms })),
-        };
-      };
-      run()
-        .then((d) => {
-          if (stop) return;
-          setData(d);
-          setErr(null);
-        })
-        .catch((e) => !stop && setErr(errorText(e)));
-    }, 250);
-    return () => {
-      stop = true;
-      clearTimeout(timer);
-    };
-  }, [key, other, tick, dirty, name]);
-
+    if (Number(text) !== value) setText(String(value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
   return (
-    <div className="space-y-3 rounded-xl border border-gray-100 p-3 dark:border-gray-800">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
-        Show
-        <select className={inputClass} value={other} onChange={(e) => setOther(e.target.value)}>
-          <option value="">one instance</option>
-          <option value={INSTANCES}>three instances (how much they differ)</option>
-          {all
-            .filter((x) => x.name !== name)
-            .map((x) => (
-              <option key={x.name} value={x.name}>
-                beside {x.name}
-              </option>
-            ))}
-        </select>
-        <Button variant="secondary" size="xs" onClick={() => setTick((t) => t + 1)}>
-          Now again
-        </Button>
-        <span className="text-gray-500 dark:text-gray-400">
-          The line itself, without any device's measurement error{dirty ? '; showing the changes not saved yet' : ''}.
-        </span>
-      </div>
-      {other === INSTANCES && draft.load.kind !== 'random' && (
-        <p className="text-xs text-warning-700 dark:text-warning-400">The load is not random: every instance has the same current, so the three curves lie on top of each other.</p>
-      )}
-      {err && <ErrorBanner>{err}</ErrorBanner>}
-      {data && (
-        <>
-          <div>
-            <p className="mb-1 text-xs font-medium text-gray-700 dark:text-gray-200">Waveform, 200 ms</p>
-            <LineChart stepMs={1000 / data.waveHz} series={data.wave} />
-          </div>
-          <div>
-            <p className="mb-1 text-xs font-medium text-gray-700 dark:text-gray-200">RMS of each cycle, 10 s: how the load varies</p>
-            <LineChart stepMs={10_000 / Math.max(data.rms[0].values.length - 1, 1)} series={data.rms} />
-          </div>
-        </>
-      )}
-    </div>
+    <input
+      type="number"
+      min={min}
+      max={max}
+      className={`${inputClass} w-16 !px-1.5 !py-0.5`}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        const n = Number(e.target.value);
+        if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(n);
+      }}
+      onBlur={() => setText(String(value))}
+    />
   );
 }
