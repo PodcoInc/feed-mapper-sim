@@ -70,7 +70,7 @@ export function Layout() {
         </header>
         <main className={['p-4 md:p-6', drawer.open ? 'pb-[46vh]' : 'pb-16'].join(' ')}>{signedOut ? <LoginPage onDone={reloadMe} /> : <Outlet />}</main>
       </div>
-      {!signedOut && <TraceDrawer />}
+      {!signedOut && <TraceDrawer inset="lg:left-60" />}
     </div>
   );
 }

@@ -45,17 +45,6 @@ const DROP_TIMES = [1, 2, 3, 4, 5, 10, 30];
 const MANUAL = -1;
 const CUSTOM = -2;
 
-/**
- * What a time off tests, against mapper-server's run: each prepare waits 1 s (sent 3 times), the
- * start 2 s, the capture lasts 5 s, and uploads are due 30 s after it ends (35 s after it starts).
- */
-function dropTests(s: number): string {
-  if (s === MANUAL) return 'lost: stays off until Reconnect now';
-  if (s < 3) return 'a short break: the run should carry on';
-  if (s < 5) return 'may miss the prepare (3 tries, 1 s apart) or the start (2 s)';
-  if (s < 35) return 'can be off through a capture: it records on and uploads when back (due 35 s after the capture starts)';
-  return 'dropped as a capture starts, back after its upload was due: the run ends without it';
-}
 const stateOf = (d: SimDevice) => (d.power ? STATE[d.state] : STATE.off);
 
 const PHASE: Record<SimDevice['phase'], string> = { idle: '', prepared: 'Prepared', capturing: 'Capturing', uploading: 'Uploading' };
@@ -137,7 +126,7 @@ export default function DevicesPage() {
             <Detail key={chosen.mac} d={chosen} sites={sites} onError={setError} onDeleted={() => setParams({})} />
           ) : (
             <Card>
-              <p className="text-sm text-gray-500">No simulated devices yet: + New device.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">No simulated devices yet: + New device.</p>
             </Card>
           )}
         </div>
@@ -179,7 +168,7 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
       <div className="border-b border-gray-100 p-2.5 dark:border-gray-800">
         <input className={`${inputClass} w-full`} placeholder="Search name or MAC" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      {groups.length === 0 && <p className="p-4 text-sm text-gray-500">No devices{q ? ' match' : ''}.</p>}
+      {groups.length === 0 && <p className="p-4 text-sm text-gray-500 dark:text-gray-400">No devices{q ? ' match' : ''}.</p>}
       {groups.map((g) => (
         <div key={g.key} className="border-b border-gray-100 last:border-b-0 dark:border-gray-800">
           <button
@@ -193,7 +182,7 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
           >
             <span className={['transition-transform', closed.has(g.key) ? '' : 'rotate-90'].join(' ')}>▸</span>
             <span className="truncate">{g.title}</span>
-            <span className="ml-auto text-xs font-medium text-gray-500">{g.items.length}</span>
+            <span className="ml-auto text-xs font-medium text-gray-500 dark:text-gray-400">{g.items.length}</span>
           </button>
           {!closed.has(g.key) &&
             g.items.map((d) => {
@@ -204,15 +193,16 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
                   key={d.mac}
                   type="button"
                   onClick={() => onChoose(d.mac)}
-                  className={['grid w-full cursor-pointer grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-2 py-1.5 pr-3 pl-5 text-left', d.mac === chosen ? 'bg-brand-50 dark:bg-brand-500/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50'].join(' ')}
+                  className={['grid w-full cursor-pointer grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-2 border-l-[3px] py-1.5 pr-3 pl-[17px] text-left',
+                    d.mac === chosen ? 'border-brand-500 bg-brand-100 dark:bg-brand-500/25' : 'border-transparent hover:bg-gray-50 dark:hover:bg-gray-800/50'].join(' ')}
                 >
                   <span className={`row-span-2 h-2 w-2 rounded-full ${st.dot}`} title={st.label} />
-                  <span className="truncate text-sm font-medium">{nameOf(d)}</span>
-                  <span className="row-span-2 flex flex-col items-end gap-0.5 text-[11px] text-gray-500">
+                  <span className={['truncate text-sm', d.mac === chosen ? 'font-semibold text-brand-700 dark:text-white' : 'font-medium'].join(' ')}>{nameOf(d)}</span>
+                  <span className="row-span-2 flex flex-col items-end gap-0.5 text-[11px] text-gray-500 dark:text-gray-400">
                     <Battery pct={d.battery} />
                     {d.phase !== 'idle' && d.power ? <Badge tone="brand">{PHASE[d.phase].toLowerCase()}</Badge> : <span>{!d.power ? 'off' : cts ? `${cts} CT` : 'no CT'}</span>}
                   </span>
-                  <span className="truncate font-mono text-[11px] text-gray-500">{d.label ? d.mac : ''}</span>
+                  <span className="truncate font-mono text-[11px] text-gray-500 dark:text-gray-400">{d.label ? d.mac : ''}</span>
                 </button>
               );
             })}
@@ -309,7 +299,7 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
         <div className="flex flex-wrap items-center gap-2">
           <span className={`h-2.5 w-2.5 rounded-full ${st.dot}`} />
           <LabelInput d={d} onSave={(label) => act('label', () => sim.updateDevice(d.mac, { label }))} />
-          <span className="font-mono text-xs text-gray-500">{d.mac}</span>
+          <span className="font-mono text-xs text-gray-500 dark:text-gray-400">{d.mac}</span>
           <Badge tone={st.tone} title={st.hint}>
             {st.label}
           </Badge>
@@ -371,55 +361,59 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
           ))}
 
         <Section n={1} title="Power and connection">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-            <span className="flex items-center gap-2">
-              <Toggle on={d.power} label={d.power ? 'Power off' : 'Power on'} disabled={busy === 'power'} onChange={(on) => void act('power', () => sim.power(d.mac, on))} />
-              {d.power ? 'Power on' : 'Power off'}
-            </span>
-            <DropControl d={d} busy={busy} act={act} />
-            <NumberInput label="Battery %" value={d.battery} min={0} max={100} step={1} onSave={(battery) => act('battery', () => sim.updateDevice(d.mac, { battery }))} />
-            <span className="ml-auto flex flex-wrap items-center gap-1 text-[11px] text-gray-500" title={st.hint}>
-              <span className="mr-1 text-xs font-medium text-gray-600 dark:text-gray-300">Network</span>
-              {STEPS.map((s, i) => (
-                <span key={s.label} className="flex items-center gap-1">
-                  {i > 0 && <span>→</span>}
-                  <span
-                    className={[
-                      'rounded-full border px-2 py-0.5',
-                      i === step
-                        ? d.state === 'rejected' || d.state === 'offline'
-                          ? 'border-error-500 text-error-600 dark:text-error-400'
-                          : 'border-success-500 bg-success-50 text-success-700 dark:bg-success-500/10 dark:text-success-400'
-                        : i < step
-                          ? 'border-gray-300 text-gray-700 dark:border-gray-700 dark:text-gray-300'
-                          : 'border-gray-200 dark:border-gray-800',
-                    ].join(' ')}
-                  >
-                    {i === 1 && d.state === 'rejected' ? 'Rejected' : i === 2 && d.state === 'offline' ? 'Offline' : s.label}
+          <div className="space-y-2.5 text-sm">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <span className="flex w-32 items-center gap-2">
+                <Toggle on={d.power} label={d.power ? 'Power off' : 'Power on'} disabled={busy === 'power'} onChange={(on) => void act('power', () => sim.power(d.mac, on))} />
+                {d.power ? 'Power on' : 'Power off'}
+              </span>
+              <DropControl d={d} busy={busy} act={act} />
+              <NumberInput label="Battery %" value={d.battery} min={0} max={100} step={1} onSave={(battery) => act('battery', () => sim.updateDevice(d.mac, { battery }))} />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <span className="w-32 text-gray-700 dark:text-gray-200">Network</span>
+              <span className="flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400" title={st.hint}>
+                {STEPS.map((s, i) => (
+                  <span key={s.label} className="flex items-center gap-1">
+                    {i > 0 && <span>→</span>}
+                    <span
+                      className={[
+                        'rounded-full border px-2 py-0.5',
+                        i === step
+                          ? d.state === 'rejected' || d.state === 'offline'
+                            ? 'border-error-500 text-error-600 dark:text-error-400'
+                            : 'border-success-500 bg-success-50 text-success-700 dark:bg-success-500/10 dark:text-success-400'
+                          : i < step
+                            ? 'border-gray-400 text-gray-700 dark:border-gray-500 dark:text-gray-200'
+                            : 'border-gray-300 text-gray-500 dark:border-gray-700 dark:text-gray-400',
+                      ].join(' ')}
+                    >
+                      {i === 1 && d.state === 'rejected' ? 'Rejected' : i === 2 && d.state === 'offline' ? 'Offline' : s.label}
+                    </span>
                   </span>
-                </span>
-              ))}
-            </span>
+                ))}
+              </span>
+            </div>
           </div>
         </Section>
 
         <CtSection d={d} sites={sites} busy={busy} act={act} />
 
-        <Section n={3} title="Faults" right={<span className="text-xs font-normal text-gray-500">each happens once, at the next message it concerns</span>}>
+        <Section n={3} title="Faults" right={<span className="text-xs font-normal text-gray-500 dark:text-gray-400">each happens once, at the next message it concerns</span>}>
           <div className="space-y-1.5">
             {FAULTS.map((g) => (
               <div key={g.stage} className="flex gap-2">
-                <span className="w-36 shrink-0 pt-1.5 text-xs text-gray-500">{g.stage}</span>
+                <span className="w-36 shrink-0 pt-1.5 text-xs text-gray-500 dark:text-gray-400">{g.stage}</span>
                 <div className="flex flex-wrap gap-1.5">
                   {g.list.map(([f, says]) => (
                     <button
                       key={f}
                       type="button"
                       onClick={() => void act('fault', () => sim.pushFault(d.mac, f))}
-                      className="cursor-pointer rounded-lg border border-gray-300 px-2.5 py-1 text-left text-xs hover:border-brand-500 dark:border-gray-700"
+                      className="cursor-pointer rounded-lg border border-gray-400 px-2.5 py-1 text-left text-xs hover:border-brand-500 dark:border-gray-600"
                     >
                       <span className="font-mono">{f}</span>
-                      <span className="block text-[11px] text-gray-500">{says}</span>
+                      <span className="block text-[11px] text-gray-500 dark:text-gray-400">{says}</span>
                     </button>
                   ))}
                 </div>
@@ -427,8 +421,8 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
             ))}
           </div>
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-gray-500">Queued:</span>
-            {d.faults.length === 0 && <span className="text-gray-500">none</span>}
+            <span className="text-gray-500 dark:text-gray-400">Queued:</span>
+            {d.faults.length === 0 && <span className="text-gray-500 dark:text-gray-400">none</span>}
             {d.faults.map((f, i) => (
               <span key={`${f}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-warning-50 px-2 py-0.5 font-mono text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
                 {f}
@@ -517,7 +511,6 @@ function DropControl({ d, busy, act }: { d: SimDevice; busy: string | null; act:
           s
         </label>
       )}
-      <span className="max-w-60 text-[11px] leading-tight text-gray-500">{pick === CUSTOM && !ownOk ? '0.1–600 s' : dropTests(pick === MANUAL ? MANUAL : forS)}</span>
     </span>
   );
 }
@@ -574,12 +567,12 @@ function CtSection({ d, sites, busy, act }: { d: SimDevice; sites: Site[]; busy:
       }
     >
       {!installed ? (
-        <p className="text-sm text-gray-500">Not installed in the app yet: once a user installs it, its CTs are clamped where the app says, and read the lines there.</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400">Not installed in the app yet: once a user installs it, its CTs are clamped where the app says, and read the lines there.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="border-b border-gray-200 text-left text-gray-500 dark:border-gray-800">
+              <tr className="border-b border-gray-200 text-left text-gray-500 dark:text-gray-400 dark:border-gray-800">
                 <th className="py-1 pr-2 font-medium" />
                 <th className="py-1 pr-3 font-medium">Assigned (app)</th>
                 <th className="py-1 pr-3 font-medium">Actually clamped on</th>
@@ -615,8 +608,8 @@ function CtSection({ d, sites, busy, act }: { d: SimDevice; sites: Site[]; busy:
                       </select>
                       {bad && <span className="ml-2 font-medium text-warning-700 dark:text-warning-400">installed wrong</span>}
                     </td>
-                    <td className="py-1.5 pr-3">{c ? (lineOf(sites, c)?.name ?? <span className="text-gray-500">nothing on it</span>) : <span className="text-gray-500">—</span>}</td>
-                    <td className="py-1.5 pr-3 text-right font-semibold whitespace-nowrap">{r ? `${amps(r[r.length - 1])}` : <span className="font-normal text-gray-500">0 A</span>}</td>
+                    <td className="py-1.5 pr-3">{c ? (lineOf(sites, c)?.name ?? <span className="text-gray-500 dark:text-gray-400">nothing on it</span>) : <span className="text-gray-500 dark:text-gray-400">—</span>}</td>
+                    <td className="py-1.5 pr-3 text-right font-semibold whitespace-nowrap">{r ? `${amps(r[r.length - 1])}` : <span className="font-normal text-gray-500 dark:text-gray-400">0 A</span>}</td>
                     <td className="w-32 py-1.5">{r && <Spark values={[r]} hi={Math.max(1, ...r) * 1.1} color={SERIES_COLORS[(c?.slot ?? 1) - 1]} height={24} />}</td>
                   </tr>
                 );
@@ -635,7 +628,9 @@ const amps = (v: number) => `${v >= 10 ? v.toFixed(1) : v.toFixed(2)} A`;
 const NOISY = new Set(['live', 'upload_chunk']);
 
 function Activity({ d }: { d: SimDevice }) {
-  const { entries, setDrawer } = useSim();
+  const { entries, drawer, setDrawer } = useSim();
+  // Open on this device: the same link closes it.
+  const shown = drawer.open && drawer.device === d.mac;
   const [open, setOpen] = useState<number | null>(null);
   const mine = useMemo(() => entries.filter((e: TraceEntry) => e.device === d.mac && e.source === 'device' && !NOISY.has(e.kind)).slice(-200).reverse(), [entries, d.mac]);
   const s = d.stats;
@@ -653,22 +648,22 @@ function Activity({ d }: { d: SimDevice }) {
       n={4}
       title="Activity"
       right={
-        <button type="button" className="cursor-pointer text-xs font-normal text-brand-600 hover:underline dark:text-brand-400" onClick={() => setDrawer({ open: true, device: d.mac })}>
-          Open in the message log
+        <button type="button" className="cursor-pointer text-xs font-normal text-brand-600 hover:underline dark:text-brand-400" onClick={() => setDrawer(shown ? { open: false } : { open: true, device: d.mac })}>
+          {shown ? 'Close the message log' : 'Open in the message log'}
         </button>
       }
     >
       <div className="mb-2.5 grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
         {stats.map(([k, v]) => (
-          <div key={k} className="rounded-lg border border-gray-200 px-2 py-1 dark:border-gray-800">
+          <div key={k} className="rounded-lg border border-gray-300 px-2 py-1 dark:border-gray-700">
             <b className="block text-base">{v}</b>
-            <span className="text-[11px] text-gray-500">{k}</span>
+            <span className="text-[11px] text-gray-500 dark:text-gray-400">{k}</span>
           </div>
         ))}
       </div>
       {d.last_error && <p className="mb-2 text-xs text-error-700 dark:text-error-300">Last error: {d.last_error}</p>}
-      <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-200 font-mono text-xs dark:border-gray-800">
-        {mine.length === 0 && <p className="p-3 font-sans text-gray-500">No messages yet.</p>}
+      <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-300 font-mono text-xs dark:border-gray-700">
+        {mine.length === 0 && <p className="p-3 font-sans text-gray-500 dark:text-gray-400">No messages yet.</p>}
         {mine.map((e) => (
           <div key={e.seq} className="border-b border-gray-100 last:border-b-0 dark:border-gray-800/70">
             <button
@@ -689,9 +684,9 @@ function Activity({ d }: { d: SimDevice }) {
   );
 }
 
-/** The device's own measurement error: folded to one line, as it is seldom changed. */
+/** The device's own measurement error: open at first, and can be folded to one line. */
 function ErrorsSection({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors> | { ideal: true } | { default: true }) => Promise<void> }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const e = d.errors;
   const ideal = e.clock_ppm === 0 && e.noise_a === 0 && [...e.gain_err_pct, ...e.phase_err_deg, ...e.offset_a].every((v) => v === 0);
   const most = (xs: number[]) => Math.max(...xs.map(Math.abs));
@@ -701,7 +696,7 @@ function ErrorsSection({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors>
     return save({ [key]: arr });
   };
   return (
-    <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+    <div className="rounded-xl border border-gray-300 p-3 dark:border-gray-700">
       <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full cursor-pointer flex-wrap items-center gap-2 text-left" aria-expanded={open}>
         <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-[11px] font-semibold text-white">5</span>
         <span className="text-sm font-semibold">Measurement error</span>

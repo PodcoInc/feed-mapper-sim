@@ -47,7 +47,8 @@ export function isProblem(e: TraceEntry): boolean {
  * The message log at the bottom of every page: what each device and (later) each app user sent and
  * received, newest at the bottom. A row opens to its whole message.
  */
-export function TraceDrawer() {
+/** inset: where it starts on the left, so a sidebar does not cover it (e.g. lg:left-60). */
+export function TraceDrawer({ inset = '' }: { inset?: string }) {
   const { entries, traceConnected, drawer, setDrawer, devices } = useSim();
   const [showNoisy, setShowNoisy] = useState(false);
   const [kind, setKind] = useState('');
@@ -83,7 +84,8 @@ export function TraceDrawer() {
   };
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white shadow-[0_-4px_12px_rgba(0,0,0,0.06)] dark:border-gray-800 dark:bg-gray-900">
+    <div className={`fixed inset-x-0 bottom-0 z-30 ${inset}`}>
+      <div className="border-t border-gray-200 bg-white shadow-[0_-4px_12px_rgba(0,0,0,0.06)] dark:border-gray-800 dark:bg-gray-900">
       <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm">
         <button
           type="button"
@@ -180,6 +182,7 @@ export function TraceDrawer() {
           })}
         </div>
       )}
+    </div>
     </div>
   );
 }
