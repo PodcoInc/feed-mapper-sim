@@ -5,6 +5,7 @@ import { Badge, Button, Card, ErrorBanner, inputClass, Toggle } from '../../comp
 import { useConfirm } from '../../components/ui/Confirm';
 import { Spark as SourceSpark } from '../sources/Scopes';
 import { loadWord, loadWords, useTrend } from '../sources/trend';
+import { Modal } from '../../components/ui/Modal';
 
 /**
  * A site's workspace (design §10): head and tail terminals (where cables really start and end)
@@ -19,7 +20,13 @@ const TW = 172; // terminal width
 const TH = 32; // terminal header
 const SH = 26; // slot height
 const SG = 4; // gap between slots
-const IW = 220; // instance width
+/**
+ * An instance's width: up to 220 px, narrower when the lines lane is (the dock open, a small
+ * window), so the tails lane stays in view. Set by place() for the canvas's width.
+ */
+let IW = 220;
+const IW_MIN = 140;
+const iwFor = (canvasW: number) => Math.max(IW_MIN, Math.min(220, canvasW - 2 * LANE_W - 48));
 const IH = 34; // instance height
 const CH = 26; // a phase's row of a three-phase instance (one per phase, as a terminal's slots)
 const COLORS = ['#465fff', '#f79009', '#12b76a', '#ee46bc', '#06aed4', '#a48afb', '#f04438', '#84cc16', '#eab308', '#14b8a6'];
@@ -56,7 +63,11 @@ type Lane = 'head' | 'source' | 'tail';
 const laneX = (lane: Lane, w: number) => (lane === 'head' ? LANE_PAD : lane === 'tail' ? w - LANE_W + LANE_PAD : Math.round(w / 2 - IW / 2));
 const laneAt = (x: number, w: number): Lane => (x < LANE_W ? 'head' : x > w - LANE_W ? 'tail' : 'source');
 /** The blocks in their lanes' columns (stored x follows when they are next saved). */
-const place = (ws: WS, w: number): WS => ({
+const place = (ws: WS, w: number): WS => {
+  IW = iwFor(w);
+  return placed(ws, w);
+};
+const placed = (ws: WS, w: number): WS => ({
   instances: ws.instances.map((i) => ({ ...i, x: laneX('source', w), y: Math.max(TOP, i.y) })),
   terminals: ws.terminals.map((t) => ({ ...t, x: laneX(t.side === 'head' ? 'head' : 'tail', w), y: Math.max(TOP, t.y) })),
 });
@@ -115,7 +126,7 @@ function lineUp(ws: WS, phasesOf: (i: Instance) => number): WS {
 type Sel = { kind: 'terminal' | 'instance'; id: string; slot?: number; conductor?: number; wire?: { t: string; k: number } } | null;
 type Drag =
   | { mode: 'new'; what: 'head' | 'tail' | 'source'; source?: string; x: number; y: number }
-  | { mode: 'move'; kind: 'terminal' | 'instance'; id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean; slot?: number }
+  | { mode: 'move'; kind: 'terminal' | 'instance'; id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean; slot?: number; st: number }
   | { mode: 'connect'; id: string; conductor: number | null; x: number; y: number; left?: boolean };
 
 const HeadIcon = () => (
@@ -259,6 +270,41 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     while (taken.includes(`${prefix}${n}`)) n++;
     return `${prefix}${n}`;
   };
+  const [adding, setAdding] = useState(false);
+  /**
+   * Many cables at once: for each, an instance of source, a head with a slot per phase on it and
+   * (tails) a tail the same, below what is there, lined up; one undo step.
+   */
+  const addCables = (source: string, count: number, headPrefix: string, tailPrefix: string, tails: boolean) => {
+    const src = sources.find((x) => x.name === source);
+    if (!src) return;
+    const n = src.phases;
+    const ids = { i: ws.instances.map((i) => i.id), t: ws.terminals.map((t) => t.id) };
+    let num = Math.max(0, ...ws.instances.filter((i) => i.source === source).map((i) => i.n));
+    let y = Math.max(TOP, ...ws.terminals.map((t) => t.y + termH(t) + 20), ...ws.instances.map((i) => i.y + instH(phases(i)) + 20));
+    const instances = [...ws.instances];
+    const terminals = [...ws.terminals];
+    for (let c = 0; c < count; c++) {
+      const id = nextId('i', ids.i);
+      ids.i.push(id);
+      const hid = nextId(headPrefix, ids.t);
+      ids.t.push(hid);
+      const slots = Array.from({ length: n }, (_, k) => ({ instance: id, conductor: k + 1 }));
+      const h: Terminal = { id: hid, name: hid, side: 'head', channels: n as 1 | 3, slots, x: laneX('head', cw), y };
+      terminals.push(h);
+      instances.push({ id, source, n: ++num, seed: 0, on: true, color: COLORS[instances.length % COLORS.length], x: laneX('source', cw), y: slotY(h, 0) - plugDY(n, n > 1 ? 1 : null) });
+      if (tails) {
+        const tid = nextId(tailPrefix, ids.t);
+        ids.t.push(tid);
+        terminals.push({ id: tid, name: tid, side: 'tail', channels: n as 1 | 3, slots: slots.map((x) => ({ ...x })), x: laneX('tail', cw), y });
+      }
+      y += termH(h) + 20;
+    }
+    change({ instances, terminals });
+    setSel(null);
+    // Show the new ones.
+    window.setTimeout(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' }), 100);
+  };
   const add = (d: Extract<Drag, { mode: 'new' }>, y: number) => {
     if (d.what === 'source' && d.source) {
       const id = nextId('i', ws.instances.map((i) => i.id));
@@ -319,17 +365,47 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     setSel(null);
   };
 
+  // The canvas's scroll box: a drag near its top or bottom edge scrolls it, so a wire or a block
+  // can go anywhere on a tall canvas.
+  const scroller = useRef<HTMLDivElement>(null);
+  const lastPt = useRef<{ clientX: number; clientY: number } | null>(null);
+  const moveRef = useRef<((e: { clientX: number; clientY: number }) => void) | null>(null);
+  const dragging = drag !== null;
+  useEffect(() => {
+    if (!dragging) return;
+    let id = 0;
+    const EDGE = 48;
+    const tick = () => {
+      const el = scroller.current;
+      const p = lastPt.current;
+      if (el && p) {
+        const r = el.getBoundingClientRect();
+        // Faster the nearer the edge (up to 18 px a frame), and on past it.
+        const v = p.clientY < r.top + EDGE ? -Math.min(18, (r.top + EDGE - p.clientY) / 3) : p.clientY > r.bottom - EDGE ? Math.min(18, (p.clientY - (r.bottom - EDGE)) / 3) : 0;
+        if (v) {
+          const before = el.scrollTop;
+          el.scrollTop += v;
+          if (el.scrollTop !== before) moveRef.current?.(p);
+        }
+      }
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [dragging]);
+
   // Pointer moves and releases anywhere on the page carry on a drag.
   const dragRef = useRef(drag);
   dragRef.current = drag;
   const wsRef = useRef(ws);
   wsRef.current = ws;
   useEffect(() => {
-    const at = (e: PointerEvent) => {
+    const at = (e: { clientX: number; clientY: number }) => {
       const r = canvas.current?.getBoundingClientRect();
       return r ? { x: e.clientX - r.left, y: e.clientY - r.top, inside: e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom } : null;
     };
-    const move = (e: PointerEvent) => {
+    const move = (e: { clientX: number; clientY: number }) => {
+      lastPt.current = { clientX: e.clientX, clientY: e.clientY };
       const d = dragRef.current;
       if (!d) return;
       if (d.mode === 'new') setDrag({ ...d, x: e.clientX, y: e.clientY });
@@ -340,8 +416,8 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
         const dx = e.clientX - d.sx;
         const dy = e.clientY - d.sy;
         if (!d.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
-        // Up and down only: the lane sets x.
-        const y = Math.max(TOP, d.oy + dy);
+        // Up and down only: the lane sets x; scrolling since the drag began counts too.
+        const y = Math.max(TOP, d.oy + dy + (scroller.current?.scrollTop ?? 0) - d.st);
         const cur = wsRef.current;
         setWs(
           d.kind === 'terminal'
@@ -370,6 +446,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
         setSel({ kind: d.kind, id: d.id, slot: d.slot });
       }
     };
+    moveRef.current = move;
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     return () => {
@@ -454,7 +531,20 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
         <Palette sources={sources} onStart={(d) => setDrag(d)} />
         <div className="min-w-0">
           <div className="mb-2 flex items-center justify-end gap-2">
+            <FindBox
+              ws={ws}
+              onPick={(kind, id) => {
+                setSel({ kind, id });
+                const y = kind === 'terminal' ? ws.terminals.find((t) => t.id === id)?.y : ws.instances.find((i) => i.id === id)?.y;
+                const el = scroller.current;
+                if (el && y !== undefined) el.scrollTo({ top: Math.max(0, y - el.clientHeight / 3), behavior: 'smooth' });
+              }}
+            />
+            <span className="flex-1" />
             {saving && <span className="text-xs text-gray-500 dark:text-gray-400">saving…</span>}
+            <Button variant="secondary" size="sm" onClick={() => setAdding(true)} title="Many cables at once: a head, a line and a tail each, wired">
+              + Add cables
+            </Button>
             <Button variant="secondary" size="sm" disabled={past.current.length === 0} onClick={undo} title="Undo (⌘Z / Ctrl+Z)">
               ↶ Undo
             </Button>
@@ -465,12 +555,12 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
               Line up
             </Button>
           </div>
-          <div className="overflow-auto rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900" style={{ maxHeight: 'max(480px, calc(100vh - 250px))' }}>
+          <div ref={scroller} className="overflow-auto rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900" style={{ maxHeight: 'max(480px, calc(100vh - 250px))' }}>
             <div
               ref={canvas}
               className="relative"
               style={{
-                minWidth: 720,
+                minWidth: 2 * LANE_W + IW_MIN + 48,
                 height,
               }}
               onPointerDown={(e) => {
@@ -520,7 +610,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   hot={drag?.mode === 'connect'}
                   onPointerDown={(e, slot) => {
                     e.preventDefault();
-                    setDrag({ mode: 'move', kind: 'terminal', id: t.id, sx: e.clientX, sy: e.clientY, ox: t.x, oy: t.y, moved: false, slot });
+                    setDrag({ mode: 'move', kind: 'terminal', id: t.id, sx: e.clientX, sy: e.clientY, ox: t.x, oy: t.y, moved: false, slot, st: scroller.current?.scrollTop ?? 0 });
                   }}
                   onClear={(k) => setSlot(t.id, k, { instance: '', conductor: undefined })}
                 />
@@ -535,7 +625,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   selected={sel?.kind === 'instance' && sel.id === i.id}
                   onPointerDown={(e) => {
                     e.preventDefault();
-                    setDrag({ mode: 'move', kind: 'instance', id: i.id, sx: e.clientX, sy: e.clientY, ox: i.x, oy: i.y, moved: false });
+                    setDrag({ mode: 'move', kind: 'instance', id: i.id, sx: e.clientX, sy: e.clientY, ox: i.x, oy: i.y, moved: false, st: scroller.current?.scrollTop ?? 0 });
                   }}
                   onPlug={(e, c, left) => startConnect(e, i, c, left)}
                 />
@@ -588,6 +678,17 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
         </Card>
         )}
       </div>
+      {adding && (
+        <AddCables
+          sources={sources}
+          taken={ws.terminals.map((t) => t.id)}
+          onCancel={() => setAdding(false)}
+          onAdd={(src, count, hp, tp, tails) => {
+            setAdding(false);
+            addCables(src, count, hp, tp, tails);
+          }}
+        />
+      )}
       {drag?.mode === 'new' && (
         <div className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-brand-500 bg-white px-3 py-1.5 text-xs font-medium shadow dark:bg-gray-900" style={{ left: drag.x, top: drag.y }}>
           {drag.what === 'source' ? drag.source : drag.what === 'head' ? 'Head terminal' : 'Tail terminal'}
@@ -731,6 +832,157 @@ function SeedLegend({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Find a terminal or a line by name: the matches listed as you type; picking one scrolls to it and
+ * selects it (its cables light up).
+ */
+function FindBox({ ws, onPick }: { ws: WS; onPick: (kind: 'terminal' | 'instance', id: string) => void }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  const needle = q.trim().toLowerCase();
+  const hits = needle
+    ? [
+        ...ws.terminals
+          .filter((t) => t.id.toLowerCase().includes(needle) || t.name.toLowerCase().includes(needle))
+          .map((t) => ({ kind: 'terminal' as const, id: t.id, text: t.name === t.id ? t.id : `${t.id} · ${t.name}`, note: `${t.side} · ${t.channels} ch` })),
+        ...ws.instances.filter((i) => label(i).toLowerCase().includes(needle)).map((i) => ({ kind: 'instance' as const, id: i.id, text: label(i), note: 'line', color: i.color })),
+      ]
+        // Exact names first, then shorter ones (CB-3 before CB-30).
+        .sort((a, b) => Number(b.text.toLowerCase() === needle) - Number(a.text.toLowerCase() === needle) || a.text.length - b.text.length || a.text.localeCompare(b.text))
+        .slice(0, 10)
+    : [];
+  const pick = (h: (typeof hits)[number]) => {
+    onPick(h.kind, h.id);
+    setOpen(false);
+  };
+  return (
+    <div className="relative">
+      <input
+        className={`${inputClass} w-56 py-1 text-sm`}
+        placeholder="Find a terminal or a line"
+        value={q}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setOpen(true);
+          setAt(0);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') setAt((a) => Math.min(hits.length - 1, a + 1));
+          else if (e.key === 'ArrowUp') setAt((a) => Math.max(0, a - 1));
+          else if (e.key === 'Enter' && hits[at]) pick(hits[at]);
+          else if (e.key === 'Escape') setOpen(false);
+        }}
+      />
+      {open && needle && (
+        <div className="absolute top-full left-0 z-40 mt-1 w-72 overflow-hidden rounded-lg border border-gray-300 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900">
+          {hits.length === 0 && <p className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">Nothing called that.</p>}
+          {hits.map((h, k) => (
+            <button
+              key={h.kind + h.id}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(h)}
+              onMouseEnter={() => setAt(k)}
+              className={['flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-sm', k === at ? 'bg-brand-50 dark:bg-brand-500/15' : ''].join(' ')}
+            >
+              {'color' in h ? <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: h.color }} /> : h.note.startsWith('head') ? <HeadIcon /> : <TailIcon />}
+              <span className="min-w-0 flex-1 truncate">{h.text}</span>
+              <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">{h.note}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The Add cables dialog: which source, how many, the terminals' names, and whether with tails. */
+function AddCables({
+  sources,
+  taken,
+  onCancel,
+  onAdd,
+}: {
+  sources: ListedSource[];
+  taken: string[];
+  onCancel: () => void;
+  onAdd: (source: string, count: number, headPrefix: string, tailPrefix: string, tails: boolean) => void;
+}) {
+  const [source, setSource] = useState(sources[0]?.name ?? '');
+  const [count, setCount] = useState('10');
+  const [hp, setHp] = useState('CB-');
+  const [tp, setTp] = useState('DB-');
+  const [tails, setTails] = useState(true);
+  const n = Math.trunc(Number(count));
+  const ok = source !== '' && Number.isFinite(n) && n >= 1 && n <= 100 && hp.trim() !== '' && (!tails || tp.trim() !== '');
+  const src = sources.find((x) => x.name === source);
+  // The first names they would get, as the canvas numbers them.
+  const first = (prefix: string) => {
+    let k = 1;
+    while (taken.includes(`${prefix}${k}`)) k++;
+    return `${prefix}${k}`;
+  };
+  return (
+    <Modal open title="Add cables" onClose={onCancel}>
+      <div className="space-y-3 text-sm">
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Each cable: a new line of the source, a head with a slot per phase on it{tails ? ', and a tail the same' : ''}, wired and lined up below the
+          rest. Undo takes them all away again.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
+            Signal source
+            <select className={inputClass} value={source} onChange={(e) => setSource(e.target.value)}>
+              {sources.map((x) => (
+                <option key={x.name} value={x.name}>
+                  {x.name} · {x.phases === 3 ? '3φ · ' : ''}
+                  {loadWord(x)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
+            How many (1–100)
+            <input type="number" min={1} max={100} className={`${inputClass} w-24`} value={count} onChange={(e) => setCount(e.target.value)} />
+          </label>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
+            Heads named
+            <input className={`${inputClass} w-24`} value={hp} onChange={(e) => setHp(e.target.value)} />
+          </label>
+          <label className="flex items-center gap-2 pb-2 text-xs text-gray-600 dark:text-gray-300">
+            <input type="checkbox" checked={tails} onChange={(e) => setTails(e.target.checked)} />
+            with tails, named
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
+            &nbsp;
+            <input className={`${inputClass} w-24`} value={tp} disabled={!tails} onChange={(e) => setTp(e.target.value)} />
+          </label>
+        </div>
+        {ok && (
+          <p className="text-xs text-gray-600 dark:text-gray-300">
+            {n} cable{n === 1 ? '' : 's'} of {source}
+            {src?.phases === 3 ? ' (three-phase: 3 slots each)' : ''}: heads from {first(hp.trim())}
+            {tails ? `, tails from ${first(tp.trim())}` : ''}, lines {source} #… numbered on.
+          </p>
+        )}
+        <div className="flex justify-end gap-2 pt-1">
+          <Button variant="secondary" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button disabled={!ok} onClick={() => onAdd(source, n, hp.trim(), tp.trim(), tails)}>
+            Add {ok ? n : ''} cable{n === 1 ? '' : 's'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
