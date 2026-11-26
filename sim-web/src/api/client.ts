@@ -88,7 +88,7 @@ export const sim = {
   /** Closes the connection; with for_s or until_reconnected it stays off the network that long first. */
   drop: (mac: string, body: { for_s?: number; until_reconnected?: boolean } = {}) => call<SimDevice>('POST', `${dev(mac)}/drop`, body),
   reconnect: (mac: string) => call<SimDevice>('POST', `${dev(mac)}/reconnect`),
-  pushFault: (mac: string, kind: string) => call<SimDevice>('POST', `${dev(mac)}/faults`, { kind }),
+  pushFault: (mac: string, kind: string, delayS?: number) => call<SimDevice>('POST', `${dev(mac)}/faults`, delayS ? { kind, delay_s: delayS } : { kind }),
   clearFaults: (mac: string) => call<SimDevice>('DELETE', `${dev(mac)}/faults`),
   /** Drops queued fault i (0: the first). */
   removeFault: (mac: string, i: number) => call<SimDevice>('DELETE', `${dev(mac)}/faults/${i}`),

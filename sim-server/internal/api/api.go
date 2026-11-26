@@ -245,12 +245,13 @@ func (s *Server) power(c *gin.Context) {
 
 func (s *Server) pushFault(c *gin.Context) {
 	var body struct {
-		Kind string `json:"kind"`
+		Kind   string  `json:"kind"`
+		DelayS float64 `json:"delay_s"`
 	}
 	if !bind(c, &body) {
 		return
 	}
-	snap, err := s.Devices.PushFault(c.Param("mac"), body.Kind)
+	snap, err := s.Devices.PushFault(c.Param("mac"), body.Kind, body.DelayS)
 	if err != nil {
 		failFor(c, err)
 		return

@@ -369,16 +369,25 @@ func (m *Manager) Reconnect(mac string) (View, error) {
 }
 
 // PushFault queues a fault.
-func (m *Manager) PushFault(mac, kind string) (View, error) {
+// delayS: a late fault's delay in seconds (0: the default), 0.1–30; the
+// others take none.
+func (m *Manager) PushFault(mac, kind string, delayS float64) (View, error) {
 	f, err := simdevice.ParseFault(kind)
 	if err != nil {
 		return View{}, err
+	}
+	delay := time.Duration(delayS * float64(time.Second))
+	switch {
+	case delayS != 0 && !simdevice.Delayed(f):
+		return View{}, fmt.Errorf("%s takes no delay", kind)
+	case delayS != 0 && (delay < 100*time.Millisecond || delay > simdevice.MaxDelay):
+		return View{}, fmt.Errorf("delay_s: 0.1–%g", simdevice.MaxDelay.Seconds())
 	}
 	d, err := m.get(mac)
 	if err != nil {
 		return View{}, err
 	}
-	d.PushFault(f)
+	d.PushFault(f, delay)
 	return m.view(d.Snapshot()), nil
 }
 

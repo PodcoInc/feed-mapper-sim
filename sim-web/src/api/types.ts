@@ -53,7 +53,8 @@ export interface SimDevice {
   watch_cycles?: number;
   /** Whether it applied the last ct_config; missing before the first. */
   ct_config_ok?: boolean;
-  faults: string[];
+  /** Queued faults, each used at the next message it concerns; delay_s: a late one's. */
+  faults: { kind: string; delay_s?: number }[];
   pending_uploads: number;
   stats: DeviceStats;
   last_error?: string;

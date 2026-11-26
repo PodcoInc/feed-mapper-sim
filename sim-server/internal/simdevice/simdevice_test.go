@@ -144,7 +144,7 @@ func TestParseFault(t *testing.T) {
 	if _, err := ParseFault("nope"); err == nil {
 		t.Fatal("unknown fault accepted")
 	}
-	if len(Faults()) != 13 {
+	if len(Faults()) != 16 {
 		t.Fatalf("%d faults", len(Faults()))
 	}
 }
@@ -195,5 +195,28 @@ func TestDropStaysOffTheNetwork(t *testing.T) {
 	d.SetPower(false)
 	if _, held := d.held(); held {
 		t.Fatal("power off ends it")
+	}
+}
+
+func TestCaptureAndUploadFaultsAreApart(t *testing.T) {
+	d := New(Config{MAC: "02-53-49-00-00-98", Power: true}, Env{})
+	d.PushFault(FaultBadCRC, time.Second)
+	d.PushFault(FaultLate, 2500*time.Millisecond)
+	d.PushFault(FaultLatePrepareAck, 0)
+	q := d.Snapshot().Faults
+	if q[0].DelayS != 0 || q[1].DelayS != 2.5 || q[2].DelayS != DefaultDelay.Seconds() {
+		t.Fatalf("delays as queued: %+v", q)
+	}
+	if f, dl := d.takeFault(stageStart); f != FaultLate || dl != 2500*time.Millisecond {
+		t.Fatalf("capture took %q %v", f, dl)
+	}
+	if f, _ := d.takeFault(stageUpload); f != FaultBadCRC {
+		t.Fatalf("upload took %q", f)
+	}
+	if f, dl := d.takeFault(stagePrepare); f != FaultLatePrepareAck || dl != DefaultDelay {
+		t.Fatalf("prepare took %q %v", f, dl)
+	}
+	if len(d.Snapshot().Faults) != 0 {
+		t.Fatal("both used")
 	}
 }

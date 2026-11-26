@@ -155,14 +155,14 @@ type Snapshot struct {
 	// offline (dropped, staying off the network: Offline says how long)
 	State string `json:"state"`
 	// idle | prepared | capturing | uploading
-	Phase          string   `json:"phase"`
-	Watched        bool     `json:"watched"`
-	WatchCycles    uint8    `json:"watch_cycles,omitempty"`
-	CtConfigOK     *bool    `json:"ct_config_ok,omitempty"`
-	Faults         []string `json:"faults"`
-	PendingUploads int      `json:"pending_uploads"`
-	Stats          Stats    `json:"stats"`
-	LastError      string   `json:"last_error,omitempty"`
+	Phase          string        `json:"phase"`
+	Watched        bool          `json:"watched"`
+	WatchCycles    uint8         `json:"watch_cycles,omitempty"`
+	CtConfigOK     *bool         `json:"ct_config_ok,omitempty"`
+	Faults         []QueuedFault `json:"faults"`
+	PendingUploads int           `json:"pending_uploads"`
+	Stats          Stats         `json:"stats"`
+	LastError      string        `json:"last_error,omitempty"`
 	// Offline: dropped and staying off the network (Drop with a time); nil
 	// otherwise.
 	Offline *Offline `json:"offline,omitempty"`
@@ -197,7 +197,7 @@ type Device struct {
 
 	mu       sync.Mutex
 	cfg      Config
-	faults   []Fault
+	faults   []queued
 	state    string
 	phase    string
 	watchOn  bool
@@ -295,7 +295,7 @@ func (d *Device) Snapshot() Snapshot {
 		Phase:          d.phase,
 		Watched:        d.watchOn,
 		CtConfigOK:     d.ctOK,
-		Faults:         make([]string, 0, len(d.faults)),
+		Faults:         make([]QueuedFault, 0, len(d.faults)),
 		PendingUploads: len(d.pending),
 		Stats:          d.stats,
 		LastError:      d.lastError,
@@ -314,8 +314,8 @@ func (d *Device) Snapshot() Snapshot {
 			s.Offline.Until = &u
 		}
 	}
-	for _, f := range d.faults {
-		s.Faults = append(s.Faults, string(f))
+	for _, q := range d.faults {
+		s.Faults = append(s.Faults, QueuedFault{Kind: string(q.f), DelayS: q.delay.Seconds()})
 	}
 	return s
 }
@@ -415,10 +415,16 @@ func (d *Device) SourcesChanged() {
 	}
 }
 
-// PushFault queues a fault for the next message it applies to.
-func (d *Device) PushFault(f Fault) {
+// PushFault queues a fault for the next message it applies to; delay: a
+// late fault's (DefaultDelay if 0), ignored by the others.
+func (d *Device) PushFault(f Fault, delay time.Duration) {
+	if !Delayed(f) {
+		delay = 0
+	} else if delay <= 0 {
+		delay = DefaultDelay
+	}
 	d.mu.Lock()
-	d.faults = append(d.faults, f)
+	d.faults = append(d.faults, queued{f, delay})
 	d.mu.Unlock()
 	d.env.OnChange()
 }
@@ -446,16 +452,35 @@ func (d *Device) ClearFaults() {
 	d.env.OnChange()
 }
 
-func (d *Device) takeFault(s stage) Fault {
+// takeFault takes the first queued fault of stage s, with its delay.
+func (d *Device) takeFault(s stage) (Fault, time.Duration) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for i, f := range d.faults {
-		if faultStages[f] == s {
+	for i, q := range d.faults {
+		if faultStages[q.f] == s {
 			d.faults = append(d.faults[:i], d.faults[i+1:]...)
-			return f
+			return q.f, q.delay
 		}
 	}
-	return ""
+	return "", 0
+}
+
+// later runs fn on the session after delay (at once when 0), as a late
+// answer: the session goes on meanwhile.
+func (s *session) later(delay time.Duration, fn func() error) error {
+	if delay <= 0 {
+		return fn()
+	}
+	go func() {
+		t := time.NewTimer(delay)
+		defer t.Stop()
+		select {
+		case <-t.C:
+			s.post(fn)
+		case <-s.quit:
+		}
+	}()
+	return nil
 }
 
 func (d *Device) set(fn func()) {
@@ -976,7 +1001,11 @@ func (d *Device) handle(s *session, m *serverMsg) error {
 
 	case "ct_config":
 		d.set(func() { d.stats.CtConfigs++ })
-		switch d.takeFault(stageCtConfig) {
+		fault, delay := d.takeFault(stageCtConfig)
+		if fault != FaultLateCtAck {
+			delay = 0
+		}
+		switch fault {
 		case FaultNoCtAck:
 			return nil
 		case FaultRefuseCt:
@@ -996,11 +1025,16 @@ func (d *Device) handle(s *session, m *serverMsg) error {
 			d.lookupMaxCurrent(ct.Model)
 		}
 		s.cts = cfg
-		d.set(func() { d.ctOK = ptr(true) })
-		if _, err := s.send("ct_config_ack", re, ctConfigAck{OK: true}); err != nil {
-			return err
+		if delay > 0 {
+			d.trace(TraceEvent{Dir: "conn", Kind: "fault", Note: fmt.Sprintf("late_ct_ack: ct_config_ack in %.1f s", delay.Seconds())})
 		}
-		return d.startStatus(s)
+		return s.later(delay, func() error {
+			d.set(func() { d.ctOK = ptr(true) })
+			if _, err := s.send("ct_config_ack", re, ctConfigAck{OK: true}); err != nil {
+				return err
+			}
+			return d.startStatus(s)
+		})
 
 	case "identify":
 		d.set(func() { d.stats.Identifies++ })
@@ -1247,11 +1281,19 @@ func (d *Device) sendLive(s *session) error {
 
 func (d *Device) onPrepare(s *session, m *serverMsg, re *uint32) error {
 	d.set(func() { d.stats.Prepares++ })
-	ack := func(ok bool, code string, retryable *bool) error {
-		_, err := s.send("prepare_ack", re, prepareAck{RunID: m.RunID, OK: ok, Code: code, Retryable: retryable})
-		return err
+	fault, delay := d.takeFault(stagePrepare)
+	if fault != FaultLatePrepareAck {
+		delay = 0
+	} else {
+		d.trace(TraceEvent{Dir: "conn", Kind: "fault", Note: fmt.Sprintf("late_prepare_ack: prepare_ack in %.1f s", delay.Seconds())})
 	}
-	switch d.takeFault(stagePrepare) {
+	ack := func(ok bool, code string, retryable *bool) error {
+		return s.later(delay, func() error {
+			_, err := s.send("prepare_ack", re, prepareAck{RunID: m.RunID, OK: ok, Code: code, Retryable: retryable})
+			return err
+		})
+	}
+	switch fault {
 	case FaultNoPrepareAck:
 		return nil
 	case FaultPrepareBusy:
@@ -1282,7 +1324,7 @@ func (d *Device) onPrepare(s *session, m *serverMsg, re *uint32) error {
 
 func (d *Device) onStart(s *session, m *serverMsg, re *uint32) error {
 	d.set(func() { d.stats.Captures++ })
-	fault := d.takeFault(stageStart)
+	fault, delay := d.takeFault(stageStart)
 	if fault == FaultNoStart {
 		return nil
 	}
@@ -1319,14 +1361,14 @@ func (d *Device) onStart(s *session, m *serverMsg, re *uint32) error {
 	if d.env.OnCapture != nil {
 		d.env.OnCapture(p.runID, d.Config(), p.durationMs)
 	}
-	go d.record(s, p, scales, s.sampleRate(), fault, *re)
+	go d.record(s, p, scales, s.sampleRate(), fault, delay, *re)
 	return nil
 }
 
 // record captures for duration_ms, then queues the upload.
-func (d *Device) record(s *session, p *prepared, scales []float64, rate uint32, fault Fault, startID uint32) {
+func (d *Device) record(s *session, p *prepared, scales []float64, rate uint32, fault Fault, delay time.Duration, startID uint32) {
 	if fault == FaultLate {
-		time.Sleep(lateStart)
+		time.Sleep(delay)
 	}
 	if d.isAborted(p.runID) {
 		return // capture_abort already made it idle
@@ -1336,10 +1378,14 @@ func (d *Device) record(s *session, p *prepared, scales []float64, rate uint32, 
 	if fault == FaultWrongClock {
 		reported += 10_000_000
 	}
-	s.post(func() error {
-		_, err := s.send("capture_started", ptr(startID), captureStarted{RunID: p.runID, StartTs: reported})
-		return err
-	})
+	if fault == FaultNoCaptureStarted {
+		d.trace(TraceEvent{Dir: "conn", Kind: "fault", Note: "no_capture_started: recording, capture_started lost"})
+	} else {
+		s.post(func() error {
+			_, err := s.send("capture_started", ptr(startID), captureStarted{RunID: p.runID, StartTs: reported})
+			return err
+		})
+	}
 	time.Sleep(time.Duration(p.durationMs) * time.Millisecond)
 	if d.isAborted(p.runID) {
 		return
@@ -1363,14 +1409,15 @@ func (d *Device) record(s *session, p *prepared, scales []float64, rate uint32, 
 	if d.isAborted(p.runID) {
 		return
 	}
-	if fault == FaultNoUpload {
+	up, _ := d.takeFault(stageUpload)
+	if up == FaultNoUpload {
 		d.trace(TraceEvent{Dir: "conn", Kind: "fault", Note: "no_upload: recorded, not uploading"})
 		return
 	}
 	rec := &recording{
 		runID: p.runID, startTs: reported, sampleRate: rate,
 		channels: p.channels, payload: payload,
-		badCRC: fault == FaultBadCRC, loseOK: fault == FaultLostUploadOK,
+		badCRC: up == FaultBadCRC, loseOK: up == FaultLostUploadOK,
 	}
 	d.set(func() { d.pending = append(d.pending, rec) })
 	s.post(func() error { return d.nextUpload(s) })

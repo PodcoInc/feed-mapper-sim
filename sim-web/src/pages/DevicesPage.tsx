@@ -57,33 +57,41 @@ const STEPS: { label: string; states: SimDevice['state'][] }[] = [
   { label: 'Online', states: ['online'] },
 ];
 
-/** Every fault, by when it happens, with what it does. */
-const FAULTS: { stage: string; list: [string, string][] }[] = [
+/** Every fault, by when it happens, with what it does; the late ones take a delay (s). */
+const FAULTS: { stage: string; list: [string, string, boolean?][] }[] = [
   {
     stage: 'CT settings (ct_config)',
     list: [
       ['no_ct_ack', 'does not answer'],
       ['refuse_ct', 'refuses the CT range'],
+      ['late_ct_ack', 'answers after', true],
     ],
   },
   {
-    stage: 'Prepare',
+    stage: 'Prepare (capture_prepare)',
     list: [
       ['no_prepare_ack', 'does not answer'],
       ['prepare_busy', 'busy, try again'],
       ['prepare_fail', 'storage full'],
+      ['late_prepare_ack', 'answers after', true],
     ],
   },
   {
-    stage: 'Capture and upload',
+    stage: 'Capture (capture_start)',
     list: [
       ['no_start', 'never starts'],
+      ['no_capture_started', 'records, its reply lost'],
       ['fail', 'fails: busy'],
       ['lost_config', 'its settings were lost'],
-      ['late', 'starts 1.5 s late'],
+      ['late', 'starts after', true],
       ['wrong_clock', 'first-sample time 10 s off'],
+    ],
+  },
+  {
+    stage: 'Upload',
+    list: [
       ['no_upload', 'records, never uploads'],
-      ['bad_crc', 'first upload corrupt'],
+      ['bad_crc', 'first try corrupt'],
       ['lost_upload_ok', 'upload_ok lost: sends again'],
     ],
   },
@@ -403,18 +411,10 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
           <div className="space-y-1.5">
             {FAULTS.map((g) => (
               <div key={g.stage} className="flex gap-2">
-                <span className="w-36 shrink-0 pt-1.5 text-xs text-gray-500 dark:text-gray-400">{g.stage}</span>
+                <span className="w-44 shrink-0 pt-1.5 text-xs text-gray-500 dark:text-gray-400">{g.stage}</span>
                 <div className="flex flex-wrap gap-1.5">
-                  {g.list.map(([f, says]) => (
-                    <button
-                      key={f}
-                      type="button"
-                      onClick={() => void act('fault', () => sim.pushFault(d.mac, f))}
-                      className="cursor-pointer rounded-lg border border-gray-400 px-2.5 py-1 text-left text-xs hover:border-brand-500 dark:border-gray-600"
-                    >
-                      <span className="font-mono">{f}</span>
-                      <span className="block text-[11px] text-gray-500 dark:text-gray-400">{says}</span>
-                    </button>
+                  {g.list.map(([f, says, delayed]) => (
+                    <FaultButton key={f} kind={f} says={says} delayed={Boolean(delayed)} onQueue={(delayS) => void act('fault', () => sim.pushFault(d.mac, f, delayS))} />
                   ))}
                 </div>
               </div>
@@ -424,8 +424,9 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
             <span className="text-gray-500 dark:text-gray-400">Queued:</span>
             {d.faults.length === 0 && <span className="text-gray-500 dark:text-gray-400">none</span>}
             {d.faults.map((f, i) => (
-              <span key={`${f}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-warning-50 px-2 py-0.5 font-mono text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
-                {f}
+              <span key={`${f.kind}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-warning-50 px-2 py-0.5 font-mono text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+                {f.kind}
+                {f.delay_s ? ` ${Math.round(f.delay_s * 10) / 10} s` : ''}
                 <button type="button" className="cursor-pointer" title="Remove" onClick={() => void act('fault', () => sim.removeFault(d.mac, i))}>
                   ✕
                 </button>
@@ -444,6 +445,35 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
         <ErrorsSection d={d} save={(errors) => act('errors', () => sim.updateDevice(d.mac, { errors }))} />
       </div>
     </Card>
+  );
+}
+
+/** A fault to queue; a late one with its delay (s, tenths allowed) beside it, queued with it. */
+function FaultButton({ kind, says, delayed, onQueue }: { kind: string; says: string; delayed: boolean; onQueue: (delayS?: number) => void }) {
+  const [delay, setDelay] = useState('1.5');
+  const v = Number(delay);
+  const ok = !delayed || (delay.trim() !== '' && Number.isFinite(v) && v >= 0.1 && v <= 30);
+  return (
+    <span className={['flex items-stretch overflow-hidden rounded-lg border text-xs', ok ? 'border-gray-400 hover:border-brand-500 dark:border-gray-600' : 'border-error-500'].join(' ')}>
+      <button type="button" disabled={!ok} onClick={() => onQueue(delayed ? v : undefined)} className="cursor-pointer px-2.5 py-1 text-left disabled:cursor-not-allowed">
+        <span className="font-mono">{kind}</span>
+        <span className="block text-[11px] text-gray-500 dark:text-gray-400">{says}</span>
+      </button>
+      {delayed && (
+        <label className="flex items-center gap-1 border-l border-gray-300 px-2 text-[11px] text-gray-500 dark:border-gray-700 dark:text-gray-400" title="Seconds, 0.1–30">
+          <input
+            type="number"
+            min={0.1}
+            max={30}
+            step={0.1}
+            value={delay}
+            onChange={(e) => setDelay(e.target.value)}
+            className="w-12 rounded border border-gray-300 bg-transparent px-1 py-0.5 text-xs text-gray-800 dark:border-gray-600 dark:text-gray-100"
+          />
+          s
+        </label>
+      )}
+    </span>
   );
 }
 
