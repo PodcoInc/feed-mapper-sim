@@ -8,6 +8,7 @@ package sites
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"sort"
@@ -558,6 +559,54 @@ func (s *Store) line(site string, in Instance, conductor int) *Line {
 		name += fmt.Sprintf(" L%d", max(conductor, 1))
 	}
 	return &Line{Key: fmt.Sprintf("%s/%s/%d", site, in.ID, max(conductor, 1)), Name: name, On: in.IsOn(), Source: cur}
+}
+
+// InstanceTrend is an instance's current over a stretch: its RMS every step,
+// one list per conductor (L1–L3 of a three-phase one).
+type InstanceTrend struct {
+	ID  string      `json:"id"`
+	On  bool        `json:"on"`
+	Rms [][]float64 `json:"rms"`
+	// StepShift: on a steps load, how many twentieths of its period the
+	// instance's seed shifts its steps by (L1's).
+	StepShift int `json:"step_shift,omitempty"`
+}
+
+// Trend is every instance's current on a site from fromUs (µs since the
+// epoch), every stepMs over ms: what the workspace draws. An instance whose
+// source is gone has no curves.
+func (s *Store) Trend(site string, fromUs int64, ms, stepMs int) ([]InstanceTrend, error) {
+	s.mu.Lock()
+	st, ok := s.sites[site]
+	var list []Instance
+	if ok {
+		list = slices.Clone(st.Instances)
+	}
+	s.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, site)
+	}
+	out := make([]InstanceTrend, 0, len(list))
+	for _, in := range list {
+		t := InstanceTrend{ID: in.ID, On: in.IsOn(), Rms: [][]float64{}}
+		var src *sources.Source
+		if s.Source != nil {
+			src = s.Source(in.Source)
+		}
+		for k := 1; src != nil && k <= src.Phases; k++ {
+			ln := src.Line(in.Seed, k)
+			vals := make([]float64, 0, ms/stepMs+1)
+			for at := 0; at <= ms; at += stepMs {
+				vals = append(vals, math.Round(ln.RmsA*ln.LoadPct(float64(fromUs)+float64(at)*1000)*1000)/1000)
+			}
+			t.Rms = append(t.Rms, vals)
+			if k == 1 {
+				t.StepShift = ln.StepShift()
+			}
+		}
+		out = append(out, t)
+	}
+	return out, nil
 }
 
 // Lines is every line on a site: each conductor of each instance.

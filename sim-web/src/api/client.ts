@@ -93,6 +93,12 @@ export const sim = {
   /** Drops queued fault i (0: the first). */
   removeFault: (mac: string, i: number) => call<SimDevice>('DELETE', `${dev(mac)}/faults/${i}`),
   /** What each CT reads: its RMS every step_ms over the last ms (null: on nothing). */
+  /** Every instance's current on a site: RMS every step_ms over the last ms, one list per conductor. */
+  siteTrend: (id: string, ms = 30000, stepMs = 250) =>
+    call<{ from_us: number; step_ms: number; instances: { id: string; on: boolean; rms: number[][]; step_shift?: number }[] }>(
+      'GET',
+      `${site(id)}/trend?ms=${ms}&step_ms=${stepMs}`,
+    ),
   readings: (mac: string, ms = 30000, stepMs = 500) =>
     call<{ from_us: number; step_ms: number; channels: Three<number[] | null> }>('GET', `${dev(mac)}/readings?ms=${ms}&step_ms=${stepMs}`),
   deleteDevice: (mac: string) => call<void>('DELETE', dev(mac)),

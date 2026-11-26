@@ -5,6 +5,7 @@ import type { Site, SimDevice, VerdictKind, VerdictSummary } from '../../api/typ
 import { when } from '../../app/results';
 import { Button, ErrorBanner, inputClass, Spinner } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
+import { AnswerKey } from './Workspace';
 
 /**
  * A site at a glance (the first tab): its name (changed here) and id, what is on it, how its runs
@@ -90,6 +91,8 @@ export function SiteSummary({ site, devices, onSaved, onDeleted }: { site: Site;
         <Tile label="Devices" value={mine.length} note={mine.length ? `${online} online` : 'none installed'} />
         <Tile label="Terminals" value={site.terminals.length} note={`${heads} head · ${tails} tail · ${site.instances.length} line${site.instances.length === 1 ? '' : 's'}`} />
       </div>
+
+      <AnswerKey site={site} />
 
       <Panel title="Runs, oldest to newest" note={runs && runs.length > SHOWN_RUNS ? `the last ${SHOWN_RUNS} of ${runs.length}` : undefined}>
         {runs === null ? <Spinner /> : runs.length === 0 ? <Empty>No runs on this site yet: start one in the app.</Empty> : <RunsChart runs={runs.slice(0, SHOWN_RUNS).reverse()} />}

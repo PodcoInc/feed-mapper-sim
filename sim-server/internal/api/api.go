@@ -96,6 +96,7 @@ func (s *Server) Router() *gin.Engine {
 	v1.DELETE("/devices/:mac", s.deleteDevice)
 	v1.PUT("/devices/:mac/clamps", s.putClamps)
 	v1.GET("/devices/:mac/readings", s.readings)
+	v1.GET("/sites/:id/trend", s.siteTrend)
 	v1.GET("/sources", func(c *gin.Context) { c.JSON(http.StatusOK, s.Sources.List()) })
 	v1.POST("/sources", s.createSource)
 	v1.POST("/sources/preview", s.previewDraft)
@@ -477,6 +478,34 @@ func (s *Server) putClamps(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, v)
+}
+
+// siteTrend: every instance's current on a site, its RMS every ?step_ms=
+// (default 250, at least 20) over the last ?ms= (default 30000, at most
+// 120000): the workspace's curves.
+func (s *Server) siteTrend(c *gin.Context) {
+	ms, step := 30000, 250
+	for _, q := range []struct {
+		name     string
+		v        *int
+		min, max int
+	}{{"ms", &ms, 100, 120000}, {"step_ms", &step, 20, 10000}} {
+		if v := c.Query(q.name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < q.min || n > q.max {
+				fail(c, http.StatusBadRequest, "sim_query_invalid", fmt.Sprintf("%s: %d–%d", q.name, q.min, q.max))
+				return
+			}
+			*q.v = n
+		}
+	}
+	from := time.Now().UnixMicro() - int64(ms)*1000
+	list, err := s.Sites.Trend(c.Param("id"), from, ms, step)
+	if err != nil {
+		failSites(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"from_us": from, "step_ms": step, "instances": list})
 }
 
 // readings: what each CT of a device reads, its RMS every ?step_ms= (default

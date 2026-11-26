@@ -32,29 +32,6 @@ const plugAt = (i: Instance, phases: number, conductor: number | null) =>
 
 const label = (i: Instance) => `${i.source} #${i.n}`;
 
-/** A small made-up curve of an instance's load: enough to see that two instances differ. */
-function curve(kind: string | undefined, seed: number, n: number): number[] {
-  if (kind === 'constant') return Array(n).fill(0.5);
-  if (kind === 'steps') return Array.from({ length: n }, (_, k) => (Math.floor((k + (seed % 16)) / 8) % 2 ? 0.8 : 0.25));
-  let a = seed | 0;
-  const r = () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const lv = Array.from({ length: Math.ceil(n / 5) + 2 }, () => 0.15 + r() * 0.7);
-  return Array.from({ length: n }, (_, k) => {
-    const x = lv[Math.floor(k / 5)];
-    return x + (lv[Math.floor(k / 5) + 1] - x) * ((k % 5) / 5);
-  });
-}
-
-function Spark({ vals, w, h, color, width = 1.6, opacity = 1 }: { vals: number[]; w: number; h: number; color: string; width?: number; opacity?: number }) {
-  const pts = vals.map((v, k) => `${((k / (vals.length - 1)) * w).toFixed(1)},${(h - v * h).toFixed(1)}`).join(' ');
-  return <polyline fill="none" stroke={color} strokeWidth={width} opacity={opacity} points={pts} />;
-}
-
 function path(x1: number, y1: number, x2: number, y2: number) {
   const d = Math.max(40, Math.abs(x2 - x1) / 2) * Math.sign(x2 - x1 || 1);
   return `M${x1},${y1} C${x1 + d},${y1} ${x2 - d},${y2} ${x2},${y2}`;
@@ -164,6 +141,9 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     return () => ro.disconnect();
   }, []);
   const ws = useMemo(() => place(raw, cw), [raw, cw]);
+  // Every instance's real current, read again each second (and soon after a seed changes).
+  const seeds = ws.instances.map((i) => `${i.id}:${i.seed}:${i.source}`).join(',');
+  const trend = useInstanceTrend(site.external_id, seeds);
   const version = useRef(0);
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef(ws);
@@ -388,7 +368,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       <div className={['grid gap-4', docked ? 'lg:grid-cols-[200px_minmax(0,1fr)_280px]' : 'lg:grid-cols-[200px_minmax(0,1fr)]'].join(' ')}>
         <Palette sources={sources} onStart={(d) => setDrag(d)} />
         <div className="min-w-0">
-          <div className="overflow-auto rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900" style={{ maxHeight: 700 }}>
+          <div className="overflow-auto rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900" style={{ maxHeight: 'max(480px, calc(100vh - 250px))' }}>
             <div
               ref={canvas}
               className="relative"
@@ -429,6 +409,8 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   key={i.id}
                   i={i}
                   source={src(i.source)}
+                  rms={trend.get(i.id)?.rms}
+                  warnings={lineWarnings(ws, i, phases(i))}
                   selected={sel?.kind === 'instance' && sel.id === i.id}
                   onPointerDown={(e) => {
                     e.preventDefault();
@@ -479,14 +461,20 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
               onDelete={remove}
             />
           ) : selI ? (
-            <InstanceEditor key={selI.id} i={selI} source={src(selI.source)} all={ws.instances} terminals={ws.terminals} onChange={(p) => setInst(selI.id, p)} onDelete={remove} />
+            <InstanceEditor
+              key={selI.id}
+              i={selI}
+              source={src(selI.source)}
+              all={ws.instances}
+              terminals={ws.terminals}
+              trend={trend}
+              warnings={lineWarnings(ws, selI, phases(selI))}
+              onChange={(p) => setInst(selI.id, p)}
+              onDelete={remove}
+            />
           ) : null}
         </Card>
         )}
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <AnswerKey site={site} />
-        <Lines ws={ws} site={site} phases={phases} />
       </div>
       {drag?.mode === 'new' && (
         <div className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-brand-500 bg-white px-3 py-1.5 text-xs font-medium shadow dark:bg-gray-900" style={{ left: drag.x, top: drag.y }}>
@@ -508,6 +496,79 @@ function fit(t: Terminal): Terminal {
  * What can be dragged onto the canvas, in two boxes: the two kinds of terminal, and the signal
  * sources (scrolling on their own). As tall as the canvas.
  */
+/** Every instance's real current on the site, by instance id: read each second, and soon after seeds change. */
+function useInstanceTrend(site: string, seeds: string) {
+  const [m, setM] = useState(new Map<string, { on: boolean; rms: number[][]; step_shift?: number }>());
+  useEffect(() => {
+    let stop = false;
+    const load = () =>
+      sim
+        .siteTrend(site)
+        .then((r) => !stop && setM(new Map(r.instances.map((x) => [x.id, x]))))
+        .catch(() => undefined);
+    // After a change, once it is saved (saving waits a moment to gather changes).
+    const soon = window.setTimeout(() => void load(), 600);
+    void load();
+    const t = window.setInterval(() => void load(), 1000);
+    return () => {
+      stop = true;
+      window.clearTimeout(soon);
+      window.clearInterval(t);
+    };
+  }, [site, seeds]);
+  return m;
+}
+
+/** The load kind of a source, as a glyph: varying, steady, steps; three-phase marked. */
+function KindIcon({ source }: { source: ListedSource }) {
+  const perPhase = source.phases === 3 && source.phase_loads?.length === 3;
+  const k = perPhase ? 'per' : source.load.kind;
+  const glyph = k === 'random' ? '∿' : k === 'constant' ? '—' : k === 'steps' ? '⎍' : '≋';
+  const name = k === 'random' ? 'varying' : k === 'constant' ? 'steady' : k === 'steps' ? 'steps' : 'per-phase';
+  return (
+    <span className="shrink-0 font-mono text-[11px] text-gray-500 dark:text-gray-400" title={`${source.phases === 3 ? 'three-phase, ' : ''}${name} load`}>
+      {glyph}
+      {source.phases === 3 ? '3φ' : ''}
+    </span>
+  );
+}
+
+/** A small live curve (L1 on top), scaled to its own highest. */
+function MiniCurve({ rms, color }: { rms: number[][]; color: string }) {
+  const hi = Math.max(0.001, ...rms.flat()) * 1.1;
+  const pts = (vs: number[]) => vs.map((v, k) => `${((k / Math.max(1, vs.length - 1)) * 50).toFixed(1)},${(15 - (v / hi) * 13).toFixed(1)}`).join(' ');
+  return (
+    <svg viewBox="0 0 50 16" preserveAspectRatio="none" className="block h-4 w-12">
+      {rms
+        .map((vs, k) => <polyline key={k} fill="none" stroke={color} strokeWidth={1.4} opacity={k ? 0.5 : 1} vectorEffect="non-scaling-stroke" points={pts(vs)} />)
+        .reverse()}
+    </svg>
+  );
+}
+
+/** The selected line's real current, bold, with the other lines of its source faint behind (L1 of each). */
+function SeedChart({ self, others, trend }: { self: Instance; others: Instance[]; trend: Map<string, { rms: number[][] }> }) {
+  const series = [...others, self].map((o) => ({ o, vs: trend.get(o.id)?.rms[0] ?? [] })).filter((x) => x.vs.length > 1);
+  const hi = Math.max(0.001, ...series.flatMap((x) => x.vs)) * 1.1;
+  const W = 250;
+  const H = 70;
+  const pts = (vs: number[]) => vs.map((v, k) => `${((k / (vs.length - 1)) * W).toFixed(1)},${(H - 2 - (v / hi) * (H - 6)).toFixed(1)}`).join(' ');
+  return (
+    <div className="mt-1 rounded border border-gray-200 dark:border-gray-800">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-[70px] w-full">
+        {series.map(({ o, vs }) => (
+          <polyline key={o.id} fill="none" stroke={o.color} strokeWidth={o.id === self.id ? 2.4 : 1.4} opacity={o.id === self.id ? 1 : 0.35} vectorEffect="non-scaling-stroke" points={pts(vs)} />
+        ))}
+      </svg>
+      <div className="flex justify-between px-1.5 pb-0.5 text-[10px] text-gray-500 dark:text-gray-400">
+        <span>30 s ago</span>
+        <span>{hi > 0.002 ? `top ${(hi / 1.1).toFixed(hi / 1.1 >= 10 ? 0 : 1)} A` : ''}</span>
+        <span>now</span>
+      </div>
+    </div>
+  );
+}
+
 /** The three lanes behind the blocks; while something is dragged in, the lane it may go in is lit. */
 function Lanes({ width, dragging }: { width: number; dragging: Lane | null }) {
   const lanes: { lane: Lane; title: string; note: string; x: number; w: number }[] = [
@@ -547,7 +608,7 @@ function Palette({ sources, onStart }: { sources: ListedSource[]; onStart: (d: D
   const box = 'rounded-xl border border-gray-300 bg-white dark:border-gray-700 dark:bg-gray-900';
   const title = 'text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400';
   return (
-    <div className="flex max-h-[700px] flex-col gap-3 self-start">
+    <div className="flex max-h-[max(480px,calc(100vh-250px))] flex-col gap-3 self-start">
       <div className={`${box} space-y-2 p-3`}>
         <div className={title}>Terminals</div>
         <div className={`${item} rounded border-gray-300 border-l-4 border-l-brand-500 dark:border-gray-700`} onPointerDown={(e) => start(e, 'head')}>
@@ -697,12 +758,18 @@ function TerminalNode({
 function InstanceNode({
   i,
   source,
+  rms,
+  warnings,
   selected,
   onPointerDown,
   onPlug,
 }: {
   i: Instance;
   source: ListedSource | undefined;
+  /** Its real current, one list per conductor (the last 10 s are drawn). */
+  rms?: number[][];
+  /** What is likely not meant about its wiring: a ⚠ on it. */
+  warnings: string[];
   selected: boolean;
   onPointerDown: (e: React.PointerEvent) => void;
   onPlug: (e: React.PointerEvent, conductor: number | null) => void;
@@ -714,13 +781,20 @@ function InstanceNode({
       style={{ left: i.x, top: i.y, width: IW, height: instH(n), borderColor: i.color }}
       onPointerDown={onPointerDown}
     >
+      {warnings.length > 0 && (
+        <span
+          className="absolute -top-2.5 left-3 flex h-5 w-5 items-center justify-center rounded-full bg-warning-500 text-[11px] font-bold text-white shadow"
+          title={warnings.join('\n')}
+        >
+          !
+        </span>
+      )}
       <div className="flex items-center gap-1.5 pr-5 pl-2.5" style={{ height: IH - 4 }}>
+        {source && <KindIcon source={source} />}
         <b className="truncate">{i.source}</b>
-        <span>#{i.n}</span>
+        <span className="shrink-0">#{i.n}</span>
         {!source && <Badge tone="error">no source</Badge>}
-        <svg viewBox="0 0 50 16" preserveAspectRatio="none" className="ml-auto h-4 w-12 shrink-0">
-          <Spark vals={curve(source?.load.kind, i.seed || i.n * 977, 20)} w={50} h={14} color={i.color} />
-        </svg>
+        <span className="ml-auto h-4 w-12 shrink-0">{rms && <MiniCurve rms={rms.map((l) => l.slice(-41))} color={i.color} />}</span>
       </div>
       <span
         className="absolute flex h-5 w-5 cursor-crosshair items-center justify-center rounded-full text-sm text-white shadow"
@@ -888,6 +962,8 @@ function InstanceEditor({
   source,
   all,
   terminals,
+  trend,
+  warnings,
   onChange,
   onDelete,
 }: {
@@ -895,6 +971,8 @@ function InstanceEditor({
   source: ListedSource | undefined;
   all: Instance[];
   terminals: Terminal[];
+  trend: Map<string, { on: boolean; rms: number[][]; step_shift?: number }>;
+  warnings: string[];
   onChange: (p: Partial<Instance>) => void;
   onDelete: () => void;
 }) {
@@ -902,8 +980,25 @@ function InstanceEditor({
   const used = terminals.flatMap((t) => t.slots.flatMap((s, k) => (s.instance === i.id ? [`${t.id} L${k + 1} (${t.side}${source?.phases === 3 ? `, phase L${s.conductor ?? 1}` : ''})`] : [])));
   const [seed, setSeed] = useState(String(i.seed));
   useEffect(() => setSeed(String(i.seed)), [i.seed]);
-  const kind = source?.load.kind;
-  const seeded = kind === 'random' || kind === 'steps';
+  const perPhase = source?.phases === 3 && source.phase_loads?.length === 3;
+  const kinds = perPhase ? source!.phase_loads!.map((l) => l.kind) : source ? [source.load.kind] : [];
+  const seeded = kinds.some((k) => k === 'random' || k === 'steps');
+  // A seed takes at once: Enter, the arrows, or the dice.
+  const take = (v: string) => {
+    setSeed(v);
+    const n = Math.trunc(Number(v));
+    if (v.trim() !== '' && Number.isFinite(n) && n >= 1 && n !== i.seed) onChange({ seed: n });
+  };
+  const shift = trend.get(i.id)?.step_shift ?? 0;
+  const what = !source
+    ? ''
+    : perPhase
+      ? 'picks each phase’s own levels or step times'
+      : source.load.kind === 'random'
+        ? 'picks its levels: another seed, another line'
+        : source.load.kind === 'steps'
+          ? `shifts its steps: now by ${shift}/20 of the ${source.load.period_s ?? 10} s period`
+          : 'does nothing: a steady load is the same on every line';
   return (
     <div className="space-y-3 text-sm">
       <div className="flex items-center gap-2 font-medium">
@@ -918,30 +1013,32 @@ function InstanceEditor({
         <Toggle on={i.on} label={i.on ? 'Switch the line off' : 'Switch the line on'} onChange={(on) => onChange({ on })} />
         {i.on ? 'on' : 'off: this line’s breaker tripped (both ends read nothing)'}
       </div>
-      <label className="flex flex-col gap-1 text-xs">
-        Seed {kind === 'random' ? '(how its load rises and falls)' : kind === 'steps' ? '(when it switches: its steps are shifted by it)' : '(no effect: a steady load)'}
-        <input
-          className={inputClass}
-          value={seed}
-          onChange={(e) => setSeed(e.target.value)}
-          onBlur={() => {
-            const n = Math.trunc(Number(seed));
-            if (Number.isFinite(n) && n !== 0 && n !== i.seed) onChange({ seed: n });
-            else setSeed(String(i.seed));
-          }}
-        />
-      </label>
+      <div className="flex flex-col gap-1 text-xs">
+        <span>
+          Seed <span className="text-gray-500 dark:text-gray-400">· {what}</span>
+        </span>
+        <span className="flex gap-1.5">
+          <input
+            type="number"
+            min={1}
+            step={1}
+            className={`${inputClass} min-w-0 flex-1`}
+            value={seed}
+            disabled={!seeded}
+            onChange={(e) => take(e.target.value)}
+            onBlur={() => setSeed(String(i.seed))}
+          />
+          <Button variant="secondary" size="sm" disabled={!seeded} title="Another seed, at random" onClick={() => take(String(1 + Math.floor(Math.random() * 999_983)))}>
+            🎲
+          </Button>
+        </span>
+      </div>
       <div>
-        <div className="text-xs text-gray-500">Load against the other instances of {i.source} (a sketch)</div>
-        <svg viewBox="0 0 250 64" preserveAspectRatio="none" className="mt-1 h-16 w-full rounded border border-gray-200 dark:border-gray-800">
-          {sib
-            .filter((o) => o.id !== i.id)
-            .map((o) => (
-              <Spark key={o.id} vals={curve(source?.load.kind, o.seed, 60)} w={250} h={60} color={o.color} opacity={0.35} />
-            ))}
-          <Spark vals={curve(source?.load.kind, i.seed, 60)} w={250} h={60} color={i.color} width={2.4} />
-        </svg>
-        {!seeded && sib.length > 1 && <p className="mt-1 text-xs text-warning-600">A steady load: the instances of {i.source} have the same current and cannot be told apart.</p>}
+        <div className="text-xs text-gray-500 dark:text-gray-400">
+          Its current, last 30 s{source?.phases === 3 ? ' (L1)' : ''}, against the other lines of {i.source}
+        </div>
+        <SeedChart self={i} others={sib.filter((o) => o.id !== i.id)} trend={trend} />
+        {!seeded && sib.length > 1 && <p className="mt-1 text-xs text-warning-600 dark:text-warning-400">A steady load: the lines of {i.source} have the same current and cannot be told apart.</p>}
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         Colour
@@ -952,6 +1049,11 @@ function InstanceEditor({
       <p className="text-xs">
         <b>On:</b> {used.length ? used.join(', ') : <span className="text-gray-500">nothing yet: drag ⊕ onto a slot</span>}
       </p>
+      {warnings.map((w) => (
+        <p key={w} className="rounded-lg bg-warning-50 px-2.5 py-1.5 text-xs text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+          {w}
+        </p>
+      ))}
       <Button size="xs" variant="secondary" onClick={onDelete}>
         Delete instance
       </Button>
@@ -959,7 +1061,8 @@ function InstanceEditor({
   );
 }
 
-function AnswerKey({ site }: { site: Site }) {
+/** What a run should find for each tail of the site (shown on its Summary). */
+export function AnswerKey({ site }: { site: Site }) {
   const tone = (k: string) => (k === 'match' ? 'success' : k === 'inconclusive' ? 'warning' : 'gray');
   const text = (e: NonNullable<Site['answers']>[number]['expected']) => {
     if (e.kind === 'match') {
@@ -975,8 +1078,8 @@ function AnswerKey({ site }: { site: Site }) {
     <Card
       header={
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">Answer key</span>
-          <span className="text-xs text-gray-500 dark:text-gray-400">what a run should find for each tail, with every head in it and no other tail</span>
+          <span className="font-medium">What a run should find</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">for each tail, in a run with every head and no other tail</span>
         </div>
       }
     >
@@ -1008,61 +1111,21 @@ function AnswerKey({ site }: { site: Site }) {
   );
 }
 
-function Lines({ ws, site, phases }: { ws: WS; site: Site; phases: (i: Instance) => number }) {
-  return (
-    <Card
-      header={
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">Lines</span>
-          <span className="text-xs text-gray-500 dark:text-gray-400">one instance (one phase of a three-phase one) = one line</span>
-        </div>
-      }
-    >
-      {ws.instances.length === 0 && <p className="text-sm text-gray-500">Drag a signal source in.</p>}
-      <div className="divide-y divide-gray-100 dark:divide-gray-800">
-        {ws.instances.map((i) => {
-          const n = phases(i);
-          const rows = Array.from({ length: n }, (_, c) => {
-            const on = (side: string) =>
-              ws.terminals.filter((t) => t.side === side).flatMap((t) => t.slots.flatMap((s, k) => (s.instance === i.id && (s.conductor ?? 1) === c + 1 ? [{ t: t.id, k }] : [])));
-            const h = on('head');
-            const tl = on('tail');
-            const warn: string[] = [];
-            if (h.length === 0 && tl.length > 0) warn.push('no head: its tails should find no match');
-            if (new Set(h.map((x) => x.t)).size > 1) warn.push('on two heads: its tails cannot be told');
-            if (h.length > 0 && new Set(tl.map((x) => x.t)).size > 1) warn.push('on two tails: run them together and neither can be told');
-            return { c: c + 1, h, tl, warn };
-          });
-          const unused = rows.every((r) => r.h.length === 0 && r.tl.length === 0);
-          return (
-            <div key={i.id} className="flex gap-2 py-2 text-sm">
-              <span className="mt-1.5 h-3 w-3 shrink-0 rounded-full" style={{ background: i.color }} />
-              <div className="min-w-0">
-                <b>{label(i)}</b>
-                {!i.on && (
-                  <Badge tone="gray" className="ml-1">
-                    off
-                  </Badge>
-                )}
-                {unused && <div className="text-xs text-gray-500">not on anything</div>}
-                {!unused &&
-                  rows.map((r) => (
-                    <div key={r.c} className="text-xs">
-                      {n > 1 && <span className="mr-1 font-mono text-gray-500">L{r.c}</span>}
-                      heads: {r.h.map((x) => `${x.t} L${x.k + 1}`).join(', ') || '—'} · tails: {r.tl.map((x) => `${x.t} L${x.k + 1}`).join(', ') || '—'}
-                      {r.warn.map((w) => (
-                        <div key={w} className="text-warning-600 dark:text-warning-400">
-                          {w}
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {site.lines === undefined && <p className="text-xs text-gray-500">…</p>}
-    </Card>
-  );
+/**
+ * What is likely not meant about how an instance is wired: no head, two heads, two tails (per
+ * phase on a three-phase one, "L2: …").
+ */
+function lineWarnings(ws: WS, i: Instance, n: number): string[] {
+  const out: string[] = [];
+  for (let c = 1; c <= n; c++) {
+    const on = (side: string) =>
+      ws.terminals.filter((t) => t.side === side).flatMap((t) => t.slots.flatMap((s) => (s.instance === i.id && (s.conductor ?? 1) === c ? [t.id] : [])));
+    const h = on('head');
+    const tl = on('tail');
+    const pre = n > 1 ? `L${c}: ` : '';
+    if (h.length === 0 && tl.length > 0) out.push(`${pre}no head: its tails should find no match`);
+    if (new Set(h).size > 1) out.push(`${pre}on two heads (${[...new Set(h)].join(', ')}): its tails cannot be told`);
+    if (h.length > 0 && new Set(tl).size > 1) out.push(`${pre}on two tails (${[...new Set(tl)].join(', ')}): run them together and neither can be told`);
+  }
+  return out;
 }

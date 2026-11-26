@@ -178,3 +178,17 @@ func TestRenameSource(t *testing.T) {
 		t.Fatalf("%+v", site.Instances[0])
 	}
 }
+
+func TestTrendPerInstance(t *testing.T) {
+	s, _ := open(t)
+	if _, err := s.Create(Site{ExternalID: "S", Instances: []Instance{{ID: "i1", Source: "F"}, {ID: "i2", Source: "F"}}}); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := s.Trend("S", 1_793_608_860_000_000, 2000, 250)
+	if err != nil || len(tr) != 2 || len(tr[0].Rms) != 1 || len(tr[0].Rms[0]) != 9 {
+		t.Fatalf("%+v %v", tr, err)
+	}
+	if _, err := s.Trend("nope", 0, 1000, 250); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown site: %v", err)
+	}
+}
