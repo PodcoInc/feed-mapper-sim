@@ -93,6 +93,9 @@ const FAULTS: { stage: string; list: [string, string, boolean?][] }[] = [
       ['no_upload', 'records, never uploads'],
       ['bad_crc', 'first try corrupt'],
       ['lost_upload_ok', 'upload_ok lost: sends again'],
+      ['drop_mid_upload', 'drops halfway: sends again'],
+      ['late_upload', 'uploads after', true],
+      ['missing_chunk', 'first try misses a chunk'],
     ],
   },
 ];
@@ -452,7 +455,7 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
 function FaultButton({ kind, says, delayed, onQueue }: { kind: string; says: string; delayed: boolean; onQueue: (delayS?: number) => void }) {
   const [delay, setDelay] = useState('1.5');
   const v = Number(delay);
-  const ok = !delayed || (delay.trim() !== '' && Number.isFinite(v) && v >= 0.1 && v <= 30);
+  const ok = !delayed || (delay.trim() !== '' && Number.isFinite(v) && v >= 0.1 && v <= 60);
   return (
     <span className={['flex items-stretch overflow-hidden rounded-lg border text-xs', ok ? 'border-gray-400 hover:border-brand-500 dark:border-gray-600' : 'border-error-500'].join(' ')}>
       <button type="button" disabled={!ok} onClick={() => onQueue(delayed ? v : undefined)} className="cursor-pointer px-2.5 py-1 text-left disabled:cursor-not-allowed">
@@ -460,11 +463,11 @@ function FaultButton({ kind, says, delayed, onQueue }: { kind: string; says: str
         <span className="block text-[11px] text-gray-500 dark:text-gray-400">{says}</span>
       </button>
       {delayed && (
-        <label className="flex items-center gap-1 border-l border-gray-300 px-2 text-[11px] text-gray-500 dark:border-gray-700 dark:text-gray-400" title="Seconds, 0.1–30">
+        <label className="flex items-center gap-1 border-l border-gray-300 px-2 text-[11px] text-gray-500 dark:border-gray-700 dark:text-gray-400" title="Seconds, 0.1–60">
           <input
             type="number"
             min={0.1}
-            max={30}
+            max={60}
             step={0.1}
             value={delay}
             onChange={(e) => setDelay(e.target.value)}

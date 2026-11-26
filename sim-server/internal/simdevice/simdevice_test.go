@@ -144,7 +144,7 @@ func TestParseFault(t *testing.T) {
 	if _, err := ParseFault("nope"); err == nil {
 		t.Fatal("unknown fault accepted")
 	}
-	if len(Faults()) != 16 {
+	if len(Faults()) != 19 {
 		t.Fatalf("%d faults", len(Faults()))
 	}
 }

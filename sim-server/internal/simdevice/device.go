@@ -182,6 +182,9 @@ type recording struct {
 	payload    []byte
 	badCRC     bool
 	loseOK     bool
+	// First try only: drop the connection halfway, or leave a chunk out.
+	dropMid   bool
+	skipChunk bool
 }
 
 type prepared struct {
@@ -957,6 +960,13 @@ func (d *Device) connect() (end, bool) {
 			if err := d.sendLive(s); err != nil {
 				return endReconnect, connected
 			}
+			// A capture queued while no session took it (late_upload, say):
+			// upload it now; nextUpload does nothing while one is in flight.
+			if connected {
+				if err := d.nextUpload(s); err != nil {
+					return endReconnect, connected
+				}
+			}
 			if s.inFlight != nil && s.inFlight.beginID != 0 && !s.inFlight.replyTill.IsZero() && time.Now().After(s.inFlight.replyTill) {
 				// No answer to upload_begin within 10 s: as upload_retry.
 				d.trace(TraceEvent{Dir: "conn", Kind: "upload_timeout", Note: "no answer to upload_begin in 10 s"})
@@ -1409,15 +1419,23 @@ func (d *Device) record(s *session, p *prepared, scales []float64, rate uint32, 
 	if d.isAborted(p.runID) {
 		return
 	}
-	up, _ := d.takeFault(stageUpload)
-	if up == FaultNoUpload {
+	up, upDelay := d.takeFault(stageUpload)
+	switch up {
+	case FaultNoUpload:
 		d.trace(TraceEvent{Dir: "conn", Kind: "fault", Note: "no_upload: recorded, not uploading"})
 		return
+	case FaultLateUpload:
+		d.trace(TraceEvent{Dir: "conn", Kind: "fault", Note: fmt.Sprintf("late_upload: uploading in %.1f s", upDelay.Seconds())})
+		time.Sleep(upDelay)
+		if d.isAborted(p.runID) {
+			return
+		}
 	}
 	rec := &recording{
 		runID: p.runID, startTs: reported, sampleRate: rate,
 		channels: p.channels, payload: payload,
 		badCRC: up == FaultBadCRC, loseOK: up == FaultLostUploadOK,
+		dropMid: up == FaultDropMidUpload, skipChunk: up == FaultMissingChunk,
 	}
 	d.set(func() { d.pending = append(d.pending, rec) })
 	s.post(func() error { return d.nextUpload(s) })
@@ -1488,10 +1506,21 @@ func (d *Device) sendData(s *session, t *transfer) error {
 	rec := t.rec
 	per := 3 * len(rec.channels)
 	step := ChunkSamples * per
+	chunks := uint32((len(rec.payload) + step - 1) / step)
+	d.mu.Lock()
+	dropMid, skip := rec.dropMid, rec.skipChunk
+	rec.dropMid, rec.skipChunk = false, false
+	d.mu.Unlock()
 	var seq uint32
 	for off := 0; off < len(rec.payload); off += step {
+		if dropMid && seq == chunks/2 {
+			d.trace(TraceEvent{Dir: "conn", Kind: "fault", Note: fmt.Sprintf("drop_mid_upload: connection lost after %d of %d chunks", seq, chunks)})
+			return errors.New("connection lost mid-upload (fault)")
+		}
 		chunk := rec.payload[off:min(off+step, len(rec.payload))]
-		if err := s.sendBinary(encodeChunk(t.id, seq, uint16(len(chunk)/per), chunk), seq); err != nil {
+		if skip && seq == chunks/2 {
+			d.trace(TraceEvent{Dir: "conn", Kind: "fault", Note: fmt.Sprintf("missing_chunk: chunk %d of %d left out", seq, chunks)})
+		} else if err := s.sendBinary(encodeChunk(t.id, seq, uint16(len(chunk)/per), chunk), seq); err != nil {
 			return err
 		}
 		seq++

@@ -47,16 +47,26 @@ const (
 	// upload: the first upload_ok is lost: the device reconnects and offers
 	// the capture again.
 	FaultLostUploadOK Fault = "lost_upload_ok"
+	// upload: the connection drops halfway through the chunks (first try
+	// only); once back, the device offers the capture again.
+	FaultDropMidUpload Fault = "drop_mid_upload"
+	// upload: starts uploading only after the fault's delay.
+	FaultLateUpload Fault = "late_upload"
+	// upload: one chunk in the middle is left out (first try only); the
+	// sequence numbers and upload_end count it, so the gap shows.
+	FaultMissingChunk Fault = "missing_chunk"
 )
 
 // DefaultDelay is a late fault's delay when none is given.
 const DefaultDelay = 1500 * time.Millisecond
 
 // MaxDelay is the longest a late fault may wait.
-const MaxDelay = 30 * time.Second
+const MaxDelay = 60 * time.Second
 
 // Delayed tells whether a fault takes a delay.
-func Delayed(f Fault) bool { return f == FaultLateCtAck || f == FaultLatePrepareAck || f == FaultLate }
+func Delayed(f Fault) bool {
+	return f == FaultLateCtAck || f == FaultLatePrepareAck || f == FaultLate || f == FaultLateUpload
+}
 
 // QueuedFault is a fault waiting in a device's queue, as shown.
 type QueuedFault struct {
@@ -97,6 +107,9 @@ var faultStages = map[Fault]stage{
 	FaultNoUpload:         stageUpload,
 	FaultBadCRC:           stageUpload,
 	FaultLostUploadOK:     stageUpload,
+	FaultDropMidUpload:    stageUpload,
+	FaultLateUpload:       stageUpload,
+	FaultMissingChunk:     stageUpload,
 }
 
 // Faults lists every fault name.
