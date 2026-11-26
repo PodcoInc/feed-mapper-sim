@@ -520,6 +520,22 @@ function Editor({
   // The parts can be drawn for one curve only: one instance (L1 of a three-phase one).
   // Editing one phase's shape: the charts follow it (bold, and taken apart).
   const focus = (perPhase || perPhaseLoad) && show === 'one' ? phaseTab : null;
+  // Back to one setting for all phases: the phase being edited's is kept; if the phases differ, the
+  // others' go, so ask first.
+  const toShared = async (what: 'harmonics' | 'load') => {
+    const list: unknown[] = (what === 'harmonics' ? draft.phase_harmonics : draft.phase_loads) ?? [];
+    const differ = new Set(list.map((x) => JSON.stringify(x))).size > 1;
+    if (differ) {
+      const ok = await confirm({
+        title: `Same ${what} on all phases?`,
+        message: `The phases have different ${what}. L${phaseTab + 1}'s (the phase shown) goes on all three; the other phases' settings are dropped.`,
+        confirm: `Use L${phaseTab + 1}'s on all`,
+      });
+      if (!ok) return;
+    }
+    if (what === 'harmonics') setDraft({ ...draft, harmonics: draft.phase_harmonics?.[phaseTab] ?? draft.harmonics, phase_harmonics: null });
+    else setDraft({ ...draft, load: draft.phase_loads?.[phaseTab] ?? draft.load, phase_loads: null });
+  };
   const fi = focus ?? 0;
   const showParts = parts && show === 'one' && harmonicsOf(shown, fi).length > 0;
 
@@ -628,7 +644,7 @@ function Editor({
               <div className="mb-2.5 flex flex-wrap items-center gap-3 text-xs">
                 <span className="text-gray-500">Shape</span>
                 <label className="flex items-center gap-1.5" title="One set of harmonics on every phase: a three-phase machine (motor, drive) draws alike on each">
-                  <input type="radio" checked={!perPhase} onChange={() => setDraft({ ...draft, phase_harmonics: null })} /> same on all phases
+                  <input type="radio" checked={!perPhase} onChange={() => void toShared('harmonics')} /> same on all phases
                 </label>
                 <label className="flex items-center gap-1.5" title="Each phase its own: a feeder whose phases carry different single-phase loads (lighting on one, computers on another)">
                   <input
@@ -712,7 +728,7 @@ function Editor({
               <div className="mb-2.5 flex flex-wrap items-center gap-3 text-xs">
                 <span className="text-gray-500">Load</span>
                 <label className="flex items-center gap-1.5" title="One load on every phase, each wandering on its own by the phase imbalance: a three-phase machine, or a fairly even feeder">
-                  <input type="radio" checked={!perPhaseLoad} onChange={() => setDraft({ ...draft, phase_loads: null })} /> same on all phases
+                  <input type="radio" checked={!perPhaseLoad} onChange={() => void toShared('load')} /> same on all phases
                 </label>
                 <label className="flex items-center gap-1.5" title="Each phase its own load: a feeder whose phases carry different single-phase loads (lighting steady on one, an air conditioner switching on another)">
                   <input
@@ -830,7 +846,7 @@ function Editor({
           </div>
       </div>
       <div className="mt-5">
-        <CaptureView feeds={feeds} series={series} clock={clock} peak={peak} resetKey={key} />
+        <CaptureView feeds={feeds} series={series} clock={clock} peak={peak} resetKey={key} focus={focus} />
       </div>
     </Card>
   );
@@ -912,14 +928,14 @@ function Gallery({ taken, onCancel, onCreated }: { taken: string[]; onCancel: ()
 
 /** An example's two cycles and its last 10 s of current, read again every second. */
 function Thumb({ src }: { src: Omit<Draft, 'name'> }) {
-  const [p, setP] = useState<{ wave: number[][]; rms: number[] } | null>(null);
+  const [p, setP] = useState<{ wave: number[][]; rms: number[][] } | null>(null);
   useEffect(() => {
     let stop = false;
     const body = src;
     const load = () => {
       const now = Date.now() * 1000;
       Promise.all([sim.previewDraft(body, { ms: 10000, from: now - 10e6, waveMs: 0 }), sim.previewDraft(body, { ms: 40, from: now - 40e3, waveMs: 40 })])
-        .then(([long, short]) => !stop && setP({ wave: short.lines.map((l) => l.wave), rms: long.lines[0].rms }))
+        .then(([long, short]) => !stop && setP({ wave: short.lines.map((l) => l.wave), rms: long.lines.map((l) => l.rms.filter((_, i) => i % 5 === 0)) }))
         .catch(() => undefined);
     };
     load();
@@ -945,7 +961,7 @@ function Thumb({ src }: { src: Omit<Draft, 'name'> }) {
           />
         ))}
       </svg>
-      <Spark values={(p?.rms ?? []).filter((_, i) => i % 5 === 0)} hi={src.rms_a * maxLoadOf(src) * 1.1} height={H} />
+      <Spark values={p?.rms ?? []} hi={src.rms_a * maxLoadOf(src) * 1.1} height={H} />
     </div>
   );
 }

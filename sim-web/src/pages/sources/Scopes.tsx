@@ -288,14 +288,19 @@ export function RmsScope({
   return <canvas ref={ref} className="block w-full" style={{ height }} />;
 }
 
-/** A small curve of evenly spaced values (the list's and the examples' moving curves). */
-export function Spark({ values, hi, color = 'var(--color-brand-500)', height = 26 }: { values: number[]; hi: number; color?: string; height?: number }) {
-  if (values.length < 2) return <div style={{ height }} />;
+/**
+ * Small curves of evenly spaced values (the list's and the examples' moving curves): one, or one
+ * per phase in the phases' colours.
+ */
+export function Spark({ values, hi, color = 'var(--color-brand-500)', height = 26 }: { values: number[][]; hi: number; color?: string; height?: number }) {
+  if (!values.length || values[0].length < 2) return <div style={{ height }} />;
   const w = 200;
-  const pts = values.map((v, k) => `${((k / (values.length - 1)) * w).toFixed(1)},${(height - 2 - (Math.min(v, hi) / hi) * (height - 4)).toFixed(1)}`).join(' ');
+  const pts = (vs: number[]) => vs.map((v, k) => `${((k / (vs.length - 1)) * w).toFixed(1)},${(height - 2 - (Math.min(v, hi) / hi) * (height - 4)).toFixed(1)}`).join(' ');
   return (
     <svg viewBox={`0 0 ${w} ${height}`} preserveAspectRatio="none" className="block w-full" style={{ height }}>
-      <polyline fill="none" stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" points={pts} />
+      {values.map((vs, k) => (
+        <polyline key={k} fill="none" stroke={values.length > 1 ? SERIES_COLORS[k % SERIES_COLORS.length] : color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" points={pts(vs)} />
+      ))}
     </svg>
   );
 }

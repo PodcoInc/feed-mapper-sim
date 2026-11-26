@@ -47,23 +47,45 @@ function outline(feeds: Feed[], series: Series[], to: number): uPlot.AlignedData
  * it still. Drag across the chart to zoom in, from the load's rise and fall over seconds down to
  * single cycles; the strip above shows the whole 5 s and where the zoom is.
  */
-export function CaptureView({ feeds, series, clock, peak, resetKey }: { feeds: MutableRefObject<Feed[]>; series: Series[]; clock: Clock; peak: number; resetKey: string }) {
+export function CaptureView({
+  feeds,
+  series,
+  clock,
+  peak,
+  resetKey,
+  focus = null,
+}: {
+  feeds: MutableRefObject<Feed[]>;
+  series: Series[];
+  clock: Clock;
+  peak: number;
+  resetKey: string;
+  /** The phase being edited: the one shown at first. */
+  focus?: number | null;
+}) {
   const [paused, setPaused] = useState(false);
   const [zoom, setZoom] = useState<{ start: number; end: number } | null>(null);
   const [shot, setShot] = useState<{ data: uPlot.AlignedData; over: uPlot.AlignedData } | null>(null);
-  // The phases of one three-phase instance draw on top of each other: L1 alone shows the whole 5 s
-  // clearly, L2 and L3 can be switched on (toggles above the chart) to compare them.
+  // The phases of one three-phase instance draw on top of each other: one alone (the phase being
+  // edited, else L1) shows the whole 5 s clearly, the others can be switched on (toggles above the
+  // chart) to compare them.
   const phasesOfOne = series.length > 1 && series.every((x) => x.feed === series[0].feed);
-  const [visible, setVisible] = useState<boolean[]>(() => series.map((_, i) => !phasesOfOne || i === 0));
+  const first = () => series.map((_, i) => !phasesOfOne || i === (focus ?? 0));
+  const [visible, setVisible] = useState<boolean[]>(first);
 
   useEffect(() => {
     setPaused(false);
     setZoom(null);
     setShot(null);
-    setVisible(series.map((_, i) => !phasesOfOne || i === 0));
+    setVisible(first());
     // Only when the curves themselves change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
+  // Another phase chosen for editing: show that one.
+  useEffect(() => {
+    if (focus !== null) setVisible(first());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
   useEffect(() => {
     if (paused) return;
     const take = () => {

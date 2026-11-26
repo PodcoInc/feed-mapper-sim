@@ -290,7 +290,8 @@ func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
 type Trend struct {
 	Name string    `json:"name"`
 	Seed int64     `json:"seed"`
-	Rms  []float64 `json:"rms"`
+	// Rms: one list per conductor (L1–L3 on a three-phase source).
+	Rms [][]float64 `json:"rms"`
 }
 
 // ShowSeed is the seed a source is shown with when no instance is meant.
@@ -305,10 +306,14 @@ func (s *Store) Trends(fromUs int64, ms, stepMs int) []Trend {
 	out := make([]Trend, 0, len(list))
 	for _, src := range list {
 		seed := ShowSeed(src.Name)
-		ln := src.Line(seed, 1)
-		t := Trend{Name: src.Name, Seed: seed, Rms: []float64{}}
-		for at := 0; at <= ms; at += stepMs {
-			t.Rms = append(t.Rms, round3(ln.RmsA*ln.LoadPct(float64(fromUs)+float64(at)*1000)))
+		t := Trend{Name: src.Name, Seed: seed, Rms: [][]float64{}}
+		for k := 1; k <= src.Phases; k++ {
+			ln := src.Line(seed, k)
+			rms := []float64{}
+			for at := 0; at <= ms; at += stepMs {
+				rms = append(rms, round3(ln.RmsA*ln.LoadPct(float64(fromUs)+float64(at)*1000)))
+			}
+			t.Rms = append(t.Rms, rms)
 		}
 		out = append(out, t)
 	}
