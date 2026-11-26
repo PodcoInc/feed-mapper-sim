@@ -919,6 +919,8 @@ function FindBox({ ws, onPick }: { ws: WS; onPick: (kind: 'terminal' | 'instance
     : [];
   const pick = (h: (typeof hits)[number]) => {
     onPick(h.kind, h.id);
+    // The box then says what was found.
+    setQ(h.kind === 'terminal' ? h.id : h.text);
     setOpen(false);
   };
   return (
