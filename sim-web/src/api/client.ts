@@ -95,7 +95,7 @@ export const sim = {
   /** What each CT reads: its RMS every step_ms over the last ms (null: on nothing). */
   /** Every instance's current on a site: RMS every step_ms over the last ms, one list per conductor. */
   siteTrend: (id: string, ms = 30000, stepMs = 250) =>
-    call<{ from_us: number; step_ms: number; instances: { id: string; on: boolean; rms: number[][]; step_shift?: number }[] }>(
+    call<{ from_us: number; step_ms: number; instances: { id: string; on: boolean; rms: number[][]; step_shift?: number; twins: string[] }[] }>(
       'GET',
       `${site(id)}/trend?ms=${ms}&step_ms=${stepMs}`,
     ),

@@ -500,7 +500,7 @@ func (s *Server) siteTrend(c *gin.Context) {
 		}
 	}
 	from := time.Now().UnixMicro() - int64(ms)*1000
-	list, err := s.Sites.Trend(c.Param("id"), from, ms, step)
+	list, err := s.Sites.Trend(c.Param("id"), from, ms, step, verdict.LagUs(verdict.DefaultCaptureMs))
 	if err != nil {
 		failSites(c, err)
 		return

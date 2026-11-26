@@ -570,12 +570,16 @@ type InstanceTrend struct {
 	// StepShift: on a steps load, how many twentieths of its period the
 	// instance's seed shifts its steps by (L1's).
 	StepShift int `json:"step_shift,omitempty"`
+	// Twins: the other instances a run cannot tell it from (their L1s alike,
+	// within the server's slide).
+	Twins []string `json:"twins"`
 }
 
 // Trend is every instance's current on a site from fromUs (µs since the
 // epoch), every stepMs over ms: what the workspace draws. An instance whose
-// source is gone has no curves.
-func (s *Store) Trend(site string, fromUs int64, ms, stepMs int) ([]InstanceTrend, error) {
+// source is gone has no curves. lagUs: how far the server may slide captures
+// (for the twins).
+func (s *Store) Trend(site string, fromUs int64, ms, stepMs int, lagUs float64) ([]InstanceTrend, error) {
 	s.mu.Lock()
 	st, ok := s.sites[site]
 	var list []Instance
@@ -587,8 +591,21 @@ func (s *Store) Trend(site string, fromUs int64, ms, stepMs int) ([]InstanceTren
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, site)
 	}
 	out := make([]InstanceTrend, 0, len(list))
-	for _, in := range list {
-		t := InstanceTrend{ID: in.ID, On: in.IsOn(), Rms: [][]float64{}}
+	l1 := make([]*sources.Source, len(list))
+	for n, in := range list {
+		if s.Source != nil {
+			if src := s.Source(in.Source); src != nil {
+				l1[n] = src.Line(in.Seed, 1)
+			}
+		}
+	}
+	for n, in := range list {
+		t := InstanceTrend{ID: in.ID, On: in.IsOn(), Rms: [][]float64{}, Twins: []string{}}
+		for m, o := range list {
+			if m != n && l1[n] != nil && l1[m] != nil && sources.Alike(l1[n], l1[m], lagUs) {
+				t.Twins = append(t.Twins, o.ID)
+			}
+		}
 		var src *sources.Source
 		if s.Source != nil {
 			src = s.Source(in.Source)

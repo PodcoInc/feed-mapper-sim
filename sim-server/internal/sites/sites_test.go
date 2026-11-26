@@ -184,11 +184,22 @@ func TestTrendPerInstance(t *testing.T) {
 	if _, err := s.Create(Site{ExternalID: "S", Instances: []Instance{{ID: "i1", Source: "F"}, {ID: "i2", Source: "F"}}}); err != nil {
 		t.Fatal(err)
 	}
-	tr, err := s.Trend("S", 1_793_608_860_000_000, 2000, 250)
+	tr, err := s.Trend("S", 1_793_608_860_000_000, 2000, 250, 3.75e6)
 	if err != nil || len(tr) != 2 || len(tr[0].Rms) != 1 || len(tr[0].Rms[0]) != 9 {
 		t.Fatalf("%+v %v", tr, err)
 	}
-	if _, err := s.Trend("nope", 0, 1000, 250); !errors.Is(err, ErrNotFound) {
+	// Two instances of a random load, other seeds: apart.
+	if len(tr[0].Twins) != 0 {
+		t.Fatalf("twins %v", tr[0].Twins)
+	}
+	// Two instances of a steady load: twins.
+	if _, err := s.Create(Site{ExternalID: "L", Instances: []Instance{{ID: "a", Source: "Lt"}, {ID: "b", Source: "Lt"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if tl, _ := s.Trend("L", 0, 1000, 250, 3.75e6); len(tl[0].Twins) != 1 || tl[0].Twins[0] != "b" {
+		t.Fatalf("steady twins %+v", tl)
+	}
+	if _, err := s.Trend("nope", 0, 1000, 250, 3.75e6); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown site: %v", err)
 	}
 }

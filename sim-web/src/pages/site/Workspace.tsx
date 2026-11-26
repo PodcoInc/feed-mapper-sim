@@ -19,16 +19,18 @@ const TW = 172; // terminal width
 const TH = 32; // terminal header
 const SH = 26; // slot height
 const SG = 4; // gap between slots
-const IW = 172; // instance width
+const IW = 220; // instance width
 const IH = 34; // instance height
-const CH = 24; // the conductor row of a three-phase instance
+const CH = 26; // a phase's row of a three-phase instance (one per phase, as a terminal's slots)
 const COLORS = ['#465fff', '#f79009', '#12b76a', '#ee46bc', '#06aed4', '#a48afb', '#f04438', '#84cc16', '#eab308', '#14b8a6'];
 
 const termH = (t: Terminal) => TH + 8 + t.channels * (SH + SG);
 const slotY = (t: Terminal, k: number) => t.y + TH + 6 + k * (SH + SG) + SH / 2;
-const instH = (phases: number) => IH + (phases > 1 ? CH : 0);
-const plugAt = (i: Instance, phases: number, conductor: number | null) =>
-  conductor && phases > 1 ? { x: i.x + 28 + (conductor - 1) * 50, y: i.y + IH + CH / 2 - 2 } : { x: i.x + IW, y: i.y + IH / 2 };
+const instH = (phases: number) => IH + (phases > 1 ? 3 * CH + 4 : 0);
+/** How far down an instance a plug is: a three-phase one's phase row, or the header. */
+const plugDY = (phases: number, conductor: number | null) => (conductor && phases > 1 ? IH + (conductor - 1) * CH + CH / 2 : IH / 2);
+/** Where a wire meets an instance: its left side (towards the heads) or right (towards the tails). */
+const plugAt = (i: Instance, phases: number, conductor: number | null, left = false) => ({ x: left ? i.x : i.x + IW, y: i.y + plugDY(phases, conductor) });
 
 const label = (i: Instance) => `${i.source} #${i.n}`;
 
@@ -74,14 +76,17 @@ function lineUp(ws: WS, phasesOf: (i: Instance) => number): WS {
       const i = ws.instances.find((x) => x.id === id);
       if (!i || ys.has(i.id)) continue;
       const k = h.slots.findIndex((s) => s.instance === id);
-      iy = Math.max(iy, slotY({ ...h, y }, k) - IH / 2);
+      const n = phasesOf(i);
+      const dy = plugDY(n, n > 1 ? (h.slots[k].conductor ?? 1) : null);
+      iy = Math.max(iy, slotY({ ...h, y }, k) - dy);
       ys.set(i.id, iy);
       bottom = Math.max(bottom, iy + instH(phasesOf(i)));
       // Its tails: the slot it is on level with it, one under the other if more than one.
       for (const t of tailsOf(i.id)) {
         if (ys.has(t.id)) continue;
         const kk = t.slots.findIndex((s) => s.instance === id);
-        const ty = Math.max(TOP, tailFloor, iy + IH / 2 - (TH + 6 + kk * (SH + SG) + SH / 2));
+        const tdy = plugDY(n, n > 1 ? (t.slots[kk].conductor ?? 1) : null);
+        const ty = Math.max(TOP, tailFloor, iy + tdy - (TH + 6 + kk * (SH + SG) + SH / 2));
         ys.set(t.id, ty);
         bottom = Math.max(bottom, ty + termH(t));
         tailFloor = ty + termH(t) + 12;
@@ -102,11 +107,12 @@ function lineUp(ws: WS, phasesOf: (i: Instance) => number): WS {
     terminals: ws.terminals.map((t) => ({ ...t, y: ys.get(t.id) ?? t.y })),
   };
 }
-type Sel = { kind: 'terminal' | 'instance'; id: string; slot?: number } | null;
+/** What is selected; conductor: one phase of an instance (a wire was clicked). */
+type Sel = { kind: 'terminal' | 'instance'; id: string; slot?: number; conductor?: number } | null;
 type Drag =
   | { mode: 'new'; what: 'head' | 'tail' | 'source'; source?: string; x: number; y: number }
   | { mode: 'move'; kind: 'terminal' | 'instance'; id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean; slot?: number }
-  | { mode: 'connect'; id: string; conductor: number | null; x: number; y: number };
+  | { mode: 'connect'; id: string; conductor: number | null; x: number; y: number; left?: boolean };
 
 const HeadIcon = () => (
   <svg width="14" height="16" viewBox="0 0 16 18" className="shrink-0">
@@ -336,23 +342,42 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       const n = phases(i);
       const y = slotY(t, k);
       const left = i.x + IW / 2 < t.x + TW / 2;
-      const p = plugAt(i, n, n > 1 ? s.conductor ?? 1 : null);
-      const from = n > 1 ? p : left ? { x: i.x + IW + 9, y: i.y + IH / 2 } : { x: i.x, y: i.y + IH / 2 };
-      return [{ key: `${t.id}/${k}`, d: path(from.x, from.y, left ? t.x : t.x + TW, y), color: i.color, on: i.on }];
+      // From the instance's side facing the terminal (a three-phase one's row of that phase).
+      const from = plugAt(i, n, n > 1 ? (s.conductor ?? 1) : null, !left);
+      return [{ key: `${t.id}/${k}`, d: path(from.x, from.y, left ? t.x : t.x + TW, y), color: i.color, on: i.on, inst: i.id, cond: n > 1 ? (s.conductor ?? 1) : 1 }];
     }),
   );
+  // The cables to light up: an instance's (or one phase's, when a wire was clicked), or those on a
+  // terminal (or on its selected slot), each end to end; the other wires fade.
+  const lit = useMemo(() => {
+    if (!sel) return null;
+    const pairs = new Set<string>();
+    if (sel.kind === 'instance') {
+      for (const w of wires) if (w.inst === sel.id && (sel.conductor === undefined || w.cond === sel.conductor)) pairs.add(`${w.inst}/${w.cond}`);
+      if (pairs.size === 0) return null;
+    } else {
+      const t = ws.terminals.find((x) => x.id === sel.id);
+      t?.slots.forEach((s, k) => {
+        if (s.instance && (sel.slot === undefined || sel.slot === k)) pairs.add(`${s.instance}/${phases(inst(s.instance)!) > 1 ? (s.conductor ?? 1) : 1}`);
+      });
+      if (pairs.size === 0) return null;
+    }
+    return pairs;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, wires.map((w) => w.key + w.inst + w.cond).join()]);
   const height = Math.max(560, ...ws.terminals.map((t) => t.y + termH(t) + 60), ...ws.instances.map((i) => i.y + instH(phases(i)) + 60));
-  const startConnect = (e: React.PointerEvent, i: Instance, conductor: number | null) => {
+  /** From a plug of the instance: the right one (towards the tails), the left one (left: towards the heads), or a phase's. */
+  const startConnect = (e: React.PointerEvent, i: Instance, conductor: number | null, left = false) => {
     e.stopPropagation();
     e.preventDefault();
-    const p = plugAt(i, phases(i), conductor);
-    setDrag({ mode: 'connect', id: i.id, conductor, x: p.x, y: p.y });
+    const p = plugAt(i, phases(i), conductor, left);
+    setDrag({ mode: 'connect', id: i.id, conductor, x: p.x, y: p.y, left });
   };
   let temp: string | null = null;
   if (drag?.mode === 'connect') {
     const i = inst(drag.id);
     if (i) {
-      const p = plugAt(i, phases(i), drag.conductor);
+      const p = plugAt(i, phases(i), drag.conductor, drag.left);
       temp = path(p.x, p.y, drag.x, drag.y);
     }
   }
@@ -384,9 +409,28 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
             >
               <Lanes width={cw} dragging={drag?.mode === 'new' ? drag.what : null} />
               <svg className="pointer-events-none absolute inset-0 h-full w-full">
-                {wires.map((w) => (
-                  <path key={w.key} d={w.d} fill="none" stroke={w.color} strokeWidth={2} strokeDasharray={w.on ? undefined : '5 4'} opacity={0.85} />
-                ))}
+                {wires.map((w) => {
+                  const on = lit?.has(`${w.inst}/${w.cond}`);
+                  return (
+                    <g key={w.key}>
+                      <path d={w.d} fill="none" stroke={w.color} strokeWidth={on ? 3.5 : 2} strokeDasharray={w.on ? undefined : '5 4'} opacity={lit ? (on ? 1 : 0.15) : 0.85} />
+                      {/* A wide invisible stroke to click: selects the line (that phase of it). */}
+                      <path
+                        d={w.d}
+                        fill="none"
+                        stroke="transparent"
+                        strokeWidth={12}
+                        style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setSel({ kind: 'instance', id: w.inst, conductor: w.cond });
+                        }}
+                      >
+                        <title>{`${label(inst(w.inst)!)}${phases(inst(w.inst)!) > 1 ? ` L${w.cond}` : ''}: click to light up this cable`}</title>
+                      </path>
+                    </g>
+                  );
+                })}
                 {temp && <path d={temp} fill="none" stroke="var(--color-brand-500)" strokeWidth={2} strokeDasharray="6 4" />}
               </svg>
               {ws.terminals.map((t) => (
@@ -416,7 +460,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                     e.preventDefault();
                     setDrag({ mode: 'move', kind: 'instance', id: i.id, sx: e.clientX, sy: e.clientY, ox: i.x, oy: i.y, moved: false });
                   }}
-                  onPlug={(e, c) => startConnect(e, i, c)}
+                  onPlug={(e, c, left) => startConnect(e, i, c, left)}
                 />
               ))}
             </div>
@@ -498,7 +542,7 @@ function fit(t: Terminal): Terminal {
  */
 /** Every instance's real current on the site, by instance id: read each second, and soon after seeds change. */
 function useInstanceTrend(site: string, seeds: string) {
-  const [m, setM] = useState(new Map<string, { on: boolean; rms: number[][]; step_shift?: number }>());
+  const [m, setM] = useState(new Map<string, { on: boolean; rms: number[][]; step_shift?: number; twins: string[] }>());
   useEffect(() => {
     let stop = false;
     const load = () =>
@@ -534,11 +578,11 @@ function KindIcon({ source }: { source: ListedSource }) {
 }
 
 /** A small live curve (L1 on top), scaled to its own highest. */
-function MiniCurve({ rms, color }: { rms: number[][]; color: string }) {
+function MiniCurve({ rms, color, wide = false }: { rms: number[][]; color: string; wide?: boolean }) {
   const hi = Math.max(0.001, ...rms.flat()) * 1.1;
   const pts = (vs: number[]) => vs.map((v, k) => `${((k / Math.max(1, vs.length - 1)) * 50).toFixed(1)},${(15 - (v / hi) * 13).toFixed(1)}`).join(' ');
   return (
-    <svg viewBox="0 0 50 16" preserveAspectRatio="none" className="block h-4 w-12">
+    <svg viewBox="0 0 50 16" preserveAspectRatio="none" className={['block h-4', wide ? 'w-full' : 'w-12'].join(' ')}>
       {rms
         .map((vs, k) => <polyline key={k} fill="none" stroke={color} strokeWidth={1.4} opacity={k ? 0.5 : 1} vectorEffect="non-scaling-stroke" points={pts(vs)} />)
         .reverse()}
@@ -565,6 +609,58 @@ function SeedChart({ self, others, trend }: { self: Instance; others: Instance[]
         <span>{hi > 0.002 ? `top ${(hi / 1.1).toFixed(hi / 1.1 >= 10 ? 0 : 1)} A` : ''}</span>
         <span>now</span>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Under the seed chart: who each curve is (a steps load's shift by its name), then whether a run
+ * can tell this line from the others of its source (the same rule as the answer key).
+ */
+function SeedLegend({
+  self,
+  others,
+  source,
+  trend,
+}: {
+  self: Instance;
+  others: Instance[];
+  source: ListedSource | undefined;
+  trend: Map<string, { step_shift?: number; twins: string[] }>;
+}) {
+  const steps = source?.load.kind === 'steps' && !(source.phases === 3 && source.phase_loads?.length === 3);
+  const shift = (o: Instance) => (steps ? ` · shift ${trend.get(o.id)?.step_shift ?? 0}/20` : '');
+  const twins = new Set(trend.get(self.id)?.twins ?? []);
+  const same = others.filter((o) => twins.has(o.id));
+  const apart = others.filter((o) => !twins.has(o.id));
+  const why = source?.load.kind === 'constant' ? 'a steady load' : steps ? 'their steps lie within the server’s 3.75 s slide' : 'their current is the same';
+  return (
+    <div className="mt-1.5 space-y-1 text-xs">
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+        <span className="flex items-center gap-1.5 font-medium">
+          <span className="inline-block h-[3px] w-4 rounded" style={{ background: self.color }} />
+          {label(self)} (this line){shift(self)}
+        </span>
+        {others.map((o) => (
+          <span key={o.id} className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
+            <span className="inline-block h-px w-4" style={{ background: o.color }} />
+            {label(o)}
+            {shift(o)}
+          </span>
+        ))}
+      </div>
+      {others.length === 0 ? (
+        <p className="text-gray-500 dark:text-gray-400">No other lines of {self.source}.</p>
+      ) : (
+        <>
+          {apart.length > 0 && <p className="text-success-600 dark:text-success-400">Can be told from {apart.map(label).join(', ')}.</p>}
+          {same.length > 0 && (
+            <p className="text-warning-600 dark:text-warning-400">
+              Cannot be told from {same.map(label).join(', ')}: {why}.
+            </p>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -772,7 +868,7 @@ function InstanceNode({
   warnings: string[];
   selected: boolean;
   onPointerDown: (e: React.PointerEvent) => void;
-  onPlug: (e: React.PointerEvent, conductor: number | null) => void;
+  onPlug: (e: React.PointerEvent, conductor: number | null, left?: boolean) => void;
 }) {
   const n = source?.phases ?? 1;
   return (
@@ -789,36 +885,44 @@ function InstanceNode({
           !
         </span>
       )}
-      <div className="flex items-center gap-1.5 pr-5 pl-2.5" style={{ height: IH - 4 }}>
+      <div className="flex items-center gap-1.5 pr-5 pl-4" style={{ height: IH - 4 }}>
         {source && <KindIcon source={source} />}
         <b className="truncate">{i.source}</b>
         <span className="shrink-0">#{i.n}</span>
         {!source && <Badge tone="error">no source</Badge>}
-        <span className="ml-auto h-4 w-12 shrink-0">{rms && <MiniCurve rms={rms.map((l) => l.slice(-41))} color={i.color} />}</span>
+        {n === 1 && <span className="ml-auto h-4 w-12 shrink-0">{rms && <MiniCurve rms={rms.map((l) => l.slice(-41))} color={i.color} />}</span>}
       </div>
-      <span
-        className="absolute flex h-5 w-5 cursor-crosshair items-center justify-center rounded-full text-sm text-white shadow"
-        style={{ right: -10, top: IH / 2 - 12, background: i.color }}
-        title={n > 1 ? 'Drag onto a terminal: L1–L3 at once' : 'Drag onto a slot'}
-        onPointerDown={(e) => onPlug(e, null)}
-      >
-        ⊕
-      </span>
-      {n > 1 && (
-        <div className="flex gap-1.5 px-2" style={{ height: CH }}>
-          {[1, 2, 3].map((c) => (
-            <span
-              key={c}
-              className="flex h-5 w-11 cursor-crosshair items-center justify-center rounded-full font-mono text-[11px] text-white"
-              style={{ background: i.color, opacity: 0.85 }}
-              title={`Drag onto a slot: phase L${c}`}
-              onPointerDown={(e) => onPlug(e, c)}
-            >
-              L{c}
-            </span>
-          ))}
-        </div>
-      )}
+      {/* A plug each side: left towards the heads, right towards the tails (either goes anywhere). */}
+      {[true, false].map((left) => (
+        <span
+          key={String(left)}
+          className="absolute flex h-5 w-5 cursor-crosshair items-center justify-center rounded-full text-sm text-white shadow"
+          style={{ [left ? 'left' : 'right']: -10, top: IH / 2 - 12, background: i.color }}
+          title={`Drag onto a ${left ? 'head' : 'tail'}${n > 1 ? ' terminal: L1–L3 at once' : ' slot'}`}
+          onPointerDown={(e) => onPlug(e, null, left)}
+        >
+          ⊕
+        </span>
+      ))}
+      {/* A three-phase one: a row per phase, as a terminal's slots, with a plug each side and its own curve. */}
+      {n > 1 &&
+        [1, 2, 3].map((c) => (
+          <div key={c} className="relative mx-3 flex items-center gap-2 border-t border-gray-200 dark:border-gray-800" style={{ height: CH }}>
+            <span className="w-5 font-mono text-[11px] text-gray-500 dark:text-gray-400">L{c}</span>
+            <span className="h-4 min-w-0 flex-1">{rms?.[c - 1] && <MiniCurve rms={[rms[c - 1].slice(-41)]} color={i.color} wide />}</span>
+            {[true, false].map((left) => (
+              <span
+                key={String(left)}
+                className="absolute flex h-4 w-4 cursor-crosshair items-center justify-center rounded-full text-[11px] text-white shadow"
+                style={{ [left ? 'left' : 'right']: -20, top: CH / 2 - 8, background: i.color }}
+                title={`Drag onto a ${left ? 'head' : 'tail'} slot: phase L${c}`}
+                onPointerDown={(e) => onPlug(e, c, left)}
+              >
+                ⊕
+              </span>
+            ))}
+          </div>
+        ))}
     </div>
   );
 }
@@ -971,7 +1075,7 @@ function InstanceEditor({
   source: ListedSource | undefined;
   all: Instance[];
   terminals: Terminal[];
-  trend: Map<string, { on: boolean; rms: number[][]; step_shift?: number }>;
+  trend: Map<string, { on: boolean; rms: number[][]; step_shift?: number; twins: string[] }>;
   warnings: string[];
   onChange: (p: Partial<Instance>) => void;
   onDelete: () => void;
@@ -1038,7 +1142,7 @@ function InstanceEditor({
           Its current, last 30 s{source?.phases === 3 ? ' (L1)' : ''}, against the other lines of {i.source}
         </div>
         <SeedChart self={i} others={sib.filter((o) => o.id !== i.id)} trend={trend} />
-        {!seeded && sib.length > 1 && <p className="mt-1 text-xs text-warning-600 dark:text-warning-400">A steady load: the lines of {i.source} have the same current and cannot be told apart.</p>}
+        <SeedLegend self={i} others={sib.filter((o) => o.id !== i.id)} source={source} trend={trend} />
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         Colour
