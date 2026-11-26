@@ -17,9 +17,11 @@ import { Modal } from '../../components/ui/Modal';
 
 // Geometry: everything is placed from the model, so the wires need no measuring.
 const TW = 172; // terminal width
-const TH = 32; // terminal header
-const SH = 26; // slot height
-const SG = 4; // gap between slots
+// Set by setDense: the normal sizes, or the compact ones (smaller blocks, and every y drawn
+// at K of its stored distance from the top, so the layout keeps its order and fits either way).
+let TH = 32; // terminal header
+let SH = 26; // slot height
+let SG = 4; // gap between slots
 /**
  * An instance's width: up to 220 px, narrower when the lines lane is (the dock open, a small
  * window), so the tails lane stays in view. Set by place() for the canvas's width.
@@ -27,8 +29,13 @@ const SG = 4; // gap between slots
 let IW = 220;
 const IW_MIN = 140;
 const iwFor = (canvasW: number) => Math.max(IW_MIN, Math.min(220, canvasW - 2 * LANE_W - 48));
-const IH = 34; // instance height
-const CH = 26; // a phase's row of a three-phase instance (one per phase, as a terminal's slots)
+let IH = 34; // instance height
+let CH = 26; // a phase's row of a three-phase instance (one per phase, as a terminal's slots)
+let K = 1;
+/** Compact: each block no taller than K of its normal height, so stored places fit both ways. */
+function setDense(on: boolean) {
+  [TH, SH, SG, IH, CH, K] = on ? [22, 18, 2, 24, 18, 0.72] : [32, 26, 4, 34, 26, 1];
+}
 const COLORS = ['#465fff', '#f79009', '#12b76a', '#ee46bc', '#06aed4', '#a48afb', '#f04438', '#84cc16', '#eab308', '#14b8a6'];
 
 const termH = (t: Terminal) => TH + 8 + t.channels * (SH + SG);
@@ -65,7 +72,16 @@ const laneAt = (x: number, w: number): Lane => (x < LANE_W ? 'head' : x > w - LA
 /** The blocks in their lanes' columns (stored x follows when they are next saved). */
 const place = (ws: WS, w: number): WS => {
   IW = iwFor(w);
-  return placed(ws, w);
+  const p = placed(ws, w);
+  if (K === 1) return p;
+  const at = (y: number) => TOP + (y - TOP) * K;
+  return { instances: p.instances.map((i) => ({ ...i, y: at(i.y) })), terminals: p.terminals.map((t) => ({ ...t, y: at(t.y) })) };
+};
+/** Back to the stored places from the drawn ones (compact draws them closer). */
+const unplace = (ws: WS): WS => {
+  if (K === 1) return ws;
+  const back = (y: number) => Math.round(TOP + (y - TOP) / K);
+  return { instances: ws.instances.map((i) => ({ ...i, y: back(i.y) })), terminals: ws.terminals.map((t) => ({ ...t, y: back(t.y) })) };
 };
 const placed = (ws: WS, w: number): WS => ({
   instances: ws.instances.map((i) => ({ ...i, x: laneX('source', w), y: Math.max(TOP, i.y) })),
@@ -161,14 +177,24 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     setCw(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  const ws = useMemo(() => place(raw, cw), [raw, cw]);
+  // Compact: smaller blocks drawn closer together (the viewer's choice, remembered).
+  const [compact, setCompact] = useState(() => {
+    try {
+      return localStorage.getItem('feed_mapper_sim_compact') === '1';
+    } catch {
+      return false;
+    }
+  });
+  setDense(compact);
+  const ws = useMemo(() => place(raw, cw), [raw, cw, compact]);
   // Every instance's real current, read again each second (and soon after a seed changes).
   const seeds = ws.instances.map((i) => `${i.id}:${i.seed}:${i.source}`).join(',');
   const trend = useInstanceTrend(site.external_id, seeds);
   const version = useRef(0);
   const timer = useRef<number | undefined>(undefined);
-  const latest = useRef(ws);
-  latest.current = ws;
+  // What is saved: the stored places, not the drawn ones.
+  const latest = useRef(raw);
+  latest.current = raw;
 
   const src = useCallback((name: string) => sources.find((s) => s.name === name), [sources]);
   const phases = useCallback((i: Instance) => src(i.source)?.phases ?? 1, [src]);
@@ -198,11 +224,12 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   // Undo and redo, as in any editor: each change remembers the state before it (changes close
   // together, as typing a seed, count as one).
   const committed = useRef<WS | null>(null);
-  if (committed.current === null) committed.current = ws;
+  if (committed.current === null) committed.current = raw;
   const past = useRef<WS[]>([]);
   const future = useRef<WS[]>([]);
   const lastAt = useRef(0);
   const [, setHistoryTick] = useState(0);
+  /** next: stored places (undo, redo); change() gives drawn ones. */
   const apply = (next: WS) => {
     version.current++;
     setWs(next);
@@ -218,7 +245,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     lastAt.current = now;
     future.current = [];
     setHistoryTick((n) => n + 1);
-    apply(next);
+    apply(unplace(next));
   };
   const undo = () => {
     const prev = past.current.pop();
@@ -420,9 +447,11 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
         const y = Math.max(TOP, d.oy + dy + (scroller.current?.scrollTop ?? 0) - d.st);
         const cur = wsRef.current;
         setWs(
-          d.kind === 'terminal'
-            ? { ...cur, terminals: cur.terminals.map((t) => (t.id === d.id ? { ...t, y } : t)) }
-            : { ...cur, instances: cur.instances.map((i) => (i.id === d.id ? { ...i, y } : i)) },
+          unplace(
+            d.kind === 'terminal'
+              ? { ...cur, terminals: cur.terminals.map((t) => (t.id === d.id ? { ...t, y } : t)) }
+              : { ...cur, instances: cur.instances.map((i) => (i.id === d.id ? { ...i, y } : i)) },
+          ),
         );
         if (!d.moved) setDrag({ ...d, moved: true });
       }
@@ -541,6 +570,21 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
               }}
             />
             <span className="flex-1" />
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300" title="Smaller blocks, closer together: more cables on a screen">
+              <input
+                type="checkbox"
+                checked={compact}
+                onChange={(e) => {
+                  setCompact(e.target.checked);
+                  try {
+                    localStorage.setItem('feed_mapper_sim_compact', e.target.checked ? '1' : '0');
+                  } catch {
+                    // Remembered only while the page is open.
+                  }
+                }}
+              />
+              Compact
+            </label>
             {saving && <span className="text-xs text-gray-500 dark:text-gray-400">saving…</span>}
             <Button variant="secondary" size="sm" onClick={() => setAdding(true)} title="Many cables at once: a head, a line and a tail each, wired">
               + Add cables
@@ -787,14 +831,22 @@ function SeedChart({ self, others, trend, seconds }: { self: Instance; others: I
  * Under the seed chart: who each curve is (a steps load's shift by its name), then whether a run
  * can tell this line from the others of its source (the same rule as the answer key).
  */
+/** How many of the other lines of a source the seed chart draws. */
+const SHOWN_LINES = 5;
+/** A list of names, the first few and how many more. */
+const someOf = (list: Instance[], n = 4) => (list.length <= n + 1 ? list.map(label).join(', ') : `${list.slice(0, n).map(label).join(', ')} and ${list.length - n} more`);
+
 function SeedLegend({
   self,
   others,
+  drawn,
   source,
   trend,
 }: {
   self: Instance;
   others: Instance[];
+  /** The ones drawn on the chart. */
+  drawn: Instance[];
   source: ListedSource | undefined;
   trend: Map<string, { step_shift?: number; twins: string[] }>;
 }) {
@@ -811,22 +863,32 @@ function SeedLegend({
           <span className="inline-block h-[3px] w-4 rounded" style={{ background: self.color }} />
           {label(self)} (this line){shift(self)}
         </span>
-        {others.map((o) => (
+        {drawn.map((o) => (
           <span key={o.id} className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
             <span className="inline-block h-[2px] w-4 opacity-70" style={{ background: o.color }} />
             {label(o)}
             {shift(o)}
           </span>
         ))}
+        {others.length > drawn.length && (
+          <span className="text-gray-500 dark:text-gray-400">
+            and {others.length - drawn.length} more line{others.length - drawn.length === 1 ? '' : 's'} of {self.source}, not drawn
+          </span>
+        )}
       </div>
       {others.length === 0 ? (
         <p className="text-gray-500 dark:text-gray-400">No other lines of {self.source}.</p>
       ) : (
         <>
-          {apart.length > 0 && <p className="text-success-600 dark:text-success-400">Can be told from {apart.map(label).join(', ')}.</p>}
           {same.length > 0 && (
             <p className="text-warning-600 dark:text-warning-400">
-              Cannot be told from {same.map(label).join(', ')}: {why}.
+              Cannot be told from {same.length > 5 ? `${same.length} lines: ` : ''}
+              {someOf(same)}: {why}.
+            </p>
+          )}
+          {apart.length > 0 && (
+            <p className="text-success-600 dark:text-success-400">
+              Can be told from {same.length > 0 && apart.length > 5 ? `the other ${apart.length}` : someOf(apart)}.
             </p>
           )}
         </>
@@ -861,8 +923,22 @@ function FindBox({ ws, onPick }: { ws: WS; onPick: (kind: 'terminal' | 'instance
   };
   return (
     <div className="relative">
+      {q && (
+        <button
+          type="button"
+          title="Clear"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setQ('');
+            setOpen(false);
+          }}
+          className="absolute top-1/2 right-2 z-10 flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-xs text-gray-500 hover:bg-gray-200 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+        >
+          ✕
+        </button>
+      )}
       <input
-        className={`${inputClass} w-56 py-1 text-sm`}
+        className={`${inputClass} w-56 py-1 pr-8 text-sm`}
         placeholder="Find a terminal or a line"
         value={q}
         onChange={(e) => {
@@ -876,7 +952,11 @@ function FindBox({ ws, onPick }: { ws: WS; onPick: (kind: 'terminal' | 'instance
           if (e.key === 'ArrowDown') setAt((a) => Math.min(hits.length - 1, a + 1));
           else if (e.key === 'ArrowUp') setAt((a) => Math.max(0, a - 1));
           else if (e.key === 'Enter' && hits[at]) pick(hits[at]);
-          else if (e.key === 'Escape') setOpen(false);
+          else if (e.key === 'Escape') {
+            // First Esc closes the list, the next clears the box.
+            if (open) setOpen(false);
+            else setQ('');
+          }
         }}
       />
       {open && needle && (
@@ -1430,7 +1510,15 @@ function InstanceEditor({
   };
   const shift = trend.get(i.id)?.step_shift ?? 0;
   // A varying load changes too often to tell lines apart over 30 s: one capture's 5 s instead.
-  const chartS = kinds.every((k) => k === 'random') ? 5 : 30;
+  // A varying load: one capture's 5 s. Steps: a whole period, so every line switches in it, and a
+  // capture's 5 s more (10–30 s: the 30 s the page reads).
+  const periods = (perPhase ? source!.phase_loads! : source ? [source.load] : []).filter((l) => l.kind === 'steps').map((l) => l.period_s ?? 10);
+  const period = periods.length ? Math.max(...periods) : 0;
+  const chartS = kinds.every((k) => k === 'random') ? 5 : period ? Math.max(10, Math.min(30, Math.round(period + 5))) : 30;
+  // Many lines of one source cannot all be drawn: the ones a run cannot tell it from first, then a few others.
+  const twinSet = new Set(trend.get(i.id)?.twins ?? []);
+  const others = sib.filter((o) => o.id !== i.id);
+  const drawn = [...others.filter((o) => twinSet.has(o.id)), ...others.filter((o) => !twinSet.has(o.id))].slice(0, SHOWN_LINES);
   const what = !source
     ? ''
     : perPhase
@@ -1490,11 +1578,12 @@ function InstanceEditor({
       </div>
       <div>
         <div className="text-xs text-gray-500 dark:text-gray-400">
-          Its current, {chartS === 5 ? 'last 5 s (one capture: what the server compares)' : 'last 30 s'}
+          Its current, {chartS === 5 ? 'last 5 s (one capture: what the server compares)' : `last ${chartS} s`}
+          {period > 25 ? ` (part of its ${period} s period)` : ''}
           {source?.phases === 3 ? ' (L1)' : ''}, against the other lines of {i.source}
         </div>
-        <SeedChart self={i} others={sib.filter((o) => o.id !== i.id)} trend={trend} seconds={chartS} />
-        <SeedLegend self={i} others={sib.filter((o) => o.id !== i.id)} source={source} trend={trend} />
+        <SeedChart self={i} others={drawn} trend={trend} seconds={chartS} />
+        <SeedLegend self={i} others={others} drawn={drawn} source={source} trend={trend} />
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         Colour
