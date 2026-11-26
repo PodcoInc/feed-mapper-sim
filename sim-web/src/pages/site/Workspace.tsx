@@ -3,6 +3,8 @@ import { errorText, sim } from '../../api/client';
 import type { Instance, ListedSource, SimDevice, Site, Slot, Terminal } from '../../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Toggle } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
+import { Spark as SourceSpark } from '../sources/Scopes';
+import { loadWords, useTrend } from '../sources/trend';
 
 /**
  * A site's workspace (design §10): head and tail terminals (where cables really start and end)
@@ -308,7 +310,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   return (
     <div className="space-y-4">
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
-      <div className={['grid gap-4', docked ? 'lg:grid-cols-[160px_minmax(0,1fr)_280px]' : 'lg:grid-cols-[160px_minmax(0,1fr)]'].join(' ')}>
+      <div className={['grid gap-4', docked ? 'lg:grid-cols-[200px_minmax(0,1fr)_280px]' : 'lg:grid-cols-[200px_minmax(0,1fr)]'].join(' ')}>
         <Palette sources={sources} onStart={(d) => setDrag(d)} />
         <div className="min-w-0">
           <div className="overflow-auto rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900" style={{ maxHeight: 700 }}>
@@ -421,38 +423,76 @@ function fit(t: Terminal): Terminal {
   return { ...t, slots: slots.slice(0, t.channels) };
 }
 
+/**
+ * What can be dragged onto the canvas, in two boxes: the two kinds of terminal, and the signal
+ * sources (searchable, scrolling on their own, as there may be many). As tall as the canvas.
+ */
 function Palette({ sources, onStart }: { sources: ListedSource[]; onStart: (d: Drag) => void }) {
+  const [q, setQ] = useState('');
+  // The sources' moving curves, as on the Signal sources page.
+  const trend = useTrend();
   const start = (e: React.PointerEvent, what: 'head' | 'tail' | 'source', source?: string) => {
     e.preventDefault();
     onStart({ mode: 'new', what, source, x: e.clientX, y: e.clientY });
   };
   const item = 'flex cursor-grab touch-none select-none items-center gap-2 border bg-white px-2.5 py-2 text-sm dark:bg-gray-900';
+  const box = 'rounded-xl border border-gray-300 bg-white dark:border-gray-700 dark:bg-gray-900';
+  const title = 'text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400';
+  const shown = sources.filter((s) => !q.trim() || s.name.toLowerCase().includes(q.trim().toLowerCase()));
   return (
-    <div className="space-y-2 self-start rounded-xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900">
-      <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Terminals</div>
-      <div className={`${item} rounded border-gray-300 border-l-4 border-l-brand-500 dark:border-gray-700`} onPointerDown={(e) => start(e, 'head')}>
-        <HeadIcon />
-        <b>Head terminal</b>
-      </div>
-      <div className={`${item} rounded-2xl border-warning-500`} onPointerDown={(e) => start(e, 'tail')}>
-        <TailIcon />
-        <b>Tail terminal</b>
-      </div>
-      <div className="pt-2 text-xs font-medium uppercase tracking-wide text-gray-500">Signal sources</div>
-      {sources.map((s) => (
-        <div key={s.name} className={`${item} flex-wrap rounded-lg border-gray-300 dark:border-gray-700`} onPointerDown={(e) => start(e, 'source', s.name)}>
-          <b className="truncate">{s.name}</b>
-          <span className="ml-auto text-[11px] text-gray-500">
-            {s.phases === 3 ? '3φ · ' : ''}
-            {s.load.kind}
-          </span>
-          <svg viewBox="0 0 140 18" preserveAspectRatio="none" className="h-4 w-full">
-            <Spark vals={curve(s.load.kind, 7, 30)} w={140} h={16} color="var(--color-gray-400)" />
-          </svg>
+    <div className="flex max-h-[700px] flex-col gap-3 self-start">
+      <div className={`${box} space-y-2 p-3`}>
+        <div className={title}>Terminals</div>
+        <div className={`${item} rounded border-gray-300 border-l-4 border-l-brand-500 dark:border-gray-700`} onPointerDown={(e) => start(e, 'head')}>
+          <HeadIcon />
+          <b>Head terminal</b>
         </div>
-      ))}
-      {sources.length === 0 && <p className="text-xs text-gray-500">No signal sources yet: make some under Signal sources.</p>}
-      <p className="text-xs text-gray-500">Each drop of a source is a new instance of it: another line.</p>
+        <div className={`${item} rounded-2xl border-warning-500`} onPointerDown={(e) => start(e, 'tail')}>
+          <TailIcon />
+          <b>Tail terminal</b>
+        </div>
+      </div>
+      <div className={`${box} flex min-h-0 flex-1 flex-col`}>
+        <div className="space-y-2 border-b border-gray-200 p-3 pb-2 dark:border-gray-800">
+          <div className={`${title} flex`}>
+            Signal sources<span className="ml-auto font-normal normal-case">{sources.length}</span>
+          </div>
+          {sources.length > 5 && <input className={`${inputClass} w-full py-1 text-xs`} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />}
+        </div>
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 pt-2">
+          {shown.map((s) => (
+            <div
+              key={s.name}
+              className="cursor-grab touch-none rounded-lg border border-gray-300 bg-white px-2 py-1.5 select-none hover:border-brand-500 dark:border-gray-700 dark:bg-gray-900"
+              onPointerDown={(e) => start(e, 'source', s.name)}
+              title={`${s.name}: ${s.phases === 3 ? 'three-phase, ' : ''}${loadWords(s)} load, ${s.rms_a} A at 100 %`}
+            >
+              <div className="flex items-baseline gap-1.5 text-xs">
+                <b className="truncate text-sm">{s.name}</b>
+                <span className="ml-auto shrink-0 truncate text-[11px] text-gray-500 dark:text-gray-400">
+                  {s.phases === 3 ? '3φ · ' : ''}
+                  {loadWords(s)}
+                </span>
+              </div>
+              <TrendSpark values={trend?.sources.find((t) => t.name === s.name)?.rms} />
+            </div>
+          ))}
+          {sources.length === 0 && <p className="text-xs text-gray-500 dark:text-gray-400">No signal sources yet: make some under Signal sources.</p>}
+          {sources.length > 0 && shown.length === 0 && <p className="text-xs text-gray-500 dark:text-gray-400">None match.</p>}
+        </div>
+        <p className="border-t border-gray-200 p-3 pt-2 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">Each drop of a source is a new instance of it: another line.</p>
+      </div>
+    </div>
+  );
+}
+
+/** A source's last 10 s of current, one curve per phase, scaled to its own highest. */
+function TrendSpark({ values }: { values?: number[][] }) {
+  if (!values) return <div className="h-[18px]" />;
+  const hi = Math.max(0.001, ...values.flat()) * 1.1;
+  return (
+    <div className="mt-0.5">
+      <SourceSpark values={values} hi={hi} color="var(--color-gray-400)" height={18} />
     </div>
   );
 }

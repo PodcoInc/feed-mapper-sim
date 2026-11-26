@@ -22,6 +22,7 @@ export function SiteDetail({
   sites,
   tab,
   switcher,
+  onShowList,
   onSwitch,
   onSaved,
   onDeleted,
@@ -30,6 +31,8 @@ export function SiteDetail({
   sites: Site[];
   tab: SiteTab;
   switcher: boolean;
+  /** With switcher: show the folded-away site list. */
+  onShowList?: () => void;
   onSwitch: (id: string) => void;
   onSaved: (s: Site) => void;
   onDeleted: () => void;
@@ -54,6 +57,16 @@ export function SiteDetail({
   return (
     <div className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
       <div className="flex flex-wrap items-center gap-3 px-4 pt-3.5 md:px-5">
+        {switcher && onShowList && (
+          <button
+            type="button"
+            title="Show the list of sites"
+            onClick={onShowList}
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-gray-300 text-sm text-gray-600 hover:border-brand-500 hover:text-brand-600 dark:border-gray-700 dark:text-gray-300"
+          >
+            ☰
+          </button>
+        )}
         {switcher ? (
           <select className={`${inputClass} py-1 text-base font-semibold`} value={id} onChange={(e) => onSwitch(e.target.value)} aria-label="Site" title="Switch to another site">
             {sites.map((s) => (

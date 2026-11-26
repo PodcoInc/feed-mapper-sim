@@ -1,11 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
-import type { Harmonic, ListedSource, SignalSource, SourceLoad, SourcesTrend } from '../api/types';
+import type { Harmonic, ListedSource, SignalSource, SourceLoad } from '../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../components/ui';
 import { useSources } from '../context/useSources';
 import { Clock, useFeeds, type Fetch } from './sources/live';
 import { CaptureView } from './sources/CaptureView';
+import { useTrend } from './sources/trend';
 import { Section } from '../components/ui/Section';
 import { COMPONENT_COLORS, RmsScope, SERIES_COLORS, Spark, WaveScope, type Series } from './sources/Scopes';
 import { useConfirm } from '../components/ui/Confirm';
@@ -297,26 +298,6 @@ function Shape({ src, height = 26 }: { src: Pick<SignalSource, 'phases' | 'phase
       ))}
     </svg>
   );
-}
-
-/** Every source's current over the last 10 s, read again twice a second. */
-function useTrend() {
-  const [trend, setTrend] = useState<SourcesTrend | null>(null);
-  useEffect(() => {
-    let stop = false;
-    const load = () =>
-      sim
-        .sourcesTrend(10000, 125)
-        .then((t) => !stop && setTrend(t))
-        .catch(() => undefined);
-    void load();
-    const t = window.setInterval(() => void load(), 500);
-    return () => {
-      stop = true;
-      window.clearInterval(t);
-    };
-  }, []);
-  return trend;
 }
 
 export default function SourcesPage() {

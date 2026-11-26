@@ -7,8 +7,8 @@ import { SiteDetail, type SiteTab } from './SiteDetailPage';
 
 /**
  * Sites (design §6), like Devices and Signal sources: the app backend's sites on the left, the
- * chosen one on the right with its tabs. On the Workspace tab the list folds to a narrow strip so
- * the canvas has the width; the site's name above it switches sites. Making a site does not call
+ * chosen one on the right with its tabs. On the Workspace tab the list folds away so the canvas has
+ * the width; the site's name above it switches sites, ☰ beside it shows the list again. Making a site does not call
  * mapper-server: its domain appears when the first device is assigned.
  */
 export default function SitesPage() {
@@ -25,7 +25,7 @@ export default function SitesPage() {
     void reload();
   }, [reload]);
   const chosen = sites?.find((s) => s.external_id === id) ?? (id ? undefined : sites?.[0]);
-  // Shown for a while on the Workspace tab after ▸; folded again on another site or tab.
+  // Shown for a while on the Workspace tab after ☰; folded again on another site or tab.
   const [peek, setPeek] = useState(false);
   useEffect(() => setPeek(false), [id, tab]);
   const fold = !adding && Boolean(chosen) && tab === 'workspace' && !peek;
@@ -45,20 +45,8 @@ export default function SitesPage() {
       {sites === null ? (
         <Spinner />
       ) : (
-        <div className={['grid items-start gap-4', fold ? 'lg:grid-cols-[44px_minmax(0,1fr)]' : 'lg:grid-cols-[290px_minmax(0,1fr)]'].join(' ')}>
-          {fold ? (
-            <div className="hidden flex-col items-center gap-2.5 rounded-2xl border border-gray-200 bg-white py-2.5 lg:flex dark:border-gray-800 dark:bg-gray-900">
-              <button
-                type="button"
-                title="Show the sites"
-                onClick={() => setPeek(true)}
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-gray-300 text-xs hover:border-brand-500 dark:border-gray-700"
-              >
-                ▸
-              </button>
-              <span className="text-xs text-gray-500 [writing-mode:vertical-rl] dark:text-gray-400">Sites</span>
-            </div>
-          ) : (
+        <div className={['grid items-start gap-4', fold ? '' : 'lg:grid-cols-[290px_minmax(0,1fr)]'].join(' ')}>
+          {!fold && (
             <SiteList sites={sites} chosen={adding ? undefined : chosen?.external_id} onChoose={(s) => go(s)} onFold={tab === 'workspace' && peek ? () => setPeek(false) : undefined} />
           )}
           {adding ? (
@@ -76,6 +64,7 @@ export default function SitesPage() {
               sites={sites}
               tab={tab}
               switcher={fold}
+              onShowList={() => setPeek(true)}
               onSwitch={(s) => go(s)}
               onSaved={put}
               onDeleted={() => {
