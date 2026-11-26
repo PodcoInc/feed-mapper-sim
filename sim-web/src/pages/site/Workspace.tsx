@@ -111,8 +111,8 @@ function lineUp(ws: WS, phasesOf: (i: Instance) => number): WS {
     terminals: ws.terminals.map((t) => ({ ...t, y: ys.get(t.id) ?? t.y })),
   };
 }
-/** What is selected; conductor: one phase of an instance (a wire was clicked). */
-type Sel = { kind: 'terminal' | 'instance'; id: string; slot?: number; conductor?: number } | null;
+/** What is selected; conductor: one phase of an instance; wire: the one connection clicked (terminal t, slot k), which Delete takes away alone. */
+type Sel = { kind: 'terminal' | 'instance'; id: string; slot?: number; conductor?: number; wire?: { t: string; k: number } } | null;
 type Drag =
   | { mode: 'new'; what: 'head' | 'tail' | 'source'; source?: string; x: number; y: number }
   | { mode: 'move'; kind: 'terminal' | 'instance'; id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean; slot?: number }
@@ -292,6 +292,12 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   };
   const remove = async () => {
     if (!sel) return;
+    // A clicked connection: only it goes; the instance and its other connections stay.
+    if (sel.wire) {
+      setSlot(sel.wire.t, sel.wire.k, { instance: '', conductor: undefined });
+      setSel({ kind: 'instance', id: sel.id });
+      return;
+    }
     if (sel.kind === 'instance') {
       change({
         instances: ws.instances.filter((i) => i.id !== sel.id),
@@ -398,7 +404,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       const left = i.x + IW / 2 < t.x + TW / 2;
       // From the instance's side facing the terminal (a three-phase one's row of that phase).
       const from = plugAt(i, n, n > 1 ? (s.conductor ?? 1) : null, !left);
-      return [{ key: `${t.id}/${k}`, d: path(from.x, from.y, left ? t.x : t.x + TW, y), color: i.color, on: i.on, inst: i.id, cond: n > 1 ? (s.conductor ?? 1) : 1 }];
+      return [{ key: `${t.id}/${k}`, d: path(from.x, from.y, left ? t.x : t.x + TW, y), color: i.color, on: i.on, inst: i.id, cond: n > 1 ? (s.conductor ?? 1) : 1, t: t.id, k, side: t.side }];
     }),
   );
   // The cables to light up: an instance's (or one phase's, when a wire was clicked), or those on a
@@ -477,7 +483,14 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   const on = lit?.has(`${w.inst}/${w.cond}`);
                   return (
                     <g key={w.key}>
-                      <path d={w.d} fill="none" stroke={w.color} strokeWidth={on ? 3.5 : 2} strokeDasharray={w.on ? undefined : '5 4'} opacity={lit ? (on ? 1 : 0.45) : 0.85} />
+                      <path
+                        d={w.d}
+                        fill="none"
+                        stroke={w.color}
+                        strokeWidth={sel?.wire && sel.wire.t === w.t && sel.wire.k === w.k ? 5.5 : on ? 3 : 2}
+                        strokeDasharray={w.on ? undefined : '5 4'}
+                        opacity={lit ? (on ? 1 : 0.45) : 0.85}
+                      />
                       {/* A wide invisible stroke to click: selects the line (that phase of it). */}
                       <path
                         d={w.d}
@@ -487,7 +500,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                         style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
                         onPointerDown={(e) => {
                           e.stopPropagation();
-                          setSel({ kind: 'instance', id: w.inst, conductor: w.cond });
+                          setSel({ kind: 'instance', id: w.inst, conductor: w.cond, wire: { t: w.t, k: w.k } });
                         }}
                       >
                         <title>{`${label(inst(w.inst)!)}${phases(inst(w.inst)!) > 1 ? ` L${w.cond}` : ''}: click to light up this cable`}</title>
@@ -566,6 +579,8 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
               terminals={ws.terminals}
               trend={trend}
               warnings={lineWarnings(ws, selI, phases(selI))}
+              connection={sel?.wire}
+              onDisconnect={() => void remove()}
               onChange={(p) => setInst(selI.id, p)}
               onDelete={remove}
             />
@@ -1131,6 +1146,8 @@ function InstanceEditor({
   terminals,
   trend,
   warnings,
+  connection,
+  onDisconnect,
   onChange,
   onDelete,
 }: {
@@ -1140,6 +1157,9 @@ function InstanceEditor({
   terminals: Terminal[];
   trend: Map<string, { on: boolean; rms: number[][]; step_shift?: number; twins: string[] }>;
   warnings: string[];
+  /** The connection clicked on the canvas, if one was. */
+  connection?: { t: string; k: number };
+  onDisconnect: () => void;
   onChange: (p: Partial<Instance>) => void;
   onDelete: () => void;
 }) {
@@ -1170,6 +1190,20 @@ function InstanceEditor({
           : 'does nothing: a steady load is the same on every line';
   return (
     <div className="space-y-3 text-sm">
+      {connection && (
+        <div className="mr-6 flex items-center gap-2 rounded-lg border border-brand-500/40 bg-brand-500/10 px-2.5 py-1.5 text-xs">
+          <span className="min-w-0 flex-1">
+            <span className="text-gray-500 dark:text-gray-400">Connection</span>{' '}
+            <b>
+              {connection.t} L{connection.k + 1}
+            </b>{' '}
+            ↔ <b>{label(i)}</b>
+          </span>
+          <Button size="xs" variant="secondary" onClick={onDisconnect} title="Take away this connection only (Delete)">
+            Disconnect
+          </Button>
+        </div>
+      )}
       <div className="flex items-center gap-2 font-medium">
         <span className="h-3 w-3 rounded-full" style={{ background: i.color }} />
         {label(i)}
