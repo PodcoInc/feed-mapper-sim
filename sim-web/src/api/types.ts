@@ -239,7 +239,6 @@ export interface Expected {
 export interface Site {
   external_id: string;
   name: string;
-  members: string[];
   instances: Instance[];
   terminals: Terminal[];
   created_at: string;

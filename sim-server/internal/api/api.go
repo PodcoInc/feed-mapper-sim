@@ -66,7 +66,7 @@ func (s *Server) Router() *gin.Engine {
 	v1.DELETE("/app/users/:id/token", s.dropToken)
 	v1.GET("/sites", func(c *gin.Context) {
 		out := []siteView{}
-		for _, site := range s.Sites.List(c.Query("user")) {
+		for _, site := range s.Sites.List() {
 			out = append(out, s.siteView(site))
 		}
 		c.JSON(http.StatusOK, out)

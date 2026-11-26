@@ -46,7 +46,7 @@ export default function UsersPage() {
       ) : users.length === 0 ? (
         <p className="text-sm text-gray-500 dark:text-gray-400">No app users yet.</p>
       ) : (
-        users.map((u) => <UserCard key={u.id} u={u} sites={sites.filter((s) => s.members.includes(u.id))} onChange={reload} />)
+        users.map((u) => <UserCard key={u.id} u={u} sites={sites} onChange={reload} />)
       )}
     </div>
   );
@@ -110,7 +110,7 @@ function TokenForm({
       <label className="flex flex-col gap-1">
         Domains
         <select className={inputClass} value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-          <option value="sites">the sites they are a member of</option>
+          <option value="sites">every site of the simulator</option>
           <option value="all">all (no limit)</option>
           <option value="list">these…</option>
         </select>
@@ -161,7 +161,7 @@ function NewUser({ onDone }: { onDone: () => void }) {
           }}
         />
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          By default the token allows the sites the user is a member of (as a real backend would), so add the user to a site first (Sites page).
+          By default the token allows every site of the simulator (worked out again at each renewal, so a new site comes with the next token).
         </p>
         {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       </div>
@@ -245,7 +245,7 @@ function UserCard({ u, sites, onChange }: { u: AppUser; sites: Site[]; onChange:
         {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
         {sites.length === 0 ? (
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Not a member of any site. <Link className="text-brand-600 hover:underline dark:text-brand-400" to="/sites">Sites</Link>
+            No sites yet. <Link className="text-brand-600 hover:underline dark:text-brand-400" to="/sites">Sites</Link>
           </p>
         ) : (
           <div className="flex flex-wrap gap-2">

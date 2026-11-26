@@ -40,32 +40,26 @@ func open(t *testing.T) (*Store, *state.Dir) {
 
 func TestCreateListDomains(t *testing.T) {
 	s, st := open(t)
-	if _, err := s.Create(Site{ExternalID: "SITE-40", Members: []string{"ken", " amy", "ken"},
+	if _, err := s.Create(Site{ExternalID: "SITE-40",
 		Terminals: []Terminal{{ID: "MDP-CB1", Side: "head", Channels: 3}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Create(Site{ExternalID: "SITE-41", Name: "Other", Members: []string{"amy"}}); err != nil {
+	if _, err := s.Create(Site{ExternalID: "SITE-41", Name: "Other"}); err != nil {
 		t.Fatal(err)
 	}
 	site, _ := s.Get("SITE-40")
-	if site.Name != "SITE-40" || len(site.Members) != 2 || site.Terminals[0].Name != "MDP-CB1" || len(site.Terminals[0].Slots) != 3 {
+	if site.Name != "SITE-40" || site.Terminals[0].Name != "MDP-CB1" || len(site.Terminals[0].Slots) != 3 {
 		t.Fatalf("defaults not applied: %+v", site)
 	}
-	if got := s.DomainsFor("ken"); len(got) != 1 || got[0] != "SITE-40" {
-		t.Fatalf("ken: %v", got)
-	}
-	if got := s.DomainsFor("amy"); len(got) != 2 {
-		t.Fatalf("amy: %v", got)
-	}
-	if got := s.DomainsFor("zoe"); len(got) != 0 {
-		t.Fatalf("zoe: %v", got)
+	if got := s.Domains(); len(got) != 2 || got[0] != "SITE-40" {
+		t.Fatalf("domains: %v", got)
 	}
 	if _, err := s.Create(Site{ExternalID: "SITE-40"}); !errors.Is(err, ErrExists) {
 		t.Fatalf("duplicate: %v", err)
 	}
 	again, err := Open(st)
-	if err != nil || len(again.List("")) != 2 {
-		t.Fatalf("reload: %v %v", err, again.List(""))
+	if err != nil || len(again.List()) != 2 {
+		t.Fatalf("reload: %v %v", err, again.List())
 	}
 }
 
@@ -74,7 +68,6 @@ func TestValidate(t *testing.T) {
 	bad := []Site{
 		{ExternalID: ""},
 		{ExternalID: "a/b"},
-		{ExternalID: "S", Members: []string{"bad user"}},
 		{ExternalID: "S", Terminals: []Terminal{{ID: "X", Side: "head", Channels: 1}, {ID: "X", Side: "tail", Channels: 1}}},
 		{ExternalID: "S", Terminals: []Terminal{{ID: "X", Side: "head", Channels: 4}}},
 		{ExternalID: "S", Terminals: []Terminal{{ID: "X", Side: "middle", Channels: 1}}},
@@ -96,9 +89,8 @@ func TestUpdateDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := "Site one"
-	members := []string{"ken"}
-	site, err := s.Update("S1", Patch{Name: &name, Members: &members})
-	if err != nil || site.Name != name || len(site.Members) != 1 {
+	site, err := s.Update("S1", Patch{Name: &name})
+	if err != nil || site.Name != name {
 		t.Fatalf("update: %+v %v", site, err)
 	}
 	empty := ""

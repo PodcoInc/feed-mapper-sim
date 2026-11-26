@@ -30,7 +30,7 @@ const RenewBefore = 60 * time.Second
 var (
 	ErrNotFound = errors.New("no such app user")
 	ErrBadID    = errors.New("a user id is 1–100 letters, digits or . _ @ : -, starting with a letter or digit")
-	ErrNoSites  = errors.New("this user is a member of no site, so a token would allow no domain; add them to a site, or give the domains")
+	ErrNoSites  = errors.New("there is no site yet, so a token would allow no domain; make a site, or give the domains")
 	ErrBadBody  = errors.New("domains is \"all\" or a list of domain external ids")
 )
 
@@ -42,8 +42,9 @@ type User struct {
 	AutoRenew bool   `json:"auto_renew,omitempty"`
 }
 
-// Scope is which domains a token was asked for: the sites the user is a
-// member of (worked out again at each renewal, like a real backend), every
+// Scope is which domains a token was asked for: the simulator's sites (worked
+// out again at each renewal, like a real backend: a new site comes with the
+// next token), every
 // domain, or a given list.
 type Scope struct {
 	Kind    string   `json:"kind"` // sites | all | list
@@ -223,7 +224,7 @@ func (s *Store) issue(ctx context.Context, user User, scope Scope) (*token, erro
 	req := mapper.TokenRequest{User: mapper.UserRef{ID: user.ID, Name: user.Name}, TTLs: user.TTLs}
 	switch scope.Kind {
 	case "sites":
-		req.Domains = s.sites.DomainsFor(user.ID)
+		req.Domains = s.sites.Domains()
 		if len(req.Domains) == 0 {
 			return nil, ErrNoSites
 		}

@@ -75,12 +75,12 @@ func (i Instance) Label() string { return fmt.Sprintf("%s #%d", i.Source, i.N) }
 // IsOn: the line carries current.
 func (i Instance) IsOn() bool { return i.On == nil || *i.On }
 
-// Site is one site: the app backend's (id, name, members) and the
-// simulator's workspace (terminals and the lines on them).
+// Site is one site: the app backend's (id, name) and the simulator's
+// workspace (terminals and the lines on them). Every app user may enter every
+// site: no members, so testing needs no setting up.
 type Site struct {
 	ExternalID string     `json:"external_id"`
 	Name       string     `json:"name"`
-	Members    []string   `json:"members"`
 	Instances  []Instance `json:"instances"`
 	Terminals  []Terminal `json:"terminals"`
 	CreatedAt  time.Time  `json:"created_at"`
@@ -106,7 +106,6 @@ type oldCableEnd struct {
 // change.
 type Patch struct {
 	Name      *string     `json:"name"`
-	Members   *[]string   `json:"members"`
 	Instances *[]Instance `json:"instances"`
 	Terminals *[]Terminal `json:"terminals"`
 }
@@ -153,15 +152,13 @@ func Open(st *state.Dir) (*Store, error) {
 }
 
 func (s *Store) save() error {
-	return s.st.Save(file, s.listLocked(""))
+	return s.st.Save(file, s.listLocked())
 }
 
-func (s *Store) listLocked(user string) []Site {
+func (s *Store) listLocked() []Site {
 	out := []Site{}
 	for _, site := range s.sites {
-		if user == "" || slices.Contains(site.Members, user) {
-			out = append(out, clone(site))
-		}
+		out = append(out, clone(site))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ExternalID < out[j].ExternalID })
 	return out
@@ -169,7 +166,6 @@ func (s *Store) listLocked(user string) []Site {
 
 func clone(site *Site) Site {
 	c := *site
-	c.Members = slices.Clone(site.Members)
 	c.Instances = slices.Clone(site.Instances)
 	for i := range c.Instances {
 		if on := c.Instances[i].On; on != nil {
@@ -184,11 +180,11 @@ func clone(site *Site) Site {
 	return c
 }
 
-// List is every site, or only those user is a member of.
-func (s *Store) List(user string) []Site {
+// List is every site.
+func (s *Store) List() []Site {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.listLocked(user)
+	return s.listLocked()
 }
 
 // Get is one site.
@@ -202,11 +198,11 @@ func (s *Store) Get(id string) (Site, error) {
 	return clone(site), nil
 }
 
-// DomainsFor is the external ids of the sites user is a member of: the
-// domains their token may use.
-func (s *Store) DomainsFor(user string) []string {
+// Domains is the external ids of every site: the domains an app user's token
+// may use (every user may enter every site).
+func (s *Store) Domains() []string {
 	out := []string{}
-	for _, site := range s.List(user) {
+	for _, site := range s.List() {
 		out = append(out, site.ExternalID)
 	}
 	return out
@@ -218,9 +214,6 @@ func (s *Store) Create(site Site) (Site, error) {
 	site.Name = strings.TrimSpace(site.Name)
 	if site.Name == "" {
 		site.Name = site.ExternalID
-	}
-	if site.Members == nil {
-		site.Members = []string{}
 	}
 	if err := s.validate(&site); err != nil {
 		return Site{}, err
@@ -251,17 +244,11 @@ func (s *Store) Update(id string, p Patch) (Site, error) {
 	if p.Name != nil {
 		next.Name = strings.TrimSpace(*p.Name)
 	}
-	if p.Members != nil {
-		next.Members = slices.Clone(*p.Members)
-	}
 	if p.Instances != nil {
 		next.Instances = slices.Clone(*p.Instances)
 	}
 	if p.Terminals != nil {
 		next.Terminals = slices.Clone(*p.Terminals)
-	}
-	if next.Members == nil {
-		next.Members = []string{}
 	}
 	if err := s.validate(&next); err != nil {
 		return Site{}, err
@@ -319,8 +306,7 @@ func (s *Store) Delete(id string) error {
 	return nil
 }
 
-// validate checks a site and tidies its lists (trimmed, members without
-// repeats, terminal names defaulting to their ids, one slot per channel,
+// validate checks a site and tidies its lists (trimmed, terminal names defaulting to their ids, one slot per channel,
 // instances numbered and seeded).
 func (s *Store) validate(site *Site) error {
 	var problems []string
@@ -330,18 +316,6 @@ func (s *Store) validate(site *Site) error {
 	if site.Name == "" || len(site.Name) > 200 {
 		problems = append(problems, "name: 1–200 characters")
 	}
-	members := []string{}
-	for _, m := range site.Members {
-		m = strings.TrimSpace(m)
-		if !IDRe.MatchString(m) {
-			problems = append(problems, fmt.Sprintf("members: %q is not a user id", m))
-			continue
-		}
-		if !slices.Contains(members, m) {
-			members = append(members, m)
-		}
-	}
-	site.Members = members
 	tidy(site)
 	phases := map[string]int{} // instance → its source's phases
 	for _, in := range site.Instances {
@@ -624,7 +598,7 @@ func (s *Store) Twins(site string, l *Line, lagUs float64) []string {
 // UsedBy lists the instances of a source: "SITE: Feeder A #1".
 func (s *Store) UsedBy(source string) []string {
 	out := []string{}
-	for _, st := range s.List("") {
+	for _, st := range s.List() {
 		for _, in := range st.Instances {
 			if in.Source == source {
 				out = append(out, fmt.Sprintf("%s: %s", st.ExternalID, in.Label()))

@@ -302,11 +302,13 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
 
   const selT = sel?.kind === 'terminal' ? term(sel.id) : undefined;
   const selI = sel?.kind === 'instance' ? inst(sel.id) : undefined;
+  // The dock on the right: there only while something is selected, so the canvas has the width.
+  const docked = Boolean(selT || selI);
 
   return (
     <div className="space-y-4">
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
-      <div className="grid gap-4 lg:grid-cols-[160px_minmax(0,1fr)_280px]">
+      <div className={['grid gap-4', docked ? 'lg:grid-cols-[160px_minmax(0,1fr)_280px]' : 'lg:grid-cols-[160px_minmax(0,1fr)]'].join(' ')}>
         <Palette sources={sources} onStart={(d) => setDrag(d)} />
         <div className="min-w-0">
           <div className="overflow-auto rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900" style={{ maxHeight: 700 }}>
@@ -360,11 +362,22 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
             </div>
           </div>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            Drag a node to move it · drag ⊕ onto a slot (or a terminal) to put the line there · click to edit · Delete removes the selected one
+            Drag a node to move it · drag ⊕ onto a slot (or a terminal) to put the line there · click to edit · Delete removes the selected one.
+            A head terminal is where a cable starts, a tail terminal where it ends (its id is the cable end the app offers); one instance of a
+            source on a head and a tail slot is one cable
             {saving ? ' · saving…' : ''}
           </p>
         </div>
-        <Card className="self-start">
+        {docked && (
+        <Card className="relative self-start">
+          <button
+            type="button"
+            title="Close"
+            onClick={() => setSel(null)}
+            className="absolute top-2 right-2 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
+          >
+            ✕
+          </button>
           {selT ? (
             <TerminalEditor
               key={selT.id}
@@ -384,21 +397,9 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
             />
           ) : selI ? (
             <InstanceEditor key={selI.id} i={selI} source={src(selI.source)} all={ws.instances} terminals={ws.terminals} onChange={(p) => setInst(selI.id, p)} onDelete={remove} />
-          ) : (
-            <div className="space-y-2 text-sm">
-              <p className="font-medium">Nothing selected</p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">Click a terminal or an instance to edit it.</p>
-              <p className="text-xs">
-                A <b>head terminal</b> is where a cable starts (a breaker in a panel); a <b>tail terminal</b> where it ends (a panel feed, a socket, a
-                machine). Its id is the cable end the app is offered when installing.
-              </p>
-              <p className="text-xs">
-                An <b>instance</b> of a signal source is one real line. Put the same instance on a head and a tail slot and they are the two ends of
-                one cable. Two instances of one source look alike but are other lines.
-              </p>
-            </div>
-          )}
+          ) : null}
         </Card>
+        )}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <AnswerKey site={site} />
