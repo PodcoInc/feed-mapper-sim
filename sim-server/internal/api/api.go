@@ -82,11 +82,20 @@ func (s *Server) Router() *gin.Engine {
 	v1.GET("/devices/:mac", s.device(func(mac string, _ *gin.Context) (devices.View, error) { return s.Devices.Get(mac) }))
 	v1.PATCH("/devices/:mac", s.patchDevice)
 	v1.POST("/devices/:mac/power", s.power)
-	v1.POST("/devices/:mac/drop", s.device(func(mac string, _ *gin.Context) (devices.View, error) { return s.Devices.Drop(mac) }))
+	v1.POST("/devices/:mac/drop", s.drop)
+	v1.POST("/devices/:mac/reconnect", s.device(func(mac string, _ *gin.Context) (devices.View, error) { return s.Devices.Reconnect(mac) }))
 	v1.POST("/devices/:mac/faults", s.pushFault)
 	v1.DELETE("/devices/:mac/faults", s.device(func(mac string, _ *gin.Context) (devices.View, error) { return s.Devices.ClearFaults(mac) }))
+	v1.DELETE("/devices/:mac/faults/:i", s.device(func(mac string, c *gin.Context) (devices.View, error) {
+		i, err := strconv.Atoi(c.Param("i"))
+		if err != nil {
+			return devices.View{}, devices.ErrNoFault
+		}
+		return s.Devices.RemoveFault(mac, i)
+	}))
 	v1.DELETE("/devices/:mac", s.deleteDevice)
 	v1.PUT("/devices/:mac/clamps", s.putClamps)
+	v1.GET("/devices/:mac/readings", s.readings)
 	v1.GET("/sources", func(c *gin.Context) { c.JSON(http.StatusOK, s.Sources.List()) })
 	v1.POST("/sources", s.createSource)
 	v1.POST("/sources/preview", s.previewDraft)
@@ -117,6 +126,8 @@ func failFor(c *gin.Context, err error) {
 		fail(c, http.StatusConflict, "sim_device_exists", err.Error())
 	case errors.Is(err, devices.ErrNotInstalled):
 		fail(c, http.StatusConflict, "sim_not_installed", err.Error())
+	case errors.Is(err, devices.ErrNoFault):
+		fail(c, http.StatusNotFound, "sim_fault_not_found", err.Error())
 	case errors.Is(err, devices.ErrBadMAC):
 		fail(c, http.StatusUnprocessableEntity, "sim_mac_invalid", err.Error())
 	case errors.Is(err, sources.ErrNotFound):
@@ -188,6 +199,29 @@ func (s *Server) patchDevice(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, snap)
+}
+
+// drop closes a device's connection. Body (optional): {for_s} to stay off
+// the network that long first (0–600; 0: reconnect at once), or
+// {until_reconnected: true} until POST …/reconnect.
+func (s *Server) drop(c *gin.Context) {
+	var body struct {
+		ForS             float64 `json:"for_s"`
+		UntilReconnected bool    `json:"until_reconnected"`
+	}
+	if c.Request.ContentLength != 0 && !bind(c, &body) {
+		return
+	}
+	if body.ForS < 0 || body.ForS > 600 {
+		fail(c, http.StatusUnprocessableEntity, "sim_body_invalid", "for_s: 0–600")
+		return
+	}
+	v, err := s.Devices.Drop(c.Param("mac"), time.Duration(body.ForS*float64(time.Second)), body.UntilReconnected)
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, v)
 }
 
 func (s *Server) power(c *gin.Context) {
@@ -442,6 +476,34 @@ func (s *Server) putClamps(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, v)
+}
+
+// readings: what each CT of a device reads, its RMS every ?step_ms= (default
+// 250, at least 20) over the last ?ms= (default 30000, at most 120000): the
+// device page's curves. A channel on nothing is null.
+func (s *Server) readings(c *gin.Context) {
+	ms, step := 30000, 250
+	for _, q := range []struct {
+		name     string
+		v        *int
+		min, max int
+	}{{"ms", &ms, 100, 120000}, {"step_ms", &step, 20, 10000}} {
+		if v := c.Query(q.name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < q.min || n > q.max {
+				fail(c, http.StatusBadRequest, "sim_query_invalid", fmt.Sprintf("%s: %d–%d", q.name, q.min, q.max))
+				return
+			}
+			*q.v = n
+		}
+	}
+	from := time.Now().UnixMicro() - int64(ms)*1000
+	ch, err := s.Devices.Readings(c.Param("mac"), from, ms, step)
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"from_us": from, "step_ms": step, "channels": ch})
 }
 
 // sourcesTrend: every source's RMS (L1, shown with its own seed) every ?step_ms=

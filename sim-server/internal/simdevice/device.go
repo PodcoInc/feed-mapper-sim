@@ -151,7 +151,8 @@ type Stats struct {
 type Snapshot struct {
 	Config
 	HasToken bool `json:"has_token"`
-	// off | joining | awaiting_approval | rejected | connecting | online
+	// off | joining | awaiting_approval | rejected | connecting | online |
+	// offline (dropped, staying off the network: Offline says how long)
 	State string `json:"state"`
 	// idle | prepared | capturing | uploading
 	Phase          string   `json:"phase"`
@@ -162,6 +163,15 @@ type Snapshot struct {
 	PendingUploads int      `json:"pending_uploads"`
 	Stats          Stats    `json:"stats"`
 	LastError      string   `json:"last_error,omitempty"`
+	// Offline: dropped and staying off the network (Drop with a time); nil
+	// otherwise.
+	Offline *Offline `json:"offline,omitempty"`
+}
+
+// Offline is how long a dropped device stays off the network: until Until,
+// or (Until nil) until Reconnect.
+type Offline struct {
+	Until *time.Time `json:"until,omitempty"`
 }
 
 type recording struct {
@@ -201,12 +211,17 @@ type Device struct {
 	stats        Stats
 	lastError    string
 	stopped      bool
-	wake         chan struct{}
-	dropCh       chan struct{}
-	poke         chan struct{}
-	stopCh       chan struct{}
-	done         chan struct{}
-	maxCurrent   map[string]float64
+	// After Drop with a time: off the network until holdUntil, or until
+	// Reconnect when holdManual.
+	holdUntil   time.Time
+	holdManual  bool
+	reconnectCh chan struct{}
+	wake        chan struct{}
+	dropCh      chan struct{}
+	poke        chan struct{}
+	stopCh      chan struct{}
+	done        chan struct{}
+	maxCurrent  map[string]float64
 }
 
 // New makes a device; Start runs it.
@@ -224,17 +239,18 @@ func New(cfg Config, env Env) *Device {
 		env.OnChange = func() {}
 	}
 	return &Device{
-		env:        env,
-		cfg:        cfg,
-		state:      "connecting",
-		phase:      "idle",
-		aborted:    map[string]bool{},
-		wake:       make(chan struct{}, 1),
-		dropCh:     make(chan struct{}, 1),
-		poke:       make(chan struct{}, 1),
-		stopCh:     make(chan struct{}),
-		done:       make(chan struct{}),
-		maxCurrent: map[string]float64{},
+		env:         env,
+		cfg:         cfg,
+		state:       "connecting",
+		phase:       "idle",
+		aborted:     map[string]bool{},
+		wake:        make(chan struct{}, 1),
+		dropCh:      make(chan struct{}, 1),
+		reconnectCh: make(chan struct{}, 1),
+		poke:        make(chan struct{}, 1),
+		stopCh:      make(chan struct{}),
+		done:        make(chan struct{}),
+		maxCurrent:  map[string]float64{},
 	}
 }
 
@@ -290,6 +306,13 @@ func (d *Device) Snapshot() Snapshot {
 	}
 	if !d.cfg.Power {
 		s.State = "off"
+	} else if d.holdManual || time.Now().Before(d.holdUntil) {
+		s.State = "offline"
+		s.Offline = &Offline{}
+		if !d.holdManual {
+			u := d.holdUntil
+			s.Offline.Until = &u
+		}
 	}
 	for _, f := range d.faults {
 		s.Faults = append(s.Faults, string(f))
@@ -301,6 +324,9 @@ func (d *Device) Snapshot() Snapshot {
 func (d *Device) SetPower(on bool) {
 	d.mu.Lock()
 	d.cfg.Power = on
+	if !on {
+		d.holdUntil, d.holdManual = time.Time{}, false
+	}
 	d.mu.Unlock()
 	signal(d.wake)
 	if !on {
@@ -310,7 +336,47 @@ func (d *Device) SetPower(on bool) {
 }
 
 // Drop closes the connection; the device reconnects.
-func (d *Device) Drop() { signal(d.dropCh) }
+//
+// With a time (for > 0), or untilReconnect, it stays off the network that
+// long first, as when its Wi-Fi is lost: a capture it is making goes on and
+// is uploaded once it is back.
+func (d *Device) Drop(for_ time.Duration, untilReconnect bool) {
+	d.mu.Lock()
+	d.holdManual = untilReconnect
+	d.holdUntil = time.Time{}
+	if for_ > 0 {
+		d.holdUntil = time.Now().Add(for_)
+	}
+	d.mu.Unlock()
+	// A Reconnect from before must not end this time off at once.
+	select {
+	case <-d.reconnectCh:
+	default:
+	}
+	signal(d.dropCh)
+	d.env.OnChange()
+}
+
+// Reconnect ends the time off the network that Drop began.
+func (d *Device) Reconnect() {
+	d.mu.Lock()
+	d.holdUntil, d.holdManual = time.Time{}, false
+	d.mu.Unlock()
+	signal(d.reconnectCh)
+	d.env.OnChange()
+}
+
+// held: how long it stays off the network (wait < 0: until Reconnect); ok
+// false when it need not.
+func (d *Device) held() (wait time.Duration, ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.holdManual {
+		return -1, true
+	}
+	w := time.Until(d.holdUntil)
+	return w, w > 0
+}
 
 // Update changes the device: the measurement error, the battery, the label.
 // A nil field is left as is.
@@ -355,6 +421,21 @@ func (d *Device) PushFault(f Fault) {
 	d.faults = append(d.faults, f)
 	d.mu.Unlock()
 	d.env.OnChange()
+}
+
+// RemoveFault drops queued fault i (0 is the first queued); false if there is
+// none.
+func (d *Device) RemoveFault(i int) bool {
+	d.mu.Lock()
+	ok := i >= 0 && i < len(d.faults)
+	if ok {
+		d.faults = append(d.faults[:i], d.faults[i+1:]...)
+	}
+	d.mu.Unlock()
+	if ok {
+		d.env.OnChange()
+	}
+	return ok
 }
 
 // ClearFaults drops the queued faults.
@@ -417,6 +498,13 @@ const (
 	uploadReplyWait  = 10 * time.Second
 )
 
+func offlineNote(wait time.Duration) string {
+	if wait < 0 {
+		return "off the network until reconnected"
+	}
+	return fmt.Sprintf("off the network for %.1f s", wait.Seconds())
+}
+
 func jitter(d time.Duration) time.Duration {
 	return d + time.Duration(rand.Int64N(int64(d)/4+1))
 }
@@ -439,6 +527,39 @@ func (d *Device) run() {
 			case <-d.stopCh:
 				return
 			}
+		}
+		if wait, held := d.held(); held {
+			d.set(func() { d.state = "offline"; d.watchOn = false })
+			d.trace(TraceEvent{Dir: "conn", Kind: "offline", Note: offlineNote(wait)})
+			var timer <-chan time.Time
+			var t *time.Timer
+			if wait > 0 {
+				t = time.NewTimer(wait)
+				timer = t.C
+			}
+			woke, stop := false, false
+			select {
+			case <-timer:
+			case <-d.reconnectCh:
+			case <-d.wake:
+				woke = true
+			case <-d.stopCh:
+				stop = true
+			}
+			if t != nil {
+				t.Stop()
+			}
+			if stop {
+				return
+			}
+			if woke {
+				continue
+			}
+			d.mu.Lock()
+			d.holdUntil, d.holdManual = time.Time{}, false
+			d.mu.Unlock()
+			backoff = backoffMin
+			continue
 		}
 		var e end
 		var connected bool
@@ -466,6 +587,11 @@ func (d *Device) run() {
 			continue
 		}
 		d.set(func() { d.stats.Reconnects++ })
+		// Dropped for a set time: that time is the whole wait, to the
+		// tenth of a second, not the backoff first.
+		if _, held := d.held(); held {
+			continue
+		}
 		if !d.sleep(jitter(backoff)) {
 			return
 		}

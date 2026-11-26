@@ -1,11 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
-import type { Site, SimDevice, SimErrors, Three } from '../api/types';
+import type { Clamp, Site, SimDevice, SimErrors, Three, TraceEntry } from '../api/types';
 import { lineOf, sameClamp } from '../app/clamps';
 import { useSim } from '../context/SimContext';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner, Toggle, type Tone } from '../components/ui';
 import { useConfirm } from '../components/ui/Confirm';
+import { Section } from '../components/ui/Section';
+import { arrow, EntryDetail, isProblem, summary, time } from '../trace/TraceDrawer';
+import { SERIES_COLORS, Spark } from './sources/Scopes';
+
+/**
+ * Simulated devices (design §9): a tree on the left, by the site each is installed at, and the
+ * chosen device on the right: power and connection, where its CTs are, faults to make it
+ * misbehave, what it sent and received, and its measurement error.
+ */
 
 /** A MAC no real device has: 02 (locally administered), then "SI". */
 function newMac(taken: Set<string>): string {
@@ -16,75 +25,216 @@ function newMac(taken: Set<string>): string {
   }
 }
 
-const STATE: Record<SimDevice['state'], { label: string; tone: Tone; hint: string }> = {
-  off: { label: 'Off', tone: 'gray', hint: 'Powered off: not connected and not reconnecting' },
-  joining: { label: 'Joining', tone: 'warning', hint: 'Connecting without a token to ask to join' },
-  awaiting_approval: { label: 'Waiting for approval', tone: 'warning', hint: 'Asked to join; approve it in the portal' },
-  rejected: { label: 'Rejected', tone: 'error', hint: 'An admin rejected it; it asks again in 10 minutes' },
-  connecting: { label: 'Connecting', tone: 'warning', hint: 'Connecting with its token' },
-  online: { label: 'Online', tone: 'success', hint: 'Connected' },
+const STATE: Record<SimDevice['state'], { label: string; tone: Tone; dot: string; hint: string }> = {
+  off: { label: 'Off', tone: 'gray', dot: 'bg-gray-400', hint: 'Powered off: not connected and not reconnecting' },
+  joining: { label: 'Joining', tone: 'warning', dot: 'bg-warning-500', hint: 'Connecting without a token to ask to join' },
+  awaiting_approval: { label: 'Waiting for approval', tone: 'warning', dot: 'bg-warning-500', hint: 'Asked to join; approve it in the portal' },
+  rejected: { label: 'Rejected', tone: 'error', dot: 'bg-error-500', hint: 'An admin rejected it; it asks again in 10 minutes' },
+  connecting: { label: 'Connecting', tone: 'warning', dot: 'bg-warning-500', hint: 'Connecting with its token' },
+  online: { label: 'Online', tone: 'success', dot: 'bg-success-500', hint: 'Connected' },
+  offline: {
+    label: 'Offline',
+    tone: 'error',
+    dot: 'bg-error-500',
+    hint: 'Dropped, and off the network for now (as when its Wi-Fi is lost): a capture it is making goes on and is uploaded once it is back',
+  },
 };
 
-const PHASE: Record<SimDevice['phase'], { label: string; tone: Tone }> = {
-  idle: { label: 'Idle', tone: 'gray' },
-  prepared: { label: 'Prepared', tone: 'brand' },
-  capturing: { label: 'Capturing', tone: 'brand' },
-  uploading: { label: 'Uploading', tone: 'brand' },
-};
+/** How long a drop keeps it off the network: these, a time of one's own (s), or until reconnected. */
+const DROP_TIMES = [1, 2, 3, 4, 5, 10, 30];
+const MANUAL = -1;
+const CUSTOM = -2;
+
+/**
+ * What a time off tests, against mapper-server's run: each prepare waits 1 s (sent 3 times), the
+ * start 2 s, the capture lasts 5 s, and uploads are due 30 s after it ends (35 s after it starts).
+ */
+function dropTests(s: number): string {
+  if (s === MANUAL) return 'lost: stays off until Reconnect now';
+  if (s < 3) return 'a short break: the run should carry on';
+  if (s < 5) return 'may miss the prepare (3 tries, 1 s apart) or the start (2 s)';
+  if (s < 35) return 'can be off through a capture: it records on and uploads when back (due 35 s after the capture starts)';
+  return 'dropped as a capture starts, back after its upload was due: the run ends without it';
+}
+const stateOf = (d: SimDevice) => (d.power ? STATE[d.state] : STATE.off);
+
+const PHASE: Record<SimDevice['phase'], string> = { idle: '', prepared: 'Prepared', capturing: 'Capturing', uploading: 'Uploading' };
+
+/** The steps a device goes through to be online. */
+const STEPS: { label: string; states: SimDevice['state'][] }[] = [
+  { label: 'Joining', states: ['joining'] },
+  { label: 'Waiting for approval', states: ['awaiting_approval', 'rejected'] },
+  { label: 'Connecting', states: ['connecting', 'offline'] },
+  { label: 'Online', states: ['online'] },
+];
+
+/** Every fault, by when it happens, with what it does. */
+const FAULTS: { stage: string; list: [string, string][] }[] = [
+  {
+    stage: 'CT settings (ct_config)',
+    list: [
+      ['no_ct_ack', 'does not answer'],
+      ['refuse_ct', 'refuses the CT range'],
+    ],
+  },
+  {
+    stage: 'Prepare',
+    list: [
+      ['no_prepare_ack', 'does not answer'],
+      ['prepare_busy', 'busy, try again'],
+      ['prepare_fail', 'storage full'],
+    ],
+  },
+  {
+    stage: 'Capture and upload',
+    list: [
+      ['no_start', 'never starts'],
+      ['fail', 'fails: busy'],
+      ['lost_config', 'its settings were lost'],
+      ['late', 'starts 1.5 s late'],
+      ['wrong_clock', 'first-sample time 10 s off'],
+      ['no_upload', 'records, never uploads'],
+      ['bad_crc', 'first upload corrupt'],
+      ['lost_upload_ok', 'upload_ok lost: sends again'],
+    ],
+  },
+];
+
+/** The site a device is installed at ('' if none). */
+const siteOf = (d: SimDevice) => d.assigned.find(Boolean)?.site ?? '';
+const nameOf = (d: SimDevice) => d.label || d.mac;
 
 export default function DevicesPage() {
-  const { devices, devicesLoaded, me } = useSim();
+  const { devices, devicesLoaded } = useSim();
+  const [params, setParams] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
-  const list = useMemo(() => [...devices.values()].sort((a, b) => a.mac.localeCompare(b.mac)), [devices]);
   const [sites, setSites] = useState<Site[]>([]);
   useEffect(() => {
     sim.sites().then(setSites).catch(() => setSites([]));
   }, []);
+  const list = useMemo(() => [...devices.values()].sort((a, b) => nameOf(a).localeCompare(nameOf(b))), [devices]);
+  const adding = params.get('new') !== null;
+  const chosen = devices.get(params.get('d') ?? '') ?? list[0];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
-      <div className="flex flex-wrap items-end gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Simulated devices</h1>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Each one connects to mapper-server over the device protocol, as a real device does. A new one asks to join:
-            approve it in the portal's{' '}
-            {me ? (
-              <a className="text-brand-600 hover:underline dark:text-brand-400" href={`${me.portal_url}/device-approvals`} target="_blank" rel="noreferrer">
-                Device approvals
-              </a>
-            ) : (
-              'Device approvals'
-            )}{' '}
-            page. What each CT reads is set when it is installed in the app: it is clamped on the wires of the cable end it was
-            assigned to, each wire carrying a{' '}
-            <Link className="text-brand-600 hover:underline dark:text-brand-400" to="/sources">
-              signal source
-            </Link>
-            . A device not installed reads nothing.
-          </p>
-        </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Devices</h1>
+        <span className="text-sm text-gray-500 dark:text-gray-400">simulated Feed Mapper devices: each connects to mapper-server as a real one would</span>
+        <Button className="ml-auto" onClick={() => setParams({ new: '' })}>
+          + New device
+        </Button>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
-      <NewDevice taken={new Set(devices.keys())} onError={setError} />
       {!devicesLoaded ? (
-        <div className="flex justify-center py-12 text-gray-500">
-          <Spinner />
-        </div>
-      ) : list.length === 0 ? (
-        <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">No simulated devices yet.</p>
+        <Spinner />
       ) : (
-        <div className="grid gap-4 xl:grid-cols-2">
-          {list.map((d) => (
-            <DeviceCard key={d.mac} d={d} sites={sites} onError={setError} />
-          ))}
+        <div className="grid items-start gap-4 lg:grid-cols-[290px_minmax(0,1fr)]">
+          <Tree list={list} sites={sites} chosen={adding ? undefined : chosen?.mac} onChoose={(mac) => setParams({ d: mac })} />
+          {adding ? (
+            <NewDevice taken={new Set(devices.keys())} onCancel={() => setParams(chosen ? { d: chosen.mac } : {})} onCreated={(mac) => setParams({ d: mac })} onError={setError} />
+          ) : chosen ? (
+            <Detail key={chosen.mac} d={chosen} sites={sites} onError={setError} onDeleted={() => setParams({})} />
+          ) : (
+            <Card>
+              <p className="text-sm text-gray-500">No simulated devices yet: + New device.</p>
+            </Card>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-function NewDevice({ taken, onError }: { taken: Set<string>; onError: (e: string | null) => void }) {
+/**
+ * The devices by site: those waiting for approval first (they need the portal), then each site's
+ * installed ones, then those not installed anywhere.
+ */
+function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Site[]; chosen?: string; onChoose: (mac: string) => void }) {
+  const [q, setQ] = useState('');
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const shown = list.filter((d) => !q.trim() || `${d.label ?? ''} ${d.mac}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const waiting = (d: SimDevice) => d.power && (d.state === 'awaiting_approval' || d.state === 'rejected');
+  const groups: { key: string; title: string; hint?: string; items: SimDevice[] }[] = [];
+  const need = shown.filter(waiting);
+  if (need.length) groups.push({ key: '!', title: 'Needs approval', items: need });
+  const rest = shown.filter((d) => !waiting(d));
+  const siteIds = [...new Set(rest.map(siteOf).filter(Boolean))].sort();
+  for (const id of siteIds) {
+    const name = sites.find((s) => s.external_id === id)?.name;
+    groups.push({ key: id, title: name || id, hint: `Site ${id}`, items: rest.filter((d) => siteOf(d) === id) });
+  }
+  const none = rest.filter((d) => !siteOf(d));
+  if (none.length) groups.push({ key: '', title: 'Not assigned', items: none });
+  const toggle = (k: string) =>
+    setClosed((c) => {
+      const n = new Set(c);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+      <div className="border-b border-gray-100 p-2.5 dark:border-gray-800">
+        <input className={`${inputClass} w-full`} placeholder="Search name or MAC" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {groups.length === 0 && <p className="p-4 text-sm text-gray-500">No devices{q ? ' match' : ''}.</p>}
+      {groups.map((g) => (
+        <div key={g.key} className="border-b border-gray-100 last:border-b-0 dark:border-gray-800">
+          <button
+            type="button"
+            onClick={() => toggle(g.key)}
+            title={g.hint}
+            className={[
+              'flex w-full cursor-pointer items-center gap-1.5 bg-gray-50 px-3 py-1.5 text-left text-[13px] font-semibold dark:bg-white/[0.03]',
+              g.key === '!' ? 'text-warning-600 dark:text-warning-400' : g.key ? 'text-gray-900 dark:text-white' : 'text-sky-600 dark:text-sky-400',
+            ].join(' ')}
+          >
+            <span className={['transition-transform', closed.has(g.key) ? '' : 'rotate-90'].join(' ')}>▸</span>
+            <span className="truncate">{g.title}</span>
+            <span className="ml-auto text-xs font-medium text-gray-500">{g.items.length}</span>
+          </button>
+          {!closed.has(g.key) &&
+            g.items.map((d) => {
+              const st = stateOf(d);
+              const cts = d.assigned.filter(Boolean).length;
+              return (
+                <button
+                  key={d.mac}
+                  type="button"
+                  onClick={() => onChoose(d.mac)}
+                  className={['grid w-full cursor-pointer grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-2 py-1.5 pr-3 pl-5 text-left', d.mac === chosen ? 'bg-brand-50 dark:bg-brand-500/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50'].join(' ')}
+                >
+                  <span className={`row-span-2 h-2 w-2 rounded-full ${st.dot}`} title={st.label} />
+                  <span className="truncate text-sm font-medium">{nameOf(d)}</span>
+                  <span className="row-span-2 flex flex-col items-end gap-0.5 text-[11px] text-gray-500">
+                    <Battery pct={d.battery} />
+                    {d.phase !== 'idle' && d.power ? <Badge tone="brand">{PHASE[d.phase].toLowerCase()}</Badge> : <span>{!d.power ? 'off' : cts ? `${cts} CT` : 'no CT'}</span>}
+                  </span>
+                  <span className="truncate font-mono text-[11px] text-gray-500">{d.label ? d.mac : ''}</span>
+                </button>
+              );
+            })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Battery({ pct }: { pct: number }) {
+  const low = pct < 20;
+  return (
+    <span className={['inline-flex items-center gap-1', low ? 'text-error-600 dark:text-error-400' : ''].join(' ')} title={low ? 'Battery low' : 'Battery'}>
+      <span className={['relative inline-block h-2 w-4 rounded-[2px] border', low ? 'border-error-500' : 'border-gray-400'].join(' ')}>
+        <span className={['absolute inset-y-px left-px rounded-[1px]', low ? 'bg-error-500' : 'bg-gray-400'].join(' ')} style={{ width: `${Math.round((pct / 100) * 12)}px` }} />
+      </span>
+      {pct}%
+    </span>
+  );
+}
+
+function NewDevice({ taken, onCancel, onCreated, onError }: { taken: Set<string>; onCancel: () => void; onCreated: (mac: string) => void; onError: (e: string | null) => void }) {
   const { putDevice } = useSim();
   const [mac, setMac] = useState('');
   const [label, setLabel] = useState('');
@@ -93,9 +243,9 @@ function NewDevice({ taken, onError }: { taken: Set<string>; onError: (e: string
     setBusy(true);
     onError(null);
     try {
-      putDevice(await sim.createDevice({ mac: mac.trim() || newMac(taken), label: label.trim() || undefined }));
-      setMac('');
-      setLabel('');
+      const d = await sim.createDevice({ mac: mac.trim() || newMac(taken), label: label.trim() || undefined });
+      putDevice(d);
+      onCreated(d.mac);
     } catch (e) {
       onError(errorText(e));
     } finally {
@@ -103,7 +253,10 @@ function NewDevice({ taken, onError }: { taken: Set<string>; onError: (e: string
     }
   };
   return (
-    <Card>
+    <Card header={<span className="font-medium">New device</span>}>
+      <p className="mb-3 text-sm text-gray-500 dark:text-gray-400">
+        It connects to mapper-server at once and asks to join; approve it in the portal, then install it in the app. Its CTs read nothing until then.
+      </p>
       <form
         className="flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
@@ -113,34 +266,27 @@ function NewDevice({ taken, onError }: { taken: Set<string>; onError: (e: string
       >
         <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
           MAC
-          <input className={`${inputClass} w-52 font-mono`} placeholder="New one if left empty" value={mac} onChange={(e) => setMac(e.target.value)} />
+          <input className={`${inputClass} w-52 font-mono`} placeholder="A new one if left empty" value={mac} onChange={(e) => setMac(e.target.value)} />
         </label>
         <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-          Label (only here)
+          Name (only here)
           <input className={`${inputClass} w-52`} placeholder="e.g. MDB feeder 1" value={label} onChange={(e) => setLabel(e.target.value)} />
         </label>
         <Button type="submit" loading={busy}>
-          New device
+          Create
+        </Button>
+        <Button variant="secondary" onClick={onCancel}>
+          Cancel
         </Button>
       </form>
     </Card>
   );
 }
 
-function DeviceCard({ d, sites, onError }: { d: SimDevice; sites: Site[]; onError: (e: string | null) => void }) {
+function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[]; onError: (e: string | null) => void; onDeleted: () => void }) {
   const confirm = useConfirm();
-  const { putDevice, dropDevice, me, setDrawer } = useSim();
+  const { putDevice, dropDevice, me } = useSim();
   const [busy, setBusy] = useState<string | null>(null);
-  const [faults, setFaults] = useState<string[]>([]);
-  const [fault, setFault] = useState('');
-
-  useEffect(() => {
-    sim.faults().then((f) => {
-      setFaults(f);
-      setFault(f[0] ?? '');
-    }).catch(() => undefined);
-  }, []);
-
   const act = async (what: string, fn: () => Promise<SimDevice | void>) => {
     setBusy(what);
     onError(null);
@@ -148,270 +294,436 @@ function DeviceCard({ d, sites, onError }: { d: SimDevice; sites: Site[]; onErro
       const r = await fn();
       if (r) putDevice(r);
     } catch (e) {
-      onError(`${d.mac}: ${errorText(e)}`);
+      onError(`${nameOf(d)}: ${errorText(e)}`);
     } finally {
       setBusy(null);
     }
   };
+  const st = stateOf(d);
+  const wrong = [0, 1, 2].filter((i) => (d.clamps[i] || d.assigned[i]) && !sameClamp(d.clamps[i], d.assigned[i]));
+  const step = d.power ? STEPS.findIndex((s) => s.states.includes(d.state)) : -1;
 
-  const st = d.power ? STATE[d.state] : STATE.off;
-  const ph = PHASE[d.phase];
   return (
     <Card
       header={
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-semibold text-gray-900 dark:text-white">{d.mac}</span>
+          <span className={`h-2.5 w-2.5 rounded-full ${st.dot}`} />
+          <LabelInput d={d} onSave={(label) => act('label', () => sim.updateDevice(d.mac, { label }))} />
+          <span className="font-mono text-xs text-gray-500">{d.mac}</span>
           <Badge tone={st.tone} title={st.hint}>
             {st.label}
           </Badge>
-          {d.state === 'online' && d.power && <Badge tone={ph.tone}>{ph.label}</Badge>}
-          {d.watched && d.power && <Badge tone="violet" title="Someone watches its live current">Watched · {d.watch_cycles} cycles</Badge>}
-          {d.ct_config_ok === false && (
-            <Badge tone="error" title="It refused the last ct_config and reads with the CTs it had">
-              CT settings refused
+          {d.power && d.phase !== 'idle' && <Badge tone="brand">{PHASE[d.phase]}</Badge>}
+          {d.power && d.watched && (
+            <Badge tone="violet" title="Someone watches its live current">
+              Watched · {d.watch_cycles} cycles
             </Badge>
           )}
-          {d.pending_uploads > 0 && <Badge tone="warning">{d.pending_uploads} to upload</Badge>}
-          <span className="ml-auto flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-            Power
-            <Toggle
-              on={d.power}
-              label={d.power ? 'Power off' : 'Power on'}
-              disabled={busy !== null}
-              onChange={(on) => void act('power', () => sim.power(d.mac, on))}
-            />
+          <span className="ml-auto flex items-center gap-3">
+            {me && d.has_token && (
+              <a className="text-sm text-brand-600 hover:underline dark:text-brand-400" href={`${me.portal_url}/devices/${encodeURIComponent(d.mac)}`} target="_blank" rel="noreferrer">
+                Portal ↗
+              </a>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={busy === 'delete'}
+              onClick={async () => {
+                if (!(await confirm({ title: `Delete the simulated device ${nameOf(d)}?`, message: 'Its record on mapper-server stays.', confirm: 'Delete', danger: true }))) return;
+                void act('delete', async () => {
+                  await sim.deleteDevice(d.mac);
+                  dropDevice(d.mac);
+                  onDeleted();
+                });
+              }}
+            >
+              Delete
+            </Button>
           </span>
         </div>
       }
     >
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <LabelInput d={d} onSave={(label) => act('label', () => sim.updateDevice(d.mac, { label }))} />
-          <Button variant="secondary" size="sm" loading={busy === 'drop'} disabled={!d.power} onClick={() => void act('drop', () => sim.drop(d.mac))} title="Close the connection; it reconnects">
-            Drop
-          </Button>
-          <Button variant="soft" size="sm" onClick={() => setDrawer({ open: true, device: d.mac })}>
-            Messages
-          </Button>
-          {me && d.has_token && (
-            <a
-              className="text-sm text-brand-600 hover:underline dark:text-brand-400"
-              href={`${me.portal_url}/devices/${encodeURIComponent(d.mac)}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Portal ↗
-            </a>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto"
-            loading={busy === 'delete'}
-            onClick={async () => {
-              if (!(await confirm({ title: `Delete the simulated device ${d.mac}?`, message: 'Its record on mapper-server stays.', confirm: 'Delete', danger: true }))) return;
-              void act('delete', async () => {
-                await sim.deleteDevice(d.mac);
-                dropDevice(d.mac);
-              });
-            }}
-          >
-            Delete
-          </Button>
-        </div>
-
-        {d.state === 'awaiting_approval' && d.power && (
+      <div className="space-y-3">
+        {d.power && d.state === 'awaiting_approval' && (
           <p className="rounded-lg bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
-            Asked to join.{' '}
+            Asked to join mapper-server.{' '}
             {me && (
               <a className="font-medium underline" href={`${me.portal_url}/device-approvals`} target="_blank" rel="noreferrer">
                 Approve it in the portal
               </a>
             )}
-            .
+            ; until then it cannot be installed.
           </p>
         )}
-
-        {(d.warnings ?? []).map((w) => (
-          <p key={w} className="rounded-lg bg-warning-50 px-3 py-1.5 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
-            {w}
+        {wrong.length > 0 && (
+          <p className="rounded-lg bg-warning-50 px-3 py-1.5 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+            {wrong.map((i) => `ch${i + 1}`).join(', ')}: not clamped where the app says: runs compare {wrong.length > 1 ? 'them' : 'it'} as if {wrong.length > 1 ? 'they were' : 'it were'} on the assigned
+            conductor.
           </p>
-        ))}
-
-        <Reads d={d} sites={sites} />
-
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <NumberInput label="Battery %" value={d.battery} min={0} max={100} step={1} onSave={(battery) => act('battery', () => sim.updateDevice(d.mac, { battery }))} />
-        </div>
-
-        <ErrorsPanel d={d} save={(errors) => act('errors', () => sim.updateDevice(d.mac, { errors }))} />
-
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-xs text-gray-500 dark:text-gray-400" title="Applied to the next message it concerns">
-            Fault
-          </span>
-          <select className={inputClass} value={fault} onChange={(e) => setFault(e.target.value)} aria-label="Fault">
-            {faults.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </select>
-          <Button variant="secondary" size="sm" disabled={!fault} loading={busy === 'fault'} onClick={() => void act('fault', () => sim.pushFault(d.mac, fault))}>
-            Queue
-          </Button>
-          {d.faults.map((f, i) => (
-            <Badge key={`${f}-${i}`} tone="warning">
-              {f}
-            </Badge>
+        )}
+        {(d.warnings ?? [])
+          .filter((w) => !/no terminal|carries nothing|is off/.test(w) || !wrong.length)
+          .map((w) => (
+            <p key={w} className="rounded-lg bg-warning-50 px-3 py-1.5 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+              {w}
+            </p>
           ))}
-          {d.faults.length > 0 && (
-            <Button variant="ghost" size="xs" onClick={() => void act('clear', () => sim.clearFaults(d.mac))}>
-              Clear
-            </Button>
-          )}
-        </div>
 
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          ct_config {d.stats.ct_configs} · prepares {d.stats.prepares} · captures {d.stats.captures} · aborts {d.stats.aborts} ·
-          uploads {d.stats.upload_ok}/{d.stats.uploads_sent} (retries {d.stats.upload_retry}) · watches {d.stats.watches} ·
-          reconnects {d.stats.reconnects}
-          {d.last_error && <span className="block text-error-700 dark:text-error-300">Last error: {d.last_error}</span>}
-        </p>
+        <Section n={1} title="Power and connection">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+            <span className="flex items-center gap-2">
+              <Toggle on={d.power} label={d.power ? 'Power off' : 'Power on'} disabled={busy === 'power'} onChange={(on) => void act('power', () => sim.power(d.mac, on))} />
+              {d.power ? 'On' : 'Off'}
+            </span>
+            <DropControl d={d} busy={busy} act={act} />
+            <NumberInput label="Battery %" value={d.battery} min={0} max={100} step={1} onSave={(battery) => act('battery', () => sim.updateDevice(d.mac, { battery }))} />
+            <span className="ml-auto flex flex-wrap items-center gap-1 text-[11px] text-gray-500" title={st.hint}>
+              {STEPS.map((s, i) => (
+                <span key={s.label} className="flex items-center gap-1">
+                  {i > 0 && <span>→</span>}
+                  <span
+                    className={[
+                      'rounded-full border px-2 py-0.5',
+                      i === step
+                        ? d.state === 'rejected' || d.state === 'offline'
+                          ? 'border-error-500 text-error-600 dark:text-error-400'
+                          : 'border-success-500 bg-success-50 text-success-700 dark:bg-success-500/10 dark:text-success-400'
+                        : i < step
+                          ? 'border-gray-300 text-gray-700 dark:border-gray-700 dark:text-gray-300'
+                          : 'border-gray-200 dark:border-gray-800',
+                    ].join(' ')}
+                  >
+                    {i === 1 && d.state === 'rejected' ? 'Rejected' : i === 2 && d.state === 'offline' ? 'Offline' : s.label}
+                  </span>
+                </span>
+              ))}
+            </span>
+          </div>
+        </Section>
+
+        <CtSection d={d} sites={sites} busy={busy} act={act} />
+
+        <Section n={3} title="Faults" right={<span className="text-xs font-normal text-gray-500">each happens once, at the next message it concerns</span>}>
+          <div className="space-y-1.5">
+            {FAULTS.map((g) => (
+              <div key={g.stage} className="flex gap-2">
+                <span className="w-36 shrink-0 pt-1.5 text-xs text-gray-500">{g.stage}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {g.list.map(([f, says]) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => void act('fault', () => sim.pushFault(d.mac, f))}
+                      className="cursor-pointer rounded-lg border border-gray-300 px-2.5 py-1 text-left text-xs hover:border-brand-500 dark:border-gray-700"
+                    >
+                      <span className="font-mono">{f}</span>
+                      <span className="block text-[11px] text-gray-500">{says}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-gray-500">Queued:</span>
+            {d.faults.length === 0 && <span className="text-gray-500">none</span>}
+            {d.faults.map((f, i) => (
+              <span key={`${f}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-warning-50 px-2 py-0.5 font-mono text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+                {f}
+                <button type="button" className="cursor-pointer" title="Remove" onClick={() => void act('fault', () => sim.removeFault(d.mac, i))}>
+                  ✕
+                </button>
+              </span>
+            ))}
+            {d.faults.length > 1 && (
+              <Button variant="ghost" size="xs" onClick={() => void act('fault', () => sim.clearFaults(d.mac))}>
+                Clear all
+              </Button>
+            )}
+          </div>
+        </Section>
+
+        <Activity d={d} />
+
+        <ErrorsSection d={d} save={(errors) => act('errors', () => sim.updateDevice(d.mac, { errors }))} />
       </div>
     </Card>
   );
 }
 
-/** Saved on Enter or when it loses focus, only if changed. */
-function useDraft<T>(value: T) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return [draft, setDraft] as const;
-}
-
-function LabelInput({ d, onSave }: { d: SimDevice; onSave: (label: string) => Promise<void> }) {
-  const [draft, setDraft] = useDraft(d.label ?? '');
-  const save = () => {
-    if (draft.trim() !== (d.label ?? '')) void onSave(draft.trim());
-  };
+/** Drop the connection, staying off the network a while; while off, how long still, and back at once. */
+function DropControl({ d, busy, act }: { d: SimDevice; busy: string | null; act: (what: string, fn: () => Promise<SimDevice | void>) => Promise<void> }) {
+  const [pick, setPick] = useState(1);
+  const [own, setOwn] = useState('7.5');
+  const [now, setNow] = useState(() => Date.now());
+  const until = d.offline?.until ? Date.parse(d.offline.until) : null;
+  useEffect(() => {
+    if (!d.offline) return;
+    const t = window.setInterval(() => setNow(Date.now()), 100);
+    return () => window.clearInterval(t);
+  }, [d.offline]);
+  const ownS = Number(own);
+  const ownOk = own.trim() !== '' && Number.isFinite(ownS) && ownS >= 0.1 && ownS <= 600;
+  const forS = pick === CUSTOM ? ownS : pick;
+  if (d.offline) {
+    const left = until === null ? null : Math.max(0, (until - now) / 1000);
+    return (
+      <span className="flex items-center gap-2">
+        <span className="font-medium text-error-600 dark:text-error-400">{left === null ? 'Offline until reconnected' : `Offline · back in ${left.toFixed(1)} s`}</span>
+        <Button size="sm" loading={busy === 'reconnect'} onClick={() => void act('reconnect', () => sim.reconnect(d.mac))}>
+          Reconnect now
+        </Button>
+      </span>
+    );
+  }
   return (
-    <input
-      className={`${inputClass} w-44`}
-      placeholder="Label (only here)"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => e.key === 'Enter' && save()}
-      aria-label="Label"
-    />
-  );
-}
-
-function NumberInput({
-  label,
-  title,
-  value,
-  min,
-  max,
-  step,
-  onSave,
-}: {
-  label: string;
-  title?: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  onSave: (v: number) => Promise<void>;
-}) {
-  const [draft, setDraft] = useDraft(String(value));
-  const save = () => {
-    const v = Number(draft);
-    if (Number.isFinite(v) && v >= min && v <= max && v !== value) void onSave(v);
-    else setDraft(String(value));
-  };
-  return (
-    <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300" title={title}>
-      {label}
-      <input
-        type="number"
-        className={`${inputClass} w-20`}
-        min={min}
-        max={max}
-        step={step}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => e.key === 'Enter' && save()}
-      />
-    </label>
-  );
-}
-
-/** What each CT reads: set by installing in the app (and installation mistakes there); shown only. */
-function Reads({ d, sites }: { d: SimDevice; sites: Site[] }) {
-  return (
-    <div className="text-sm">
-      <div className="mb-1 text-xs text-gray-500 dark:text-gray-400">Reads</div>
-      {d.clamps.every((c) => !c) ? (
-        <p className="text-gray-500">Not installed: its CTs are on nothing and read no current.</p>
-      ) : (
-        <ul className="space-y-0.5">
-          {d.clamps.map((c, i) => (
-            <li key={i} className="flex flex-wrap items-center gap-2">
-              <span className="w-8 text-gray-500">ch{i + 1}</span>
-              {c ? (
-                <>
-                  <Link className="text-brand-600 hover:underline dark:text-brand-400" to={`/sites/${encodeURIComponent(c.site)}`}>
-                    {c.site} / {c.terminal} L{c.slot}
-                  </Link>
-                  <span className="font-mono text-xs text-gray-500">{lineOf(sites, c)?.name ?? 'nothing on it'}</span>
-                </>
-              ) : (
-                <span className="text-gray-500">nothing</span>
-              )}
-              {!sameClamp(c, d.assigned[i]) && <Badge tone="warning">installation mistake</Badge>}
-            </li>
+    <span className="flex flex-wrap items-center gap-2">
+      <Button
+        variant="secondary"
+        size="sm"
+        loading={busy === 'drop'}
+        disabled={!d.power || (pick === CUSTOM && !ownOk)}
+        onClick={() => void act('drop', () => sim.drop(d.mac, pick === MANUAL ? { until_reconnected: true } : { for_s: forS }))}
+        title="Close the connection, as when its Wi-Fi is lost: the device keeps running"
+      >
+        Drop connection
+      </Button>
+      <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">
+        off for
+        <select className={`${inputClass} py-0.5 text-xs`} value={pick} onChange={(e) => setPick(Number(e.target.value))}>
+          {DROP_TIMES.map((x) => (
+            <option key={x} value={x}>
+              {x} s
+            </option>
           ))}
-        </ul>
+          <option value={CUSTOM}>other…</option>
+          <option value={MANUAL}>until reconnected</option>
+        </select>
+      </label>
+      {pick === CUSTOM && (
+        <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
+          <input
+            type="number"
+            className={`${inputClass} w-20 py-0.5 text-xs ${ownOk ? '' : 'border-error-500'}`}
+            min={0.1}
+            max={600}
+            step={0.1}
+            value={own}
+            onChange={(e) => setOwn(e.target.value)}
+            title="Seconds, 0.1–600; tenths allowed"
+          />
+          s
+        </label>
       )}
-    </div>
+      <span className="max-w-60 text-[11px] leading-tight text-gray-500">{pick === CUSTOM && !ownOk ? '0.1–600 s' : dropTests(pick === MANUAL ? MANUAL : forS)}</span>
+    </span>
   );
 }
 
-/** The device's own measurement error, folded away: small and always there unless ideal. */
-function ErrorsPanel({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors> | { ideal: true } | { default: true }) => Promise<void> }) {
+/**
+ * Where each CT is: what the app assigned (shown only) and where it really is clamped (changed
+ * here, to make installation mistakes), the line there and what it reads now.
+ */
+function CtSection({ d, sites, busy, act }: { d: SimDevice; sites: Site[]; busy: string | null; act: (what: string, fn: () => Promise<SimDevice | void>) => Promise<void> }) {
+  const siteId = siteOf(d);
+  const site = sites.find((s) => s.external_id === siteId);
+  const installed = Boolean(siteId);
+  const [reads, setReads] = useState<Three<number[] | null> | null>(null);
+  useEffect(() => {
+    if (!installed) return;
+    let stop = false;
+    const load = () =>
+      sim
+        .readings(d.mac)
+        .then((r) => !stop && setReads(r.channels))
+        .catch(() => undefined);
+    void load();
+    const t = window.setInterval(() => void load(), 1000);
+    return () => {
+      stop = true;
+      window.clearInterval(t);
+    };
+  }, [d.mac, installed, JSON.stringify(d.clamps)]);
+  const mistaken = [0, 1, 2].some((i) => !sameClamp(d.clamps[i], d.assigned[i]));
+  // Every conductor of the site's terminals a CT could be clamped on.
+  const spots = (site?.terminals ?? []).flatMap((t) => Array.from({ length: t.channels }, (_, k) => ({ terminal: t.id, name: t.name, slot: k + 1 })));
+  const key = (c: Pick<Clamp, 'terminal' | 'slot'> | null) => (c ? `${c.terminal}#${c.slot}` : '');
+  const clampTo = (i: number, v: string) => {
+    const next = d.clamps.map((c, k) => {
+      if (k !== i) return c ? { terminal: c.terminal, slot: c.slot } : null;
+      if (!v) return null;
+      const [terminal, slot] = v.split('#');
+      return { terminal, slot: Number(slot) };
+    }) as Three<Pick<Clamp, 'terminal' | 'slot'> | null>;
+    void act('clamps', () => sim.setClamps(d.mac, { clamps: next }));
+  };
+  const where = (c: Clamp | null) => (c ? `${site?.terminals.find((t) => t.id === c.terminal)?.name ?? c.terminal} · L${c.slot}` : '—');
+
+  return (
+    <Section
+      n={2}
+      title="CTs"
+      right={
+        installed && (
+          <Button variant="secondary" size="sm" disabled={!mistaken} loading={busy === 'clamps'} onClick={() => void act('clamps', () => sim.setClamps(d.mac, { auto: true }))}>
+            Clamp as assigned
+          </Button>
+        )
+      }
+    >
+      {!installed ? (
+        <p className="text-sm text-gray-500">Not installed in the app yet: once a user installs it, its CTs are clamped where the app says, and read the lines there.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-gray-200 text-left text-gray-500 dark:border-gray-800">
+                <th className="py-1 pr-2 font-medium" />
+                <th className="py-1 pr-3 font-medium">Assigned (app)</th>
+                <th className="py-1 pr-3 font-medium">Actually clamped on</th>
+                <th className="py-1 pr-3 font-medium">
+                  Line there{' '}
+                  <Link className="font-normal text-brand-600 hover:underline dark:text-brand-400" to={`/sites/${encodeURIComponent(siteId)}`}>
+                    (workspace)
+                  </Link>
+                </th>
+                <th className="py-1 pr-3 text-right font-medium">Now</th>
+                <th className="py-1 font-medium">last 30 s</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[0, 1, 2].map((i) => {
+                const a = d.assigned[i];
+                const c = d.clamps[i];
+                if (!a && !c) return null;
+                const bad = !sameClamp(c, a);
+                const r = reads?.[i] ?? null;
+                return (
+                  <tr key={i} className={['border-b border-gray-100 last:border-b-0 dark:border-gray-800', bad ? 'bg-warning-50 dark:bg-warning-500/10' : ''].join(' ')}>
+                    <td className="py-1.5 pr-2 font-semibold">ch{i + 1}</td>
+                    <td className="py-1.5 pr-3 font-mono">{where(a)}</td>
+                    <td className="py-1.5 pr-3">
+                      <select className={`${inputClass} py-0.5 text-xs`} value={key(c)} onChange={(e) => clampTo(i, e.target.value)} disabled={busy === 'clamps'}>
+                        <option value="">nothing</option>
+                        {spots.map((s) => (
+                          <option key={key(s)} value={key(s)}>
+                            {s.name} · L{s.slot}
+                          </option>
+                        ))}
+                      </select>
+                      {bad && <span className="ml-2 font-medium text-warning-700 dark:text-warning-400">installed wrong</span>}
+                    </td>
+                    <td className="py-1.5 pr-3">{c ? (lineOf(sites, c)?.name ?? <span className="text-gray-500">nothing on it</span>) : <span className="text-gray-500">—</span>}</td>
+                    <td className="py-1.5 pr-3 text-right font-semibold whitespace-nowrap">{r ? `${amps(r[r.length - 1])}` : <span className="font-normal text-gray-500">0 A</span>}</td>
+                    <td className="w-32 py-1.5">{r && <Spark values={[r]} hi={Math.max(1, ...r) * 1.1} color={SERIES_COLORS[(c?.slot ?? 1) - 1]} height={24} />}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+const amps = (v: number) => `${v >= 10 ? v.toFixed(1) : v.toFixed(2)} A`;
+
+/** Live and upload_chunk come many a second: left out, as in the message log by default. */
+const NOISY = new Set(['live', 'upload_chunk']);
+
+function Activity({ d }: { d: SimDevice }) {
+  const { entries, setDrawer } = useSim();
+  const [open, setOpen] = useState<number | null>(null);
+  const mine = useMemo(() => entries.filter((e: TraceEntry) => e.device === d.mac && e.source === 'device' && !NOISY.has(e.kind)).slice(-200).reverse(), [entries, d.mac]);
+  const s = d.stats;
+  const stats: [string, string | number][] = [
+    ['ct_config', s.ct_configs],
+    ['prepares', s.prepares],
+    ['captures', s.captures],
+    ['uploads', `${s.upload_ok}/${s.uploads_sent}`],
+    ['upload retries', s.upload_retry],
+    ['watches', s.watches],
+    ['reconnects', s.reconnects],
+  ];
+  return (
+    <Section
+      n={4}
+      title="Activity"
+      right={
+        <button type="button" className="cursor-pointer text-xs font-normal text-brand-600 hover:underline dark:text-brand-400" onClick={() => setDrawer({ open: true, device: d.mac })}>
+          Open in the message log
+        </button>
+      }
+    >
+      <div className="mb-2.5 grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+        {stats.map(([k, v]) => (
+          <div key={k} className="rounded-lg border border-gray-200 px-2 py-1 dark:border-gray-800">
+            <b className="block text-base">{v}</b>
+            <span className="text-[11px] text-gray-500">{k}</span>
+          </div>
+        ))}
+      </div>
+      {d.last_error && <p className="mb-2 text-xs text-error-700 dark:text-error-300">Last error: {d.last_error}</p>}
+      <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-200 font-mono text-xs dark:border-gray-800">
+        {mine.length === 0 && <p className="p-3 font-sans text-gray-500">No messages yet.</p>}
+        {mine.map((e) => (
+          <div key={e.seq} className="border-b border-gray-100 last:border-b-0 dark:border-gray-800/70">
+            <button
+              type="button"
+              onClick={() => setOpen(open === e.seq ? null : e.seq)}
+              className={['flex w-full cursor-pointer items-baseline gap-2 px-2.5 py-0.5 text-left hover:bg-gray-50 dark:hover:bg-white/[0.04]', isProblem(e) ? 'text-error-700 dark:text-error-300' : 'text-gray-700 dark:text-gray-300'].join(' ')}
+            >
+              <span className="shrink-0 text-gray-400">{time(e.t)}</span>
+              <span className="w-3 shrink-0 text-center">{arrow(e)}</span>
+              <span className="w-36 shrink-0 truncate font-semibold">{e.kind}</span>
+              <span className="min-w-0 flex-1 truncate text-gray-500 dark:text-gray-400">{summary(e)}</span>
+            </button>
+            {open === e.seq && <EntryDetail e={e} />}
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+/** The device's own measurement error: folded to one line, as it is seldom changed. */
+function ErrorsSection({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors> | { ideal: true } | { default: true }) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const e = d.errors;
   const ideal = e.clock_ppm === 0 && e.noise_a === 0 && [...e.gain_err_pct, ...e.phase_err_deg, ...e.offset_a].every((v) => v === 0);
+  const most = (xs: number[]) => Math.max(...xs.map(Math.abs));
   const per = (key: 'gain_err_pct' | 'phase_err_deg' | 'offset_a', i: number, v: number) => {
     const arr = [...e[key]] as Three<number>;
     arr[i] = v;
     return save({ [key]: arr });
   };
   return (
-    <div className="rounded-xl border border-gray-100 dark:border-gray-800">
-      <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm" aria-expanded={open}>
-        <span className={['text-xs text-gray-500 transition-transform', open ? 'rotate-90' : ''].join(' ')}>▶</span>
-        <span className="font-medium text-gray-800 dark:text-gray-100">Measurement error</span>
+    <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+      <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full cursor-pointer flex-wrap items-center gap-2 text-left" aria-expanded={open}>
+        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-[11px] font-semibold text-white">5</span>
+        <span className="text-sm font-semibold">Measurement error</span>
         <span className="text-xs text-gray-500 dark:text-gray-400">
           {ideal
-            ? 'ideal device'
-            : `clock ${e.clock_ppm > 0 ? '+' : ''}${e.clock_ppm} ppm · gain ${e.gain_err_pct.map((g) => `${g > 0 ? '+' : ''}${g}%`).join(' ')} · noise ${e.noise_a} A`}
+            ? 'ideal: none'
+            : `clock ${e.clock_ppm > 0 ? '+' : ''}${e.clock_ppm} ppm · noise ${e.noise_a} A · gain ≤ ${most(e.gain_err_pct)} % · phase ≤ ${most(e.phase_err_deg)}° · offset ≤ ${most(e.offset_a)} A`}
         </span>
+        <span className="ml-auto text-xs text-brand-600 dark:text-brand-400">{open ? 'Close ▴' : 'Edit ▾'}</span>
       </button>
       {open && (
-        <div className="space-y-3 border-t border-gray-100 px-3 py-3 dark:border-gray-800">
+        <div className="mt-3 space-y-3">
           <div className="flex flex-wrap items-center gap-4">
             <NumberInput label="Clock (ppm)" value={e.clock_ppm} min={-1000} max={1000} step={1} onSave={(clock_ppm) => save({ clock_ppm })} />
             <NumberInput label="Noise (A)" value={e.noise_a} min={0} max={100} step={0.01} onSave={(noise_a) => save({ noise_a })} />
-            <Button variant="secondary" size="xs" onClick={() => void save({ ideal: true })} title="Every error 0">
-              Ideal device
-            </Button>
-            <Button variant="ghost" size="xs" onClick={() => void save({ default: true })} title="This device's own small error again">
-              Back to its own
-            </Button>
+            <span className="ml-auto flex gap-2">
+              <Button variant="secondary" size="xs" onClick={() => void save({ ideal: true })} title="Every error 0">
+                Ideal
+              </Button>
+              <Button variant="secondary" size="xs" onClick={() => void save({ default: true })} title="This device's own small error, as when it was made">
+                Default
+              </Button>
+            </span>
           </div>
           <table className="text-xs">
             <thead>
@@ -426,10 +738,10 @@ function ErrorsPanel({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors> |
               {[0, 1, 2].map((i) => (
                 <tr key={i}>
                   <td className="pr-3 text-gray-700 dark:text-gray-300">ch{i + 1}</td>
-                  <td className="pr-3 py-0.5">
+                  <td className="py-0.5 pr-3">
                     <NumberInput label="" value={e.gain_err_pct[i]} min={-99} max={1000} step={0.1} onSave={(v) => per('gain_err_pct', i, v)} />
                   </td>
-                  <td className="pr-3 py-0.5">
+                  <td className="py-0.5 pr-3">
                     <NumberInput label="" value={e.phase_err_deg[i]} min={-180} max={180} step={0.1} onSave={(v) => per('phase_err_deg', i, v)} />
                   </td>
                   <td className="py-0.5">
@@ -442,5 +754,58 @@ function ErrorsPanel({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors> |
         </div>
       )}
     </div>
+  );
+}
+
+/** Saved on Enter or when it loses focus, only if changed. */
+function useDraft<T>(value: T) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return [draft, setDraft] as const;
+}
+
+/** The device's name, edited in place (only the simulator's: mapper-server knows it by MAC). */
+function LabelInput({ d, onSave }: { d: SimDevice; onSave: (label: string) => Promise<void> }) {
+  const [draft, setDraft] = useDraft(d.label ?? '');
+  const save = () => {
+    if (draft.trim() !== (d.label ?? '')) void onSave(draft.trim());
+  };
+  return (
+    <input
+      size={Math.max(10, draft.length + 1)}
+      className="rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-base font-semibold text-gray-900 hover:border-gray-300 focus:border-brand-500 focus:outline-none dark:text-white dark:hover:border-gray-700"
+      placeholder="Name (only here)"
+      title="Name, only in the simulator: click to change"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => e.key === 'Enter' && save()}
+      aria-label="Name"
+    />
+  );
+}
+
+function NumberInput({ label, value, min, max, step, onSave }: { label: string; value: number; min: number; max: number; step: number; onSave: (v: number) => Promise<void> }) {
+  const [draft, setDraft] = useDraft(String(value));
+  const save = () => {
+    const v = Number(draft);
+    if (Number.isFinite(v) && v >= min && v <= max && v !== value) void onSave(v);
+    else setDraft(String(value));
+  };
+  return (
+    <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+      {label}
+      <input
+        type="number"
+        className={`${inputClass} w-20`}
+        min={min}
+        max={max}
+        step={step}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === 'Enter' && save()}
+      />
+    </label>
   );
 }

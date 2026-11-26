@@ -11,13 +11,13 @@ const NOISY = new Set(['live', 'upload_chunk']);
 
 const SOURCE_TONE: Record<TraceEntry['source'], Tone> = { device: 'brand', app: 'violet', sim: 'gray' };
 
-function time(t: string): string {
+export function time(t: string): string {
   const d = new Date(t);
   return `${d.toLocaleTimeString([], { hour12: false })}.${String(d.getMilliseconds()).padStart(3, '0')}`;
 }
 
 /** The message without its envelope, in one line. */
-function summary(e: TraceEntry): string {
+export function summary(e: TraceEntry): string {
   if (e.kind === 'device' && e.state) return `${e.state.state} · ${e.state.phase}${e.state.watched ? ' · watched' : ''}`;
   if (e.kind === 'upload_chunk') return `seq ${e.seq_no} · ${e.bytes} bytes`;
   if (e.msg) {
@@ -29,14 +29,14 @@ function summary(e: TraceEntry): string {
   return e.note ?? '';
 }
 
-function arrow(e: TraceEntry): string {
+export function arrow(e: TraceEntry): string {
   if (e.dir === 'out') return '→';
   if (e.dir === 'in') return '←';
   return '•';
 }
 
 /** Whether it went wrong: worth seeing among many. */
-function isProblem(e: TraceEntry): boolean {
+export function isProblem(e: TraceEntry): boolean {
   if (e.kind === 'error' || e.kind === 'upload_retry' || e.kind === 'capture_failed' || e.kind === 'capture_abort') return true;
   if (e.kind === 'closed' || e.kind === 'refused' || e.kind === 'ws_refused' || e.kind === 'fault' || e.kind === 'upload_timeout') return true;
   if (e.msg && e.msg.ok === false) return true;
@@ -184,7 +184,7 @@ export function TraceDrawer() {
   );
 }
 
-function EntryDetail({ e }: { e: TraceEntry }) {
+export function EntryDetail({ e }: { e: TraceEntry }) {
   const text = JSON.stringify(e, null, 2);
   const [copied, setCopied] = useState(false);
   return (

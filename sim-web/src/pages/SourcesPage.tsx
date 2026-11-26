@@ -6,6 +6,7 @@ import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../compon
 import { useSources } from '../context/useSources';
 import { Clock, useFeeds, type Fetch } from './sources/live';
 import { CaptureView } from './sources/CaptureView';
+import { Section } from '../components/ui/Section';
 import { COMPONENT_COLORS, RmsScope, SERIES_COLORS, Spark, WaveScope, type Series } from './sources/Scopes';
 import { useConfirm } from '../components/ui/Confirm';
 
@@ -1057,18 +1058,6 @@ function PhaseTabs({ tab, onTab }: { tab: number; onTab: (k: number) => void }) 
         </button>
       ))}
     </span>
-  );
-}
-
-function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
-      <div className="mb-2.5 flex items-center gap-2">
-        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-[11px] font-semibold text-white">{n}</span>
-        <span className="text-sm font-semibold">{title}</span>
-      </div>
-      {children}
-    </div>
   );
 }
 

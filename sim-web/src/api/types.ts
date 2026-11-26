@@ -1,6 +1,6 @@
 // What the sim-server's /sim/v1 returns (sim-server/internal/...).
 
-export type DeviceState = 'off' | 'joining' | 'awaiting_approval' | 'rejected' | 'connecting' | 'online';
+export type DeviceState = 'off' | 'joining' | 'awaiting_approval' | 'rejected' | 'connecting' | 'online' | 'offline';
 export type DevicePhase = 'idle' | 'prepared' | 'capturing' | 'uploading';
 
 export interface DeviceStats {
@@ -59,6 +59,8 @@ export interface SimDevice {
   last_error?: string;
   /** Settings that contradict each other, or are likely not meant. */
   warnings?: string[];
+  /** Dropped and staying off the network: until `until`, or (no until) until reconnected. */
+  offline?: { until?: string };
 }
 
 export interface Harmonic {

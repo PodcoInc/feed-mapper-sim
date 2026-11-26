@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/rs/zerolog"
 
@@ -347,12 +349,22 @@ func (m *Manager) SetPower(mac string, on bool) (View, error) {
 }
 
 // Drop closes a device's connection; it reconnects.
-func (m *Manager) Drop(mac string) (View, error) {
+func (m *Manager) Drop(mac string, for_ time.Duration, untilReconnect bool) (View, error) {
 	d, err := m.get(mac)
 	if err != nil {
 		return View{}, err
 	}
-	d.Drop()
+	d.Drop(for_, untilReconnect)
+	return m.view(d.Snapshot()), nil
+}
+
+// Reconnect ends a dropped device's time off the network.
+func (m *Manager) Reconnect(mac string) (View, error) {
+	d, err := m.get(mac)
+	if err != nil {
+		return View{}, err
+	}
+	d.Reconnect()
 	return m.view(d.Snapshot()), nil
 }
 
@@ -367,6 +379,21 @@ func (m *Manager) PushFault(mac, kind string) (View, error) {
 		return View{}, err
 	}
 	d.PushFault(f)
+	return m.view(d.Snapshot()), nil
+}
+
+// ErrNoFault: no queued fault at that place.
+var ErrNoFault = errors.New("no queued fault at that place")
+
+// RemoveFault drops a device's queued fault i (0: the first).
+func (m *Manager) RemoveFault(mac string, i int) (View, error) {
+	d, err := m.get(mac)
+	if err != nil {
+		return View{}, err
+	}
+	if !d.RemoveFault(i) {
+		return View{}, ErrNoFault
+	}
 	return m.view(d.Snapshot()), nil
 }
 
@@ -439,6 +466,38 @@ func (m *Manager) ClearClamps(mac string) {
 	}
 	d.SetClamps([3]*simdevice.Clamp{}, [3]*simdevice.Clamp{})
 	m.save()
+}
+
+// Readings is the RMS each CT reads (its line's, with the slot's scale and
+// the device's gain error; noise and offset left out) every stepMs over ms
+// from fromUs: nil for a channel on nothing.
+func (m *Manager) Readings(mac string, fromUs int64, ms, stepMs int) ([3][]float64, error) {
+	var out [3][]float64
+	d, err := m.get(mac)
+	if err != nil {
+		return out, err
+	}
+	cfg := d.Config()
+	for i, c := range cfg.Clamps {
+		if c == nil {
+			continue
+		}
+		ln := m.Line(*c)
+		if ln == nil || ln.Source == nil {
+			continue
+		}
+		gain := 1 + cfg.Errors.GainErrPct[i]/100
+		if ln.Scale != 0 {
+			gain *= ln.Scale
+		}
+		vals := make([]float64, 0, ms/stepMs+1)
+		for at := 0; at <= ms; at += stepMs {
+			v := ln.Source.RmsA * ln.Source.LoadPct(float64(fromUs)+float64(at)*1000) * math.Abs(gain)
+			vals = append(vals, math.Round(v*1000)/1000)
+		}
+		out[i] = vals
+	}
+	return out, nil
 }
 
 // ErrNotInstalled: installation mistakes need an installed device.

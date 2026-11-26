@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"testing"
+	"time"
 
 	"feed-mapper-sim/internal/sources"
 )
@@ -160,5 +161,39 @@ func TestUploadBeginChannelsAreAnArray(t *testing.T) {
 	m := &serverMsg{Channels: json.RawMessage(`[1,3]`)}
 	if got, err := m.prepareChannels(); err != nil || len(got) != 2 || got[1] != 3 {
 		t.Fatalf("prepareChannels = %v, %v", got, err)
+	}
+}
+
+func TestDropStaysOffTheNetwork(t *testing.T) {
+	d := New(Config{MAC: "02-53-49-00-00-99", Power: true}, Env{})
+	d.Drop(0, false)
+	if s := d.Snapshot(); s.Offline != nil || s.State == "offline" {
+		t.Fatalf("a plain drop reconnects at once: %+v", s.Offline)
+	}
+	d.Drop(2*time.Second, false)
+	s := d.Snapshot()
+	if s.State != "offline" || s.Offline == nil || s.Offline.Until == nil || time.Until(*s.Offline.Until) <= time.Second {
+		t.Fatalf("offline for 2 s: %s %+v", s.State, s.Offline)
+	}
+	d.Reconnect()
+	if s := d.Snapshot(); s.Offline != nil {
+		t.Fatal("reconnect ends it")
+	}
+	d.Drop(0, true)
+	if s := d.Snapshot(); s.Offline == nil || s.Offline.Until != nil {
+		t.Fatalf("until reconnected: %+v", s.Offline)
+	}
+	// The Reconnect above left no signal behind that would end this at once.
+	if w, held := d.held(); !held || w >= 0 {
+		t.Fatal("held until reconnected")
+	}
+	select {
+	case <-d.reconnectCh:
+		t.Fatal("stale reconnect signal")
+	default:
+	}
+	d.SetPower(false)
+	if _, held := d.held(); held {
+		t.Fatal("power off ends it")
 	}
 }

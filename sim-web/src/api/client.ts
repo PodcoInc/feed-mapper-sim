@@ -85,9 +85,16 @@ export const sim = {
   setClamps: (mac: string, body: { clamps: Three<Pick<Clamp, 'terminal' | 'slot'> | null> } | { auto: true }) =>
     call<SimDevice>('PUT', `${dev(mac)}/clamps`, body),
   power: (mac: string, on: boolean) => call<SimDevice>('POST', `${dev(mac)}/power`, { on }),
-  drop: (mac: string) => call<SimDevice>('POST', `${dev(mac)}/drop`),
+  /** Closes the connection; with for_s or until_reconnected it stays off the network that long first. */
+  drop: (mac: string, body: { for_s?: number; until_reconnected?: boolean } = {}) => call<SimDevice>('POST', `${dev(mac)}/drop`, body),
+  reconnect: (mac: string) => call<SimDevice>('POST', `${dev(mac)}/reconnect`),
   pushFault: (mac: string, kind: string) => call<SimDevice>('POST', `${dev(mac)}/faults`, { kind }),
   clearFaults: (mac: string) => call<SimDevice>('DELETE', `${dev(mac)}/faults`),
+  /** Drops queued fault i (0: the first). */
+  removeFault: (mac: string, i: number) => call<SimDevice>('DELETE', `${dev(mac)}/faults/${i}`),
+  /** What each CT reads: its RMS every step_ms over the last ms (null: on nothing). */
+  readings: (mac: string, ms = 30000, stepMs = 500) =>
+    call<{ from_us: number; step_ms: number; channels: Three<number[] | null> }>('GET', `${dev(mac)}/readings?ms=${ms}&step_ms=${stepMs}`),
   deleteDevice: (mac: string) => call<void>('DELETE', dev(mac)),
   sources: () => call<ListedSource[]>('GET', '/sim/v1/sources'),
   createSource: (body: Partial<SignalSource> & { name: string; template?: string }) =>
