@@ -45,6 +45,10 @@ type WS = { instances: Instance[]; terminals: Terminal[] };
  * The canvas is three lanes, left to right as a cable goes: heads, the lines on them, tails. Each
  * lane is one column: a block's x is its lane's, only its y is its own.
  */
+// The instances' current is read every TREND_STEP_MS over 30 s; a block shows the last 10 s.
+const TREND_STEP_MS = 100;
+const MINI_POINTS = 10000 / TREND_STEP_MS + 1;
+
 const LANE_PAD = 16;
 const LANE_W = TW + 2 * LANE_PAD; // the head and the tail lane
 const TOP = 44; // below the lane titles
@@ -168,7 +172,11 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       sim
         .updateSite(site.external_id, latest.current)
         .then((s) => {
-          if (version.current === v) setWs({ instances: s.instances, terminals: s.terminals });
+          if (version.current === v) {
+            setWs({ instances: s.instances, terminals: s.terminals });
+            // Undo goes back to what the server keeps (seeds and numbers filled in).
+            committed.current = { instances: s.instances, terminals: s.terminals };
+          }
           setError(null);
           onSaved(s);
         })
@@ -176,11 +184,48 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
         .finally(() => setSaving(false));
     }, 300);
   }, [site.external_id, onSaved]);
-  const change = (next: WS) => {
+  // Undo and redo, as in any editor: each change remembers the state before it (changes close
+  // together, as typing a seed, count as one).
+  const committed = useRef<WS | null>(null);
+  if (committed.current === null) committed.current = ws;
+  const past = useRef<WS[]>([]);
+  const future = useRef<WS[]>([]);
+  const lastAt = useRef(0);
+  const [, setHistoryTick] = useState(0);
+  const apply = (next: WS) => {
     version.current++;
     setWs(next);
     latest.current = next;
+    committed.current = next;
     save();
+  };
+  const change = (next: WS) => {
+    const now = Date.now();
+    if (now - lastAt.current > 500 || past.current.length === 0) {
+      past.current = [...past.current.slice(-99), committed.current!];
+    }
+    lastAt.current = now;
+    future.current = [];
+    setHistoryTick((n) => n + 1);
+    apply(next);
+  };
+  const undo = () => {
+    const prev = past.current.pop();
+    if (!prev) return;
+    future.current.push(committed.current!);
+    lastAt.current = 0;
+    setSel(null);
+    setHistoryTick((n) => n + 1);
+    apply(prev);
+  };
+  const redo = () => {
+    const next = future.current.pop();
+    if (!next) return;
+    past.current.push(committed.current!);
+    lastAt.current = 0;
+    setSel(null);
+    setHistoryTick((n) => n + 1);
+    apply(next);
   };
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -328,7 +373,16 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   });
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.key === 'Delete' || e.key === 'Backspace') && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement?.tagName ?? '').toUpperCase())) remove();
+      if (/INPUT|SELECT|TEXTAREA/.test((document.activeElement?.tagName ?? '').toUpperCase())) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') remove();
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -393,6 +447,18 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       <div className={['grid gap-4', docked ? 'lg:grid-cols-[200px_minmax(0,1fr)_280px]' : 'lg:grid-cols-[200px_minmax(0,1fr)]'].join(' ')}>
         <Palette sources={sources} onStart={(d) => setDrag(d)} />
         <div className="min-w-0">
+          <div className="mb-2 flex items-center justify-end gap-2">
+            {saving && <span className="text-xs text-gray-500 dark:text-gray-400">saving…</span>}
+            <Button variant="secondary" size="sm" disabled={past.current.length === 0} onClick={undo} title="Undo (⌘Z / Ctrl+Z)">
+              ↶ Undo
+            </Button>
+            <Button variant="secondary" size="sm" disabled={future.current.length === 0} onClick={redo} title="Redo (⇧⌘Z / Ctrl+Y)">
+              ↷ Redo
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => change(lineUp(ws, phases))} title="Each line beside its head, each tail beside its line, so the wires run flat">
+              Line up
+            </Button>
+          </div>
           <div className="overflow-auto rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900" style={{ maxHeight: 'max(480px, calc(100vh - 250px))' }}>
             <div
               ref={canvas}
@@ -400,8 +466,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
               style={{
                 minWidth: 720,
                 height,
-                backgroundImage: 'radial-gradient(var(--color-gray-300) 1px, transparent 1px)',
-                backgroundSize: '20px 20px',
               }}
               onPointerDown={(e) => {
                 if (e.target === canvas.current) setSel(null);
@@ -413,7 +477,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   const on = lit?.has(`${w.inst}/${w.cond}`);
                   return (
                     <g key={w.key}>
-                      <path d={w.d} fill="none" stroke={w.color} strokeWidth={on ? 3.5 : 2} strokeDasharray={w.on ? undefined : '5 4'} opacity={lit ? (on ? 1 : 0.15) : 0.85} />
+                      <path d={w.d} fill="none" stroke={w.color} strokeWidth={on ? 3.5 : 2} strokeDasharray={w.on ? undefined : '5 4'} opacity={lit ? (on ? 1 : 0.45) : 0.85} />
                       {/* A wide invisible stroke to click: selects the line (that phase of it). */}
                       <path
                         d={w.d}
@@ -464,17 +528,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                 />
               ))}
             </div>
-          </div>
-          <div className="mt-1.5 flex items-start gap-3 text-xs text-gray-500 dark:text-gray-400">
-            <Button variant="secondary" size="xs" onClick={() => change(lineUp(ws, phases))} title="Each line beside its head, each tail beside its line, so the wires run flat">
-              Line up
-            </Button>
-            <p className="min-w-0 flex-1">
-              Drag a block up or down to move it · drag ⊕ onto a slot (or a terminal) to put the line there · click to edit · Delete removes the
-              selected one. A head terminal is where a cable starts, a tail terminal where it ends (its id is the cable end the app offers); one
-              instance of a source on a head and a tail slot is one cable
-              {saving ? ' · saving…' : ''}
-            </p>
           </div>
         </div>
         {docked && (
@@ -547,7 +600,7 @@ function useInstanceTrend(site: string, seeds: string) {
     let stop = false;
     const load = () =>
       sim
-        .siteTrend(site)
+        .siteTrend(site, 30000, TREND_STEP_MS)
         .then((r) => !stop && setM(new Map(r.instances.map((x) => [x.id, x]))))
         .catch(() => undefined);
     // After a change, once it is saved (saving waits a moment to gather changes).
@@ -591,8 +644,9 @@ function MiniCurve({ rms, color, wide = false }: { rms: number[][]; color: strin
 }
 
 /** The selected line's real current, bold, with the other lines of its source faint behind (L1 of each). */
-function SeedChart({ self, others, trend }: { self: Instance; others: Instance[]; trend: Map<string, { rms: number[][] }> }) {
-  const series = [...others, self].map((o) => ({ o, vs: trend.get(o.id)?.rms[0] ?? [] })).filter((x) => x.vs.length > 1);
+function SeedChart({ self, others, trend, seconds }: { self: Instance; others: Instance[]; trend: Map<string, { rms: number[][] }>; seconds: number }) {
+  const take = Math.round((seconds * 1000) / TREND_STEP_MS) + 1;
+  const series = [...others, self].map((o) => ({ o, vs: (trend.get(o.id)?.rms[0] ?? []).slice(-take) })).filter((x) => x.vs.length > 1);
   const hi = Math.max(0.001, ...series.flatMap((x) => x.vs)) * 1.1;
   const W = 250;
   const H = 70;
@@ -601,11 +655,11 @@ function SeedChart({ self, others, trend }: { self: Instance; others: Instance[]
     <div className="mt-1 rounded border border-gray-200 dark:border-gray-800">
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-[70px] w-full">
         {series.map(({ o, vs }) => (
-          <polyline key={o.id} fill="none" stroke={o.color} strokeWidth={o.id === self.id ? 2.4 : 1.4} opacity={o.id === self.id ? 1 : 0.35} vectorEffect="non-scaling-stroke" points={pts(vs)} />
+          <polyline key={o.id} fill="none" stroke={o.color} strokeWidth={o.id === self.id ? 2.4 : 1.4} opacity={o.id === self.id ? 1 : 0.7} vectorEffect="non-scaling-stroke" points={pts(vs)} />
         ))}
       </svg>
       <div className="flex justify-between px-1.5 pb-0.5 text-[10px] text-gray-500 dark:text-gray-400">
-        <span>30 s ago</span>
+        <span>{seconds} s ago</span>
         <span>{hi > 0.002 ? `top ${(hi / 1.1).toFixed(hi / 1.1 >= 10 ? 0 : 1)} A` : ''}</span>
         <span>now</span>
       </div>
@@ -643,7 +697,7 @@ function SeedLegend({
         </span>
         {others.map((o) => (
           <span key={o.id} className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
-            <span className="inline-block h-px w-4" style={{ background: o.color }} />
+            <span className="inline-block h-[2px] w-4 opacity-70" style={{ background: o.color }} />
             {label(o)}
             {shift(o)}
           </span>
@@ -680,7 +734,16 @@ function Lanes({ width, dragging }: { width: number; dragging: Lane | null }) {
           className={[
             'pointer-events-none absolute inset-y-0 border-gray-300 dark:border-gray-700',
             l.lane === 'source' ? 'border-x border-dashed' : '',
-            dragging === l.lane ? 'bg-brand-500/10 ring-2 ring-brand-500 ring-inset' : dragging ? 'bg-gray-500/10 opacity-60' : '',
+            dragging === l.lane
+              ? 'bg-brand-500/15 ring-2 ring-brand-500 ring-inset'
+              : dragging
+                ? 'bg-gray-500/10 opacity-60'
+                : // Tinted as their terminals: heads blue, tails amber; the lines lane plain.
+                  l.lane === 'head'
+                  ? 'bg-brand-500/[0.06]'
+                  : l.lane === 'tail'
+                    ? 'bg-warning-500/[0.06]'
+                    : '',
           ].join(' ')}
           style={{ left: l.x, width: l.w }}
         >
@@ -890,7 +953,7 @@ function InstanceNode({
         <b className="truncate">{i.source}</b>
         <span className="shrink-0">#{i.n}</span>
         {!source && <Badge tone="error">no source</Badge>}
-        {n === 1 && <span className="ml-auto h-4 w-12 shrink-0">{rms && <MiniCurve rms={rms.map((l) => l.slice(-41))} color={i.color} />}</span>}
+        {n === 1 && <span className="ml-auto h-4 w-12 shrink-0">{rms && <MiniCurve rms={rms.map((l) => l.slice(-MINI_POINTS))} color={i.color} />}</span>}
       </div>
       {/* A plug each side: left towards the heads, right towards the tails (either goes anywhere). */}
       {[true, false].map((left) => (
@@ -909,7 +972,7 @@ function InstanceNode({
         [1, 2, 3].map((c) => (
           <div key={c} className="relative mx-3 flex items-center gap-2 border-t border-gray-200 dark:border-gray-800" style={{ height: CH }}>
             <span className="w-5 font-mono text-[11px] text-gray-500 dark:text-gray-400">L{c}</span>
-            <span className="h-4 min-w-0 flex-1">{rms?.[c - 1] && <MiniCurve rms={[rms[c - 1].slice(-41)]} color={i.color} wide />}</span>
+            <span className="h-4 min-w-0 flex-1">{rms?.[c - 1] && <MiniCurve rms={[rms[c - 1].slice(-MINI_POINTS)]} color={i.color} wide />}</span>
             {[true, false].map((left) => (
               <span
                 key={String(left)}
@@ -1094,6 +1157,8 @@ function InstanceEditor({
     if (v.trim() !== '' && Number.isFinite(n) && n >= 1 && n !== i.seed) onChange({ seed: n });
   };
   const shift = trend.get(i.id)?.step_shift ?? 0;
+  // A varying load changes too often to tell lines apart over 30 s: one capture's 5 s instead.
+  const chartS = kinds.every((k) => k === 'random') ? 5 : 30;
   const what = !source
     ? ''
     : perPhase
@@ -1139,9 +1204,10 @@ function InstanceEditor({
       </div>
       <div>
         <div className="text-xs text-gray-500 dark:text-gray-400">
-          Its current, last 30 s{source?.phases === 3 ? ' (L1)' : ''}, against the other lines of {i.source}
+          Its current, {chartS === 5 ? 'last 5 s (one capture: what the server compares)' : 'last 30 s'}
+          {source?.phases === 3 ? ' (L1)' : ''}, against the other lines of {i.source}
         </div>
-        <SeedChart self={i} others={sib.filter((o) => o.id !== i.id)} trend={trend} />
+        <SeedChart self={i} others={sib.filter((o) => o.id !== i.id)} trend={trend} seconds={chartS} />
         <SeedLegend self={i} others={sib.filter((o) => o.id !== i.id)} source={source} trend={trend} />
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
