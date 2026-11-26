@@ -298,9 +298,12 @@ export function Spark({ values, hi, color = 'var(--color-brand-500)', height = 2
   const pts = (vs: number[]) => vs.map((v, k) => `${((k / (vs.length - 1)) * w).toFixed(1)},${(height - 2 - (Math.min(v, hi) / hi) * (height - 4)).toFixed(1)}`).join(' ');
   return (
     <svg viewBox={`0 0 ${w} ${height}`} preserveAspectRatio="none" className="block w-full" style={{ height }}>
-      {values.map((vs, k) => (
-        <polyline key={k} fill="none" stroke={values.length > 1 ? SERIES_COLORS[k % SERIES_COLORS.length] : color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" points={pts(vs)} />
-      ))}
+      {/* Last phase first, so L1 is on top where the phases lie on each other. */}
+      {values
+        .map((vs, k) => (
+          <polyline key={k} fill="none" stroke={values.length > 1 ? SERIES_COLORS[k % SERIES_COLORS.length] : color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" points={pts(vs)} />
+        ))
+        .reverse()}
     </svg>
   );
 }

@@ -24,8 +24,15 @@ export function useTrend() {
 
 const LOAD_NAME: Record<SourceLoad['kind'], string> = { random: 'varying', constant: 'steady', steps: 'steps' };
 
-/** A source's load in a word or three: one per phase when the phases have their own. */
-export function loadWords(s: Pick<SignalSource, 'phases' | 'load' | 'phase_loads'>): string {
-  const loads = s.phases === 3 && s.phase_loads?.length === 3 ? s.phase_loads : [s.load];
-  return loads.map((l) => LOAD_NAME[l.kind] ?? l.kind).join(' · ');
+type Loaded = Pick<SignalSource, 'phases' | 'load' | 'phase_loads'>;
+const perPhase = (s: Loaded) => s.phases === 3 && s.phase_loads?.length === 3;
+
+/** A source's load in a word: "per phase" when the phases have their own. */
+export function loadWord(s: Loaded): string {
+  return perPhase(s) ? 'per phase' : (LOAD_NAME[s.load.kind] ?? s.load.kind);
+}
+
+/** A source's load in full: each phase's when the phases have their own. */
+export function loadWords(s: Loaded): string {
+  return perPhase(s) ? s.phase_loads!.map((l, k) => `L${k + 1} ${LOAD_NAME[l.kind] ?? l.kind}`).join(', ') : (LOAD_NAME[s.load.kind] ?? s.load.kind);
 }
