@@ -374,11 +374,12 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
             <span className="flex items-center gap-2">
               <Toggle on={d.power} label={d.power ? 'Power off' : 'Power on'} disabled={busy === 'power'} onChange={(on) => void act('power', () => sim.power(d.mac, on))} />
-              {d.power ? 'On' : 'Off'}
+              {d.power ? 'Power on' : 'Power off'}
             </span>
             <DropControl d={d} busy={busy} act={act} />
             <NumberInput label="Battery %" value={d.battery} min={0} max={100} step={1} onSave={(battery) => act('battery', () => sim.updateDevice(d.mac, { battery }))} />
             <span className="ml-auto flex flex-wrap items-center gap-1 text-[11px] text-gray-500" title={st.hint}>
+              <span className="mr-1 text-xs font-medium text-gray-600 dark:text-gray-300">Network</span>
               {STEPS.map((s, i) => (
                 <span key={s.label} className="flex items-center gap-1">
                   {i > 0 && <span>→</span>}

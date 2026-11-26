@@ -86,7 +86,8 @@ export function SimProvider({ children }: { children: ReactNode }) {
         if (buffer.current.length > KEEP) buffer.current.splice(0, buffer.current.length - KEEP);
         if (e.source === 'sim' && e.kind === 'device' && e.state) {
           const s = e.state;
-          setDevices((m) => new Map(m).set(s.mac, { ...m.get(s.mac), ...s }));
+          // The whole snapshot: fields left out (offline, last_error…) are gone, not kept from before.
+          setDevices((m) => new Map(m).set(s.mac, s));
         } else if (e.source === 'sim' && e.kind === 'device_deleted' && e.device) {
           const mac = e.device;
           setDevices((m) => {
