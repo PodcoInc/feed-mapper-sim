@@ -61,6 +61,70 @@ function path(x1: number, y1: number, x2: number, y2: number) {
 }
 
 type WS = { instances: Instance[]; terminals: Terminal[] };
+
+/**
+ * The canvas is three lanes, left to right as a cable goes: heads, the lines on them, tails. Each
+ * lane is one column: a block's x is its lane's, only its y is its own.
+ */
+const LANE_PAD = 16;
+const LANE_W = TW + 2 * LANE_PAD; // the head and the tail lane
+const TOP = 44; // below the lane titles
+type Lane = 'head' | 'source' | 'tail';
+const laneX = (lane: Lane, w: number) => (lane === 'head' ? LANE_PAD : lane === 'tail' ? w - LANE_W + LANE_PAD : Math.round(w / 2 - IW / 2));
+const laneAt = (x: number, w: number): Lane => (x < LANE_W ? 'head' : x > w - LANE_W ? 'tail' : 'source');
+/** The blocks in their lanes' columns (stored x follows when they are next saved). */
+const place = (ws: WS, w: number): WS => ({
+  instances: ws.instances.map((i) => ({ ...i, x: laneX('source', w), y: Math.max(TOP, i.y) })),
+  terminals: ws.terminals.map((t) => ({ ...t, x: laneX(t.side === 'head' ? 'head' : 'tail', w), y: Math.max(TOP, t.y) })),
+});
+
+/**
+ * Line up: each head in turn, the lines on it beside their slots, each line's tail beside it so
+ * the wires run flat; what is joined to nothing goes below. Only when asked (the Line up button).
+ */
+function lineUp(ws: WS, phasesOf: (i: Instance) => number): WS {
+  const ys = new Map<string, number>();
+  let y = TOP;
+  // Tails never overlap: the next one starts below the last placed.
+  let tailFloor = TOP;
+  const heads = ws.terminals.filter((t) => t.side === 'head').sort((a, b) => a.y - b.y);
+  const tailsOf = (id: string) => ws.terminals.filter((t) => t.side === 'tail' && t.slots.some((s) => s.instance === id));
+  for (const h of heads) {
+    ys.set(h.id, y);
+    let bottom = y + termH(h);
+    let iy = y;
+    for (const id of [...new Set(h.slots.map((s) => s.instance).filter(Boolean))]) {
+      const i = ws.instances.find((x) => x.id === id);
+      if (!i || ys.has(i.id)) continue;
+      const k = h.slots.findIndex((s) => s.instance === id);
+      iy = Math.max(iy, slotY({ ...h, y }, k) - IH / 2);
+      ys.set(i.id, iy);
+      bottom = Math.max(bottom, iy + instH(phasesOf(i)));
+      // Its tails: the slot it is on level with it, one under the other if more than one.
+      for (const t of tailsOf(i.id)) {
+        if (ys.has(t.id)) continue;
+        const kk = t.slots.findIndex((s) => s.instance === id);
+        const ty = Math.max(TOP, tailFloor, iy + IH / 2 - (TH + 6 + kk * (SH + SG) + SH / 2));
+        ys.set(t.id, ty);
+        bottom = Math.max(bottom, ty + termH(t));
+        tailFloor = ty + termH(t) + 12;
+      }
+      iy += instH(phasesOf(i)) + 16;
+    }
+    y = bottom + 20;
+  }
+  // The rest, each lane below what is lined up.
+  const rest = (ids: string[], h: (id: string) => number) => {
+    let ry = y;
+    for (const id of ids) if (!ys.has(id)) (ys.set(id, ry), (ry += h(id) + 16));
+  };
+  rest(ws.instances.map((i) => i.id), (id) => instH(phasesOf(ws.instances.find((i) => i.id === id)!)));
+  rest(ws.terminals.filter((t) => t.side === 'tail').map((t) => t.id), (id) => termH(ws.terminals.find((t) => t.id === id)!));
+  return {
+    instances: ws.instances.map((i) => ({ ...i, y: ys.get(i.id) ?? i.y })),
+    terminals: ws.terminals.map((t) => ({ ...t, y: ys.get(t.id) ?? t.y })),
+  };
+}
 type Sel = { kind: 'terminal' | 'instance'; id: string; slot?: number } | null;
 type Drag =
   | { mode: 'new'; what: 'head' | 'tail' | 'source'; source?: string; x: number; y: number }
@@ -83,12 +147,23 @@ const TailIcon = () => (
 
 export function Workspace({ site, sources, devices, onSaved }: { site: Site; sources: ListedSource[]; devices: SimDevice[]; onSaved: (s: Site) => void }) {
   const confirm = useConfirm();
-  const [ws, setWs] = useState<WS>({ instances: site.instances, terminals: site.terminals });
+  const [raw, setWs] = useState<WS>({ instances: site.instances, terminals: site.terminals });
+  // The canvas's width: where the lanes are.
+  const [cw, setCw] = useState(900);
   const [sel, setSel] = useState<Sel>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setCw(el.clientWidth));
+    ro.observe(el);
+    setCw(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  const ws = useMemo(() => place(raw, cw), [raw, cw]);
   const version = useRef(0);
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef(ws);
@@ -153,16 +228,16 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     while (taken.includes(`${prefix}${n}`)) n++;
     return `${prefix}${n}`;
   };
-  const add = (d: Extract<Drag, { mode: 'new' }>, x: number, y: number) => {
+  const add = (d: Extract<Drag, { mode: 'new' }>, y: number) => {
     if (d.what === 'source' && d.source) {
       const id = nextId('i', ws.instances.map((i) => i.id));
       const n = Math.max(0, ...ws.instances.filter((i) => i.source === d.source).map((i) => i.n)) + 1;
-      const i: Instance = { id, source: d.source, n, seed: 0, on: true, color: COLORS[ws.instances.length % COLORS.length], x: Math.max(0, x - IW / 2), y: Math.max(0, y - IH / 2) };
+      const i: Instance = { id, source: d.source, n, seed: 0, on: true, color: COLORS[ws.instances.length % COLORS.length], x: laneX('source', cw), y: Math.max(TOP, y - IH / 2) };
       change({ ...ws, instances: [...ws.instances, i] });
       setSel({ kind: 'instance', id });
     } else if (d.what !== 'source') {
       const id = nextId(d.what === 'head' ? 'CB-' : 'DB-', ws.terminals.map((t) => t.id));
-      const t: Terminal = { id, name: id, side: d.what, channels: 1, slots: [{ instance: '' }], x: Math.max(0, x - TW / 2), y: Math.max(0, y - 20) };
+      const t: Terminal = { id, name: id, side: d.what, channels: 1, slots: [{ instance: '' }], x: laneX(d.what, cw), y: Math.max(TOP, y - 20) };
       change({ ...ws, terminals: [...ws.terminals, t] });
       setSel({ kind: 'terminal', id });
     }
@@ -228,13 +303,13 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
         const dx = e.clientX - d.sx;
         const dy = e.clientY - d.sy;
         if (!d.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
-        const x = Math.max(0, d.ox + dx);
-        const y = Math.max(0, d.oy + dy);
+        // Up and down only: the lane sets x.
+        const y = Math.max(TOP, d.oy + dy);
         const cur = wsRef.current;
         setWs(
           d.kind === 'terminal'
-            ? { ...cur, terminals: cur.terminals.map((t) => (t.id === d.id ? { ...t, x, y } : t)) }
-            : { ...cur, instances: cur.instances.map((i) => (i.id === d.id ? { ...i, x, y } : i)) },
+            ? { ...cur, terminals: cur.terminals.map((t) => (t.id === d.id ? { ...t, y } : t)) }
+            : { ...cur, instances: cur.instances.map((i) => (i.id === d.id ? { ...i, y } : i)) },
         );
         if (!d.moved) setDrag({ ...d, moved: true });
       }
@@ -245,7 +320,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       setDrag(null);
       if (d.mode === 'new') {
         const p = at(e);
-        if (p?.inside) add(d, p.x, p.y);
+        if (p?.inside && laneAt(p.x, cw) === d.what) add(d, p.y);
       } else if (d.mode === 'connect') {
         const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
         const slot = el?.closest<HTMLElement>('[data-slot]');
@@ -327,6 +402,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                 if (e.target === canvas.current) setSel(null);
               }}
             >
+              <Lanes width={cw} dragging={drag?.mode === 'new' ? drag.what : null} />
               <svg className="pointer-events-none absolute inset-0 h-full w-full">
                 {wires.map((w) => (
                   <path key={w.key} d={w.d} fill="none" stroke={w.color} strokeWidth={2} strokeDasharray={w.on ? undefined : '5 4'} opacity={0.85} />
@@ -363,12 +439,17 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
               ))}
             </div>
           </div>
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            Drag a node to move it · drag ⊕ onto a slot (or a terminal) to put the line there · click to edit · Delete removes the selected one.
-            A head terminal is where a cable starts, a tail terminal where it ends (its id is the cable end the app offers); one instance of a
-            source on a head and a tail slot is one cable
-            {saving ? ' · saving…' : ''}
-          </p>
+          <div className="mt-1.5 flex items-start gap-3 text-xs text-gray-500 dark:text-gray-400">
+            <Button variant="secondary" size="xs" onClick={() => change(lineUp(ws, phases))} title="Each line beside its head, each tail beside its line, so the wires run flat">
+              Line up
+            </Button>
+            <p className="min-w-0 flex-1">
+              Drag a block up or down to move it · drag ⊕ onto a slot (or a terminal) to put the line there · click to edit · Delete removes the
+              selected one. A head terminal is where a cable starts, a tail terminal where it ends (its id is the cable end the app offers); one
+              instance of a source on a head and a tail slot is one cable
+              {saving ? ' · saving…' : ''}
+            </p>
+          </div>
         </div>
         {docked && (
         <Card className="relative self-start">
@@ -427,6 +508,34 @@ function fit(t: Terminal): Terminal {
  * What can be dragged onto the canvas, in two boxes: the two kinds of terminal, and the signal
  * sources (scrolling on their own). As tall as the canvas.
  */
+/** The three lanes behind the blocks; while something is dragged in, the lane it may go in is lit. */
+function Lanes({ width, dragging }: { width: number; dragging: Lane | null }) {
+  const lanes: { lane: Lane; title: string; note: string; x: number; w: number }[] = [
+    { lane: 'head', title: 'Heads', note: 'where a cable starts', x: 0, w: LANE_W },
+    { lane: 'source', title: 'Lines', note: 'the current on a cable', x: LANE_W, w: Math.max(0, width - 2 * LANE_W) },
+    { lane: 'tail', title: 'Tails', note: 'where it ends', x: width - LANE_W, w: LANE_W },
+  ];
+  return (
+    <>
+      {lanes.map((l) => (
+        <div
+          key={l.lane}
+          className={[
+            'pointer-events-none absolute inset-y-0 border-gray-300 dark:border-gray-700',
+            l.lane === 'source' ? 'border-x border-dashed' : '',
+            dragging === l.lane ? 'bg-brand-500/10 ring-2 ring-brand-500 ring-inset' : dragging ? 'bg-gray-500/10 opacity-60' : '',
+          ].join(' ')}
+          style={{ left: l.x, width: l.w }}
+        >
+          <div className="border-b border-gray-200 bg-white/80 px-3 py-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:border-gray-800 dark:bg-gray-900/80 dark:text-gray-400">
+            {l.title} <span className="font-normal tracking-normal normal-case">· {l.note}</span>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
 function Palette({ sources, onStart }: { sources: ListedSource[]; onStart: (d: Drag) => void }) {
   // The sources' moving curves, as on the Signal sources page.
   const trend = useTrend();
