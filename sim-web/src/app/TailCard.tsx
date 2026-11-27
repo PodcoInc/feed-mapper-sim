@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type AppApi, AppError, type CableEnd, type EndResult, type PriorResult, type ResultDetail } from '../api/app';
 import { Badge, Button, inputClass } from '../components/ui';
+import { ChannelPairs } from './ChannelPairs';
 import { num, pairsText, who } from './results';
 
 const Pill = ({ children, dashed = false }: { children: React.ReactNode; dashed?: boolean }) => (
@@ -46,6 +47,10 @@ export function TailCard({
   const only = decidable && cands.length === 1 ? cands[0].cable_end.id : null;
   const [pick, setPick] = useState<string | null>(only);
   const [pairs, setPairs] = useState<number[][] | null>(only && e.reason === 'channel_ambiguous' ? defaultPairs(cableEnds, only, e.cable_end.id) : null);
+  // The cable ends may come after the first draw: fill the starting channel pairs then.
+  useEffect(() => {
+    if (pick && !pairs && e.reason === 'channel_ambiguous') setPairs(defaultPairs(cableEnds, pick, e.cable_end.id));
+  }, [cableEnds, pick]); // eslint-disable-line react-hooks/exhaustive-deps
   const [note, setNote] = useState('Seen on site');
   // A confirm that would clear what someone confirmed earlier: replace it, with a note.
   const [replaces, setReplaces] = useState<PriorResult[] | null>(null);
@@ -54,6 +59,8 @@ export function TailCard({
   const kept = e.standing === 'confirmed' || e.standing === 'decided' ? detail?.confirmed : null;
   const show: EndResult['outcome'] = kept ? (kept.matched_end ? 'matched' : 'no_match') : e.outcome;
   const headName = kept?.matched_end?.name ?? e.matched_end?.name;
+  // Head channel → tail channel: as settled, else as the run suggests it.
+  const pairs_ = (kept ? kept.channel_map : e.channel_map)?.map((p) => [p.head.channel, p.tail.channel]) ?? null;
   const tone =
     e.standing !== 'waiting' ? 'border-gray-200 opacity-60 dark:border-gray-800' : e.outcome === 'matched' ? 'border-success-500' : e.outcome === 'inconclusive' ? 'border-warning-500' : 'border-gray-300 dark:border-gray-700';
   const try_ = (key: string, fn: () => Promise<unknown>) =>
@@ -100,11 +107,19 @@ export function TailCard({
       </div>
 
       {show === 'matched' && (
-        <div className="flex items-center gap-2 text-[15px]">
-          <Pill>{headName}</Pill>
-          <span className="h-[3px] flex-1 rounded bg-success-500" />
-          <Pill>{e.cable_end.name}</Pill>
-        </div>
+        <>
+          <div className="flex items-center gap-2 text-[15px]">
+            <Pill>{headName}</Pill>
+            <span className="h-[3px] flex-1 rounded bg-success-500" />
+            <Pill>{e.cable_end.name}</Pill>
+          </div>
+          {pairs_ && (
+            <div className="mt-1.5 flex items-center justify-center gap-2 text-xs text-gray-500">
+              {headName} → {e.cable_end.name}
+              <ChannelPairs pairs={pairs_} />
+            </div>
+          )}
+        </>
       )}
       {show === 'no_match' && (
         <>

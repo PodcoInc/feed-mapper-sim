@@ -159,6 +159,8 @@ export interface EndResult {
   reason_detail: { candidates: Candidate[] } | null;
   margin: number | null;
   standing: Standing | null;
+  /** Matched: which head channel goes with which tail channel; null otherwise. */
+  channel_map: ChannelPair[] | null;
 }
 
 /** Only the fields the app doc guarantees: devices, result.pairs and result.detail are left out. */

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
-import { chColor } from '../../app/channels';
+import { ChannelPairs } from '../../app/ChannelPairs';
 import { appBase, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { useDomain } from '../../app/useDomain';
@@ -174,8 +174,9 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, runs:
   const settled = e.standing === 'confirmed' || e.standing === 'decided';
   const cands = e.reason_detail?.candidates ?? [];
   const head = settled && row?.matched_end ? row.matched_end.name : e.matched_end?.name;
-  // Head channel → tail channel, once settled (the results carry it).
-  const pairs = settled && row?.channel_pairs?.length ? row.channel_pairs : undefined;
+  // Head channel → tail channel: as settled (the results), else as the run suggests it.
+  const suggested = e.channel_map?.map((p) => [p.head.channel, p.tail.channel]);
+  const pairs = settled ? (row?.channel_pairs?.length ? row.channel_pairs : undefined) : suggested?.length ? suggested : undefined;
   const found: Line['found'] =
     settled && row && !row.matched_end
       ? { kind: 'none', text: 'no head', settled }
@@ -327,7 +328,7 @@ function RunCard({
               <span className="flex min-w-0 items-center gap-1.5 text-gray-500 dark:text-gray-400">
                 <Wire kind={l.found.kind} settled={l.found.settled} />
                 <span className={['truncate', l.found.kind === 'none' ? '' : 'font-semibold text-gray-800 dark:text-gray-100'].join(' ')}>{l.found.text}</span>
-                {l.found.pairs && <Pairs pairs={l.found.pairs} />}
+                {l.found.pairs && <ChannelPairs pairs={l.found.pairs} />}
               </span>
               <span className={['text-right text-[11px] font-semibold whitespace-nowrap', TONE[l.now.tone]].join(' ')}>{l.now.text}</span>
             </div>
@@ -335,21 +336,6 @@ function RunCard({
         </div>
       )}
     </Link>
-  );
-}
-
-/** Which head channel goes with which tail channel, each in its channel's colour: "ch1→ch1", or "1→1 2→2 3→3". */
-function Pairs({ pairs }: { pairs: number[][] }) {
-  return (
-    <span className="flex shrink-0 gap-1.5 font-mono text-[11px]">
-      {pairs.map(([h, t]) => (
-        <span key={h} className="rounded bg-gray-100 px-1 dark:bg-gray-900/70">
-          <span style={{ color: chColor(h) }}>{pairs.length === 1 ? `ch${h}` : h}</span>
-          <span className="text-gray-400">→</span>
-          <span style={{ color: chColor(t) }}>{pairs.length === 1 ? `ch${t}` : t}</span>
-        </span>
-      ))}
-    </span>
   );
 }
 
