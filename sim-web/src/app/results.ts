@@ -1,4 +1,4 @@
-import type { EndInfo, EndResult, EndStatus, Standing, UserRef } from '../api/app';
+import type { EndInfo, EndResult, EndStatus, RunSummary, Standing, UserRef } from '../api/app';
 import type { Tone } from '../components/ui';
 
 export const who = (u: UserRef | null | undefined) => (u ? (u.name ?? u.id) : '');
@@ -43,4 +43,12 @@ export const appBase = (user: string, site: string) => `/app/u/${encodeURICompon
 /** A score or margin: three decimals, or scientific when that would show 0.000. */
 export function num(v: number): string {
   return v !== 0 && Math.abs(v) < 0.001 ? v.toExponential(1) : v.toFixed(3);
+}
+
+export function stateTone(s: RunSummary['state']): Tone {
+  if (s === 'done') return 'success';
+  if (s === 'failed') return 'error';
+  if (s === 'cancelled') return 'gray';
+  if (s === 'queued') return 'warning';
+  return 'brand';
 }

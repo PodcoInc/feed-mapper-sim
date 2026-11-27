@@ -1,51 +1,37 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { AppError, appErrorText, type CableEnd, type EndInfo, type EndResult, type PriorResult, type ResultDetail, type RunView } from '../../api/app';
-import { MatchGraph } from '../../app/MatchGraph';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { AppError, appErrorText, type CableEnd, type EndResult, type PriorResult, type ResultDetail, type RunView } from '../../api/app';
 import { VerdictCard } from '../../app/Verdicts';
-import { appBase, endLabel, num, outcomeTone, pairsText, standingTone, who } from '../../app/results';
-import { RunProgressView, stateTone } from '../../app/RunProgressView';
+import { appBase, num, pairsText, who } from '../../app/results';
+import { RunRing } from '../../app/RunRing';
 import { useDomain } from '../../app/useDomain';
 import { UserBar } from '../../app/UserBar';
-import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../../components/ui';
+import { Badge, Button, ErrorBanner, inputClass, Spinner } from '../../components/ui';
 import { useSim } from '../../context/SimContext';
 
-type Mode = 'confirm' | 'reject' | 'decide' | 'replace';
-
-interface Panel {
-  end: EndResult;
-  mode: Mode;
-  head: string | null; // matched_end_id
-  pairs: number[][] | null; // channel_pairs, sent when not null
-  replaces: PriorResult[];
-  note: string;
-  error: string | null;
-  newer: string | null; // run_outdated: the newer run
-}
-
 /**
- * One run, as the app shows it (design §8): progress while it goes; when done, the summary of
- * this run's tails, what the owner can do with each (Confirm, Reject, Decide, Replace after a
- * conflict), and a match diagram. Only the fields the app doc guarantees are used.
+ * One run in the app (design §8). While it goes: a ring counting down the capture, the phases and
+ * each device. When done, a card per tail to settle: a match drawn head ━ tail to confirm; heads
+ * it cannot tell apart as buttons, to pick the one seen on site; no head, to confirm not
+ * connected. Settled cards fade and go below. Only the run's owner can settle them.
  */
 export default function RunPage() {
   const { user = '', site = '', runId = '' } = useParams();
+  const navigate = useNavigate();
   const d = useDomain(user, site);
   const { me } = useSim();
   const [view, setView] = useState<RunView | null>(null);
   const [details, setDetails] = useState<Record<string, ResultDetail>>({});
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [panel, setPanel] = useState<Panel | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const live = d.run && d.run.run.id === runId ? d.run : null;
   const state = live?.run.state ?? view?.state;
+  const base = appBase(user, site);
 
   const load = useCallback(async () => {
     try {
       const r = await d.api.run(site, runId);
       setView(r);
-      setError(null);
       const tails = (r.result?.ends ?? []).filter((e) => e.cable_end.side === 'tail');
       const got = await Promise.all(tails.map((e) => d.api.result(site, e.cable_end.id).catch(() => null)));
       const m: Record<string, ResultDetail> = {};
@@ -57,366 +43,377 @@ export default function RunPage() {
       setError(appErrorText(e));
     }
   }, [d.api, site, runId]);
-
-  // Read it on opening and whenever the pushed state changes (done brings the result).
   useEffect(() => {
     void load();
   }, [load, live?.run.state]);
 
   const owner = view ? view.user.id === user : false;
   const tails = (view?.result?.ends ?? []).filter((e) => e.cable_end.side === 'tail');
-  const decided: Record<string, EndInfo> = {};
-  for (const [id, x] of Object.entries(details)) {
-    if (x.confirmed?.from_run_id === runId && x.confirmed.how === 'decided' && x.confirmed.matched_end) decided[id] = x.confirmed.matched_end;
-  }
+  const open = tails.filter((e) => e.standing === 'waiting');
+  const settled = tails.filter((e) => e.standing !== 'waiting');
+  const matchedOpen = open.filter((e) => e.outcome === 'matched');
+  const n = (o: EndResult['outcome']) => tails.filter((e) => e.outcome === o).length;
 
-  const open = (end: EndResult, mode: Mode, replaces: PriorResult[] = []) => {
-    const cands = end.reason_detail?.candidates ?? [];
-    const head = end.matched_end?.id ?? (end.outcome === 'inconclusive' ? (cands[0]?.cable_end.id ?? null) : null);
-    setPanel({
-      end,
-      mode,
-      head,
-      pairs: end.reason === 'channel_ambiguous' && head ? defaultPairs(d.state?.cable_ends ?? [], head, end.cable_end.id) : null,
-      replaces,
-      note: '',
-      error: null,
-      newer: null,
-    });
-  };
-
-  const submit = async () => {
-    if (!panel) return;
-    const endId = panel.end.cable_end.id;
-    const note = panel.note.trim();
-    setBusy(true);
-    setNotice(null);
+  /** Runs a settling action; a confirm that would clear someone's earlier result asks to replace it. */
+  const act = async (key: string, fn: () => Promise<unknown>) => {
+    setBusy(key);
+    setError(null);
     try {
-      let ans;
-      if (panel.mode === 'confirm') ans = await d.api.confirm(site, endId, { run_id: runId, ...(note ? { note } : {}) });
-      else if (panel.mode === 'reject') ans = await d.api.reject(site, endId, { run_id: runId, ...(note ? { note } : {}) });
-      else if (panel.mode === 'decide')
-        ans = await d.api.decide(site, endId, { run_id: runId, matched_end_id: panel.head ?? '', ...(panel.pairs ? { channel_pairs: panel.pairs } : {}), note });
-      else
-        ans = await d.api.replace(site, endId, {
-          run_id: runId,
-          matched_end_id: panel.head,
-          ...(panel.pairs ? { channel_pairs: panel.pairs } : {}),
-          replaces: panel.replaces.map((r) => r.id),
-          note,
-        });
-      const done = `${panel.mode} ${panel.end.cable_end.name}: ${ans.end.status}${ans.end.matched_end ? ` with ${ans.end.matched_end.name}` : ''}`;
-      const gone = ans.replaced.map((r) => `${who(r.user)}'s ${r.cable_end.name} ↔ ${r.matched_end?.name ?? 'not connected'}`);
-      setNotice(gone.length ? `${done}. Replaced ${gone.join(' and ')}.` : `${done}.`);
-      setPanel(null);
+      await fn();
       await load();
     } catch (e) {
-      const b = e instanceof AppError ? e.body : null;
-      if (b && (b.code === 'confirmed_elsewhere' || b.code === 'conflicts_changed') && b.conflicts) {
-        // Ask before replacing what someone confirmed earlier; Replace needs a note.
-        setPanel({ ...panel, mode: 'replace', replaces: b.conflicts, error: b.code === 'conflicts_changed' ? 'The conflicts changed since you looked; here they are again.' : null });
-      } else {
-        setPanel({ ...panel, error: appErrorText(e), newer: b?.code === 'run_outdated' && typeof b.newer_run_id === 'string' ? b.newer_run_id : null });
-      }
+      setError(appErrorText(e));
+      throw e;
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  };
+  const confirmAll = async () => {
+    for (const e of matchedOpen) {
+      try {
+        await act('all', () => d.api.confirm(site, e.cable_end.id, { run_id: runId }));
+      } catch {
+        return;
+      }
+    }
+  };
+  const again = async () => {
+    const mine = (d.state?.devices ?? []).filter((x) => x.side === 'tail' && x.user?.id === user).map((x) => x.device_id);
+    try {
+      await act('again', async () => {
+        const r = await d.api.startRun(site, mine);
+        d.setRun({ run: r, progress: null });
+        navigate(`${base}/runs/${encodeURIComponent(r.id)}`);
+      });
+    } catch {
+      // shown
     }
   };
 
-  const base = appBase(user, site);
-  const portal = me ? `${me.portal_url}/runs/${runId}` : null;
-  const found = tails.filter((e) => e.outcome === 'matched').length;
-  const review = tails.filter((e) => e.outcome === 'inconclusive').length;
-  const unmatched = tails.filter((e) => e.outcome === 'no_match').length;
-
+  const going = state && !['done', 'failed', 'cancelled'].includes(state);
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="mx-auto max-w-xl space-y-4 pb-40">
       <UserBar user={user} onRenewed={d.reconnect} />
-      <div className="flex flex-wrap items-center gap-3">
-        <Link to={base} className="text-sm text-brand-600 hover:underline dark:text-brand-400">
-          ← {site}
+      <div className="flex items-center gap-3">
+        <Link to={base} className="text-2xl leading-none text-brand-600 dark:text-brand-400" title="Back to the site">
+          ‹
         </Link>
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Run</h1>
-        <span className="font-mono text-xs text-gray-500">{runId}</span>
-        {state && <Badge tone={stateTone(state)}>{state}</Badge>}
-        {view && <span className="text-sm text-gray-500">by {who(view.user)}</span>}
-        <span className="ml-auto flex gap-4 text-sm">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{going ? 'Mapping' : state === 'done' ? 'Results' : 'Run'}</h1>
+          <div className="text-xs text-gray-500 dark:text-gray-400">
+            run {runId.slice(-8)}
+            {view ? ` · by ${who(view.user)}` : ''}
+            {view?.finished_at ? ` · ${new Date(view.finished_at).toLocaleString()}` : ''}
+          </div>
+        </div>
+        <span className="ml-auto flex gap-3 text-sm">
           <Link to={`${base}/runs`} className="text-brand-600 hover:underline dark:text-brand-400">
             All runs
           </Link>
-          <Link to={`${base}/results`} className="text-brand-600 hover:underline dark:text-brand-400">
-            Results overview
-          </Link>
-          {portal && (
-            <a href={portal} target="_blank" rel="noreferrer" className="text-brand-600 hover:underline dark:text-brand-400">
-              Open in the portal ↗
+          {me && (
+            <a href={`${me.portal_url}/runs/${runId}`} target="_blank" rel="noreferrer" className="text-brand-600 hover:underline dark:text-brand-400">
+              Portal ↗
             </a>
           )}
         </span>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
-      {notice && (
-        <div className="rounded-lg bg-success-50 px-4 py-2 text-sm text-success-700 dark:bg-success-500/15 dark:text-success-400">{notice}</div>
-      )}
       {!view && !error && <Spinner />}
 
-      {(live || view) && state !== 'done' && (
-        <Card header={<span className="font-medium">Progress</span>}>
-          <RunProgressView run={live?.run ?? view!} progress={live?.progress ?? null} />
-          {!live && view && !['failed', 'cancelled'].includes(view.state) && (
-            <p className="mt-2 text-xs text-gray-500">Step by step progress is pushed only to the user who started the run.</p>
-          )}
-        </Card>
+      {going && (live || view) && (
+        <>
+          <RunRing run={live?.run ?? view!} progress={live?.progress ?? null} />
+          {!live && <p className="text-center text-xs text-gray-500">Step by step progress goes only to the user who started the run.</p>}
+          <p className="text-center text-xs text-gray-500">You can leave this page: the site shows when it is done.</p>
+        </>
       )}
 
       {view?.state === 'failed' && (
-        <Card header={<span className="font-medium text-error-600">Failed: {view.failure_reason}</span>}>
-          <pre className="overflow-x-auto text-xs">{JSON.stringify(view.failure_detail, null, 2)}</pre>
-          <p className="mt-2 text-xs text-gray-500">The text above is the server's failure_detail as it came; the portal's run page shows the timeline.</p>
-        </Card>
+        <div className="rounded-2xl border border-error-300 bg-error-50 p-4 text-sm dark:border-error-500/40 dark:bg-error-500/10">
+          <b className="text-error-700 dark:text-error-400">The run failed: {view.failure_reason}</b>
+          <pre className="mt-2 overflow-x-auto text-xs text-gray-600 dark:text-gray-300">{JSON.stringify(view.failure_detail, null, 2)}</pre>
+        </div>
       )}
 
       {view?.result && (
         <>
-          <Card
-            header={
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="font-medium">
-                  {found} feed{found === 1 ? '' : 's'} found · {review} need{review === 1 ? 's' : ''} review · {unmatched} unmatched
-                </span>
-                {!owner && <span className="text-xs text-gray-500">Only the run's owner ({who(view.user)}) can handle these.</span>}
-              </div>
-            }
-          >
-            <div className="divide-y divide-gray-100 dark:divide-gray-800">
-              {tails.map((e) => (
-                <TailRow
-                  key={e.cable_end.id}
-                  e={e}
-                  detail={details[e.cable_end.id]}
-                  runId={runId}
-                  owner={owner}
-                  open={open}
-                  panel={panel?.end.cable_end.id === e.cable_end.id ? panel : null}
-                  setPanel={setPanel}
-                  submit={submit}
-                  busy={busy}
-                  ends={view.result!.ends}
-                  cableEnds={d.state?.cable_ends ?? []}
-                  base={base}
-                />
-              ))}
-              {tails.length === 0 && <p className="py-2 text-sm text-gray-500">This run has no tail ends.</p>}
+          <div className="grid grid-cols-3 gap-2">
+            <Count n={n('matched')} label="matched" tone="text-success-600 dark:text-success-400" />
+            <Count n={n('inconclusive')} label="cannot tell" tone="text-warning-600 dark:text-warning-400" />
+            <Count n={n('no_match')} label="no match" tone="" />
+          </div>
+          {!owner && <p className="text-center text-xs text-gray-500">Only {who(view.user)}, who ran it, can settle these.</p>}
+          {open.length === 0 && tails.length > 0 && (
+            <div className="rounded-xl bg-success-50 px-3 py-2 text-sm font-medium text-success-700 dark:bg-success-500/10 dark:text-success-400">
+              ✓ All settled: the site shows the cables.
             </div>
-          </Card>
-          <Card header={<span className="font-medium">Match diagram</span>}>
-            <MatchGraph ends={view.result.ends} decided={decided} />
-          </Card>
+          )}
+          {[...open, ...settled].map((e) => (
+            <TailCard
+              key={e.cable_end.id}
+              e={e}
+              detail={details[e.cable_end.id]}
+              owner={owner}
+              site={site}
+              runId={runId}
+              cableEnds={d.state?.cable_ends ?? []}
+              busy={busy}
+              act={act}
+              api={d.api}
+              base={base}
+            />
+          ))}
+          {tails.length === 0 && <p className="text-sm text-gray-500">This run has no tails.</p>}
         </>
       )}
+
       <VerdictCard domain={site} runId={runId} state={state} />
+
+      {view && !going && owner && (
+        <div className="fixed inset-x-0 bottom-10 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
+          <div className="mx-auto flex max-w-xl gap-2">
+            {matchedOpen.length > 0 ? (
+              <Button className="flex-1 py-3 text-base" variant="primary" loading={busy === 'all'} onClick={() => void confirmAll()}>
+                ✓ Confirm all matched ({matchedOpen.length})
+              </Button>
+            ) : (
+              <Button className="flex-1 py-3 text-base" onClick={() => navigate(base)}>
+                Back to the site
+              </Button>
+            )}
+            <Button variant="secondary" className="py-3" loading={busy === 'again'} onClick={() => void again()} title="Run your tails again">
+              Test again
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function TailRow({
+function Count({ n, label, tone }: { n: number; label: string; tone: string }) {
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white py-2 text-center dark:border-gray-800 dark:bg-gray-900">
+      <b className={`block text-2xl ${tone}`}>{n}</b>
+      <span className="text-xs text-gray-500">{label}</span>
+    </div>
+  );
+}
+
+const Pill = ({ children, dashed = false }: { children: React.ReactNode; dashed?: boolean }) => (
+  <span
+    className={[
+      'shrink-0 rounded-xl border-[1.5px] px-2.5 py-1 font-semibold',
+      dashed ? 'border-dashed border-gray-300 text-gray-400 dark:border-gray-600' : 'border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900',
+    ].join(' ')}
+  >
+    {children}
+  </span>
+);
+
+/** One tail of the run, to settle: what the run found, drawn, and what can be done with it. */
+function TailCard({
   e,
   detail,
-  runId,
   owner,
-  open,
-  panel,
-  setPanel,
-  submit,
-  busy,
-  ends,
+  site,
+  runId,
   cableEnds,
+  busy,
+  act,
+  api,
   base,
 }: {
   e: EndResult;
   detail?: ResultDetail;
-  runId: string;
   owner: boolean;
-  open: (e: EndResult, m: Mode, replaces?: PriorResult[]) => void;
-  panel: Panel | null;
-  setPanel: (p: Panel | null) => void;
-  submit: () => Promise<void>;
-  busy: boolean;
-  ends: EndResult[];
+  site: string;
+  runId: string;
   cableEnds: CableEnd[];
+  busy: string | null;
+  act: (key: string, fn: () => Promise<unknown>) => Promise<void>;
+  api: ReturnType<typeof useDomain>['api'];
   base: string;
 }) {
-  const waiting = e.standing === 'waiting';
-  const can = owner && waiting;
-  const decidable = e.reason === 'ambiguous' || e.reason === 'channel_ambiguous';
-  // The end's detail tells of a conflict ahead of time when this run is the one it goes by.
-  const conflict = detail && detail.run_id === runId && detail.conflict ? detail.conflict_with : [];
-  const why = owner ? undefined : "Only the run's owner can do this";
+  const id = e.cable_end.id;
+  const cands = e.reason_detail?.candidates ?? [];
+  const decidable = e.outcome === 'inconclusive' && (e.reason === 'ambiguous' || e.reason === 'channel_ambiguous');
+  // A single candidate is the likely one: picked already, to confirm or not.
+  const only = decidable && cands.length === 1 ? cands[0].cable_end.id : null;
+  const [pick, setPick] = useState<string | null>(only);
+  const [pairs, setPairs] = useState<number[][] | null>(only && e.reason === 'channel_ambiguous' ? defaultPairs(cableEnds, only, e.cable_end.id) : null);
+  const [note, setNote] = useState('Seen on site');
+  // A confirm that would clear what someone confirmed earlier: replace it, with a note.
+  const [replaces, setReplaces] = useState<PriorResult[] | null>(null);
+  const waiting = e.standing === 'waiting' && owner;
+  // Settled: drawn as it was settled (a cable, or not connected), not as the run left it.
+  const kept = e.standing === 'confirmed' || e.standing === 'decided' ? detail?.confirmed : null;
+  const show: EndResult['outcome'] = kept ? (kept.matched_end ? 'matched' : 'no_match') : e.outcome;
+  const headName = kept?.matched_end?.name ?? e.matched_end?.name;
+  const tone =
+    e.standing !== 'waiting' ? 'border-gray-200 opacity-60 dark:border-gray-800' : e.outcome === 'matched' ? 'border-success-500' : e.outcome === 'inconclusive' ? 'border-warning-500' : 'border-gray-300 dark:border-gray-700';
+  const try_ = (key: string, fn: () => Promise<unknown>) =>
+    act(key, fn).catch((err) => {
+      const b = err instanceof AppError ? err.body : null;
+      if (b && (b.code === 'confirmed_elsewhere' || b.code === 'conflicts_changed') && b.conflicts) setReplaces(b.conflicts);
+    });
+  const head = (hid: string) => cands.find((c) => c.cable_end.id === hid)?.cable_end.name ?? hid;
+  const settledText = () => {
+    const c = detail?.confirmed;
+    if (e.standing === 'confirmed' || e.standing === 'decided')
+      return `✓ ${e.standing}${c?.matched_end ? ` with ${c.matched_end.name}` : c ? ' as not connected' : ''}${c?.channel_map ? ` · ${c.channel_map.map((p) => `${p.head.channel}→${p.tail.channel}`).join(', ')}` : ''}`;
+    if (e.standing === 'rejected') return '✕ rejected';
+    if (e.standing === 'replaced') return `replaced by ${who(detail?.replaced_by?.user)}`;
+    if (e.standing === 'outdated') return 'a newer run decides this';
+    return '';
+  };
 
   return (
-    <div className="space-y-2 py-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <b>{endLabel(e.cable_end)}</b>
-        <span className="text-xs text-gray-500">{e.cable_end.device_id}</span>
-        <Badge tone={outcomeTone(e.outcome)}>{e.outcome}</Badge>
-        {e.matched_end && <span>→ {endLabel(e.matched_end)}</span>}
-        {e.reason && <span className="text-gray-600 dark:text-gray-300">{e.reason}</span>}
-        {e.margin !== null && <span className="text-xs text-gray-500">margin {num(e.margin)}</span>}
-        {e.standing && <Badge tone={standingTone(e.standing)}>{e.standing}</Badge>}
-        <span className={`ml-auto flex gap-2 ${waiting ? '' : 'hidden'}`}>
-          {e.outcome === 'matched' && (
-            <>
-              <Button size="xs" disabled={!can} title={why} onClick={() => open(e, conflict.length ? 'replace' : 'confirm', conflict)}>
-                {conflict.length ? 'Replace…' : 'Confirm'}
-              </Button>
-              <Button size="xs" variant="secondary" disabled={!can} title={why} onClick={() => open(e, 'reject')}>
-                Reject
-              </Button>
-            </>
-          )}
-          {e.outcome === 'no_match' && (
-            <Button size="xs" disabled={!can} title={why} onClick={() => open(e, conflict.length ? 'replace' : 'confirm', conflict)}>
-              {conflict.length ? 'Replace…' : 'Confirm not connected'}
-            </Button>
-          )}
-          {e.outcome === 'inconclusive' &&
-            (decidable ? (
-              <Button size="xs" disabled={!can} title={why} onClick={() => open(e, 'decide')}>
-                Decide…
-              </Button>
-            ) : (
-              <span className="text-xs text-gray-500">Nothing to decide: fix the cause and run again</span>
-            ))}
+    <div className={`rounded-2xl border-[1.5px] bg-white p-3.5 dark:bg-gray-900 ${tone}`}>
+      <div className="mb-2 flex items-center gap-2">
+        <Badge tone={e.outcome === 'matched' ? 'success' : e.outcome === 'inconclusive' ? 'warning' : 'gray'}>
+          {e.outcome === 'inconclusive' ? 'cannot tell' : e.outcome === 'no_match' ? 'no match' : 'matched'}
+        </Badge>
+        <span className="truncate text-xs text-gray-500">
+          {e.outcome === 'inconclusive'
+            ? !decidable
+              ? e.reason
+              : e.reason === 'channel_ambiguous'
+                ? 'channels not clear'
+                : cands.length > 1
+                  ? `same current on ${cands.length} heads`
+                  : 'not sure enough'
+            : e.margin !== null
+              ? `margin ${num(e.margin)}`
+              : ''}
         </span>
+        {e.standing !== 'waiting' && <span className="ml-auto shrink-0 text-xs font-semibold text-success-600 dark:text-success-400">{settledText()}</span>}
+        {e.standing === 'outdated' && detail?.run_id && detail.run_id !== runId && (
+          <Link className="shrink-0 text-xs text-brand-600 hover:underline" to={`${base}/runs/${detail.run_id}`}>
+            open it
+          </Link>
+        )}
       </div>
-      {conflict.length > 0 && waiting && (
-        <div className="text-xs text-error-600 dark:text-error-400">Conflicts with: {conflict.map(priorText).join('; ')}</div>
-      )}
-      {detail?.confirmed && detail.confirmed.from_run_id === runId && (
-        <div className="text-xs text-gray-500">
-          {detail.confirmed.how} by {who(detail.confirmed.user)}
-          {detail.confirmed.matched_end ? ` with ${detail.confirmed.matched_end.name}` : ' as not connected'}
-          {detail.confirmed.channel_map ? ` · channels ${detail.confirmed.channel_map.map((p) => `${p.head.channel}→${p.tail.channel}`).join(', ')}` : ''}
-          {detail.confirmed.note ? ` · “${detail.confirmed.note}”` : ''}
+
+      {show === 'matched' && (
+        <div className="flex items-center gap-2 text-[15px]">
+          <Pill>{headName}</Pill>
+          <span className="h-[3px] flex-1 rounded bg-success-500" />
+          <Pill>{e.cable_end.name}</Pill>
         </div>
       )}
-      {e.standing === 'replaced' && detail?.replaced_by && (
-        <div className="text-xs text-error-600 dark:text-error-400">
-          Replaced by {who(detail.replaced_by.user)}: “{detail.replaced_by.note}”
-        </div>
+      {show === 'no_match' && (
+        <>
+          <div className="flex items-center gap-2 text-[15px]">
+            <Pill dashed>no head</Pill>
+            <span className="h-[3px] flex-1 rounded bg-gray-200 dark:bg-gray-700" />
+            <Pill>{e.cable_end.name}</Pill>
+          </div>
+          {!kept && <p className="mt-1.5 text-xs text-gray-500">No head carries the same current as {e.cable_end.name}.</p>}
+        </>
       )}
-      {e.standing === 'outdated' && detail?.run_id && detail.run_id !== runId && (
-        <div className="text-xs text-gray-500">
-          A newer run decides this end: <Link to={`${base}/runs/${detail.run_id}`}>{detail.run_id.slice(-8)}</Link>
-        </div>
+      {show === 'inconclusive' && !decidable && (
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          {e.cable_end.name}: nothing to choose from ({e.reason}). Fix the cause and test again.
+        </p>
       )}
-      {panel && <ActionPanel p={panel} setPanel={setPanel} submit={submit} busy={busy} ends={ends} cableEnds={cableEnds} base={base} />}
-    </div>
-  );
-}
+      {decidable && show === 'inconclusive' && (
+        <>
+          <p className="mb-2 text-sm">
+            {cands.length > 1 ? (
+              <>
+                {e.cable_end.name} is on one of these. <b>Which one do you see on site?</b>
+              </>
+            ) : (
+              <>
+                {e.cable_end.name} is likely on this one, but the run is not sure. <b>Is it what you see on site?</b>
+              </>
+            )}
+          </p>
+          {waiting && (
+            <div className="mb-2 grid grid-cols-2 gap-2">
+              {cands.map((c) => (
+                <button
+                  key={c.cable_end.id}
+                  type="button"
+                  onClick={() => {
+                    setPick(c.cable_end.id);
+                    setPairs(e.reason === 'channel_ambiguous' ? defaultPairs(cableEnds, c.cable_end.id, id) : null);
+                  }}
+                  className={[
+                    'cursor-pointer rounded-xl border-[1.5px] px-2 py-2.5 text-center',
+                    pick === c.cable_end.id ? 'border-warning-500 bg-warning-50 dark:bg-warning-500/15' : 'border-dashed border-warning-400',
+                  ].join(' ')}
+                >
+                  <b>{c.cable_end.name}</b>
+                  <span className="block text-[11px] text-gray-500">score {c.score.toFixed(4)}</span>
+                  {c.matched_to && <span className="block text-[11px] text-warning-600">also on {c.matched_to.name}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+          {waiting && pick && pairs && (
+            <PairsEditor pairs={pairs} choices={cableEnds.find((x) => x.id === id)?.channels.map((c) => c.channel) ?? []} onChange={setPairs} />
+          )}
+          {waiting && pick && (
+            <input className={`${inputClass} mt-2 w-full`} value={note} maxLength={1000} onChange={(ev) => setNote(ev.target.value)} placeholder="Note (required): what you saw" />
+          )}
+        </>
+      )}
 
-function priorText(r: PriorResult): string {
-  return `${who(r.user)}'s ${r.cable_end.name} ↔ ${r.matched_end?.name ?? 'not connected'}`;
-}
-
-function ActionPanel({
-  p,
-  setPanel,
-  submit,
-  busy,
-  ends,
-  cableEnds,
-  base,
-}: {
-  p: Panel;
-  setPanel: (p: Panel | null) => void;
-  submit: () => Promise<void>;
-  busy: boolean;
-  ends: EndResult[];
-  cableEnds: CableEnd[];
-  base: string;
-}) {
-  const cands = p.end.reason_detail?.candidates ?? [];
-  const pick = p.end.outcome === 'inconclusive' && (p.mode === 'decide' || p.mode === 'replace');
-  const noteNeeded = p.mode === 'decide' || p.mode === 'replace';
-  const title = {
-    confirm: p.end.outcome === 'no_match' ? 'Confirm: not connected to any head' : `Confirm ${p.end.cable_end.name} ↔ ${p.end.matched_end?.name}`,
-    reject: `Reject the suggestion ${p.end.matched_end?.name ?? ''}`,
-    decide: 'Decide: pick one of this run\'s candidates',
-    replace: 'Replace what was confirmed earlier',
-  }[p.mode];
-  const headEnd = ends.find((x) => x.cable_end.id === p.head)?.cable_end;
-
-  return (
-    <div className="space-y-3 rounded-lg bg-gray-50 p-3 dark:bg-white/[0.04]">
-      <div className="font-medium">{title}</div>
-      {p.mode === 'replace' && (
-        <div className="space-y-1 text-xs">
-          <div>These confirmed results will be cleared:</div>
-          {p.replaces.map((r) => (
-            <div key={r.id} className="text-error-600 dark:text-error-400">
-              {priorText(r)} <span className="text-gray-500">(from run {r.from_run_id.slice(-8)}, {new Date(r.decided_at).toLocaleString()})</span>
+      {replaces && waiting && (
+        <div className="mt-2 space-y-1.5 rounded-xl bg-error-50 p-2.5 text-xs dark:bg-error-500/10">
+          <div className="font-medium text-error-700 dark:text-error-400">This clears what was confirmed earlier:</div>
+          {replaces.map((r) => (
+            <div key={r.id}>
+              {who(r.user)}: {r.cable_end.name} ↔ {r.matched_end?.name ?? 'not connected'}
             </div>
           ))}
-          {!pick && <div>New result: {p.end.cable_end.name} ↔ {headEnd?.name ?? 'not connected'}</div>}
+          <input className={`${inputClass} w-full`} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="Note (required): why" />
         </div>
       )}
-      {pick && (
-        <div className="space-y-1">
-          {cands.map((c) => (
-            <label key={c.cable_end.id} className="flex items-center gap-2 text-sm">
-              <input
-                type="radio"
-                checked={p.head === c.cable_end.id}
-                onChange={() =>
-                  setPanel({
-                    ...p,
-                    head: c.cable_end.id,
-                    pairs: p.end.reason === 'channel_ambiguous' ? defaultPairs(cableEnds, c.cable_end.id, p.end.cable_end.id) : p.pairs,
-                  })
-                }
-              />
-              <b>{endLabel(c.cable_end)}</b>
-              <span className="text-xs text-gray-500">score {c.score.toFixed(4)}</span>
-              {c.matched_to && <span className="text-xs text-warning-600">already matched to {c.matched_to.name} in this run</span>}
-              {c.channel_margin != null && <span className="text-xs text-gray-500">channel margin {num(c.channel_margin)}</span>}
-            </label>
-          ))}
-        </div>
-      )}
-      {p.pairs && (
-        <PairsEditor
-          pairs={p.pairs}
-          choices={cableEnds.find((x) => x.id === p.end.cable_end.id)?.channels.map((c) => c.channel) ?? []}
-          onChange={(pairs) => setPanel({ ...p, pairs })}
-        />
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          className={`${inputClass} min-w-64 flex-1`}
-          placeholder={noteNeeded ? 'Note (required): why this one' : 'Note (optional)'}
-          value={p.note}
-          maxLength={1000}
-          onChange={(ev) => setPanel({ ...p, note: ev.target.value })}
-        />
-        <Button size="sm" variant={p.mode === 'replace' ? 'warning' : p.mode === 'reject' ? 'secondary' : 'primary'} loading={busy} onClick={() => void submit()}>
-          {p.mode === 'replace' ? 'Replace' : p.mode[0].toUpperCase() + p.mode.slice(1)}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => setPanel(null)}>
-          Cancel
-        </Button>
-      </div>
-      {p.error && (
-        <div className="text-xs text-error-600 dark:text-error-400">
-          {p.error}
-          {p.newer && (
+
+      {waiting && (
+        <div className="mt-3 flex gap-2">
+          {replaces ? (
+            <Button
+              className="flex-1"
+              variant="warning"
+              loading={busy === id}
+              disabled={!note.trim()}
+              onClick={() =>
+                void try_(id, () =>
+                  api.replace(site, id, { run_id: runId, matched_end_id: pick ?? e.matched_end?.id ?? null, ...(pairs ? { channel_pairs: pairs } : {}), replaces: replaces.map((r) => r.id), note: note.trim() }),
+                )
+              }
+            >
+              Replace
+            </Button>
+          ) : e.outcome === 'matched' ? (
             <>
-              {' '}
-              <Link to={`${base}/runs/${p.newer}`} className="underline">
-                Open the newer run
-              </Link>
+              <Button className="flex-1" loading={busy === id} onClick={() => void try_(id, () => api.confirm(site, id, { run_id: runId }))}>
+                ✓ Confirm
+              </Button>
+              <Button variant="secondary" loading={busy === `${id}-r`} onClick={() => void try_(`${id}-r`, () => api.reject(site, id, { run_id: runId }))}>
+                Not right
+              </Button>
             </>
-          )}
+          ) : e.outcome === 'no_match' ? (
+            <Button className="flex-1" loading={busy === id} onClick={() => void try_(id, () => api.confirm(site, id, { run_id: runId }))}>
+              Confirm not connected
+            </Button>
+          ) : decidable ? (
+            <Button
+              className="flex-1"
+              disabled={!pick || !note.trim()}
+              loading={busy === id}
+              onClick={() =>
+                void try_(id, () => api.decide(site, id, { run_id: runId, matched_end_id: pick!, ...(pairs ? { channel_pairs: pairs } : {}), note: note.trim() }))
+              }
+            >
+              {pick ? `Confirm ${e.cable_end.name} → ${head(pick)}` : 'Pick a head first'}
+            </Button>
+          ) : null}
         </div>
       )}
     </div>
@@ -438,11 +435,7 @@ function PairsEditor({ pairs, choices, onChange }: { pairs: number[][]; choices:
       {pairs.map(([h, t], i) => (
         <label key={h} className="flex items-center gap-1">
           {h} →
-          <select
-            className={`${inputClass} w-16 py-0.5`}
-            value={t}
-            onChange={(ev) => onChange(pairs.map((x, j) => (j === i ? [h, Number(ev.target.value)] : x)))}
-          >
+          <select className={`${inputClass} w-16 py-0.5`} value={t} onChange={(ev) => onChange(pairs.map((x, j) => (j === i ? [h, Number(ev.target.value)] : x)))}>
             {choices.map((c) => (
               <option key={c} value={c}>
                 {c}
