@@ -77,19 +77,6 @@ export default function RunPage() {
       }
     }
   };
-  const again = async () => {
-    const mine = (d.state?.devices ?? []).filter((x) => x.side === 'tail' && x.user?.id === user).map((x) => x.device_id);
-    try {
-      await act('again', async () => {
-        const r = await d.api.startRun(site, mine);
-        d.setRun({ run: r, progress: null });
-        navigate(`${base}/runs/${encodeURIComponent(r.id)}`);
-      });
-    } catch {
-      // shown
-    }
-  };
-
   const going = state && !['done', 'failed', 'cancelled'].includes(state);
   useTokenRenewed(d.reconnect);
   return (
@@ -179,9 +166,6 @@ export default function RunPage() {
                 Back to the site
               </Button>
             )}
-            <Button variant="secondary" className="py-3" loading={busy === 'again'} onClick={() => void again()} title="Run your tails again">
-              Test again
-            </Button>
           </div>
         </div>
       )}

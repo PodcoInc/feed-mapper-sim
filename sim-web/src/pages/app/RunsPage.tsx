@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
+import { chColor } from '../../app/channels';
 import { appBase, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { useDomain } from '../../app/useDomain';
@@ -24,8 +25,6 @@ export default function RunsPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<ResultRow[]>([]);
-  const [starting, setStarting] = useState<string | null>(null);
-  const nav = useNavigate();
   const liveState = d.run?.run.state;
 
   const load = useCallback(
@@ -69,19 +68,6 @@ export default function RunsPage() {
   }, [api, site, liveState]);
 
   const base = appBase(user, site);
-
-  // Run again: a new run of the same tails, by this page's user (only their own tails can run).
-  const again = async (r: RunSummary) => {
-    setStarting(r.id);
-    try {
-      const run = await api.startRun(site, r.tail_device_ids);
-      d.setRun({ run, progress: null });
-      nav(`${base}/runs/${run.id}`);
-    } catch (e) {
-      setError(appErrorText(e));
-      setStarting(null);
-    }
-  };
 
   const nameOf = (mac: string) => d.state?.cable_ends.find((c) => c.device_id === mac)?.name ?? d.state?.devices.find((x) => x.device_id === mac)?.name ?? mac.slice(-5);
   const days: [string, RunSummary[]][] = [];
@@ -134,8 +120,6 @@ export default function RunsPage() {
               mine={r.user.id === user}
               base={base}
               nameOf={nameOf}
-              starting={starting}
-              onAgain={() => void again(r)}
             />
           ))}
         </div>
@@ -181,7 +165,7 @@ const FAILURE: Record<string, string> = {
 interface Line {
   e: EndResult;
   /** What the run found: the head, or the heads it could not tell apart. */
-  found: { kind: 'head' | 'pick' | 'none'; text: string; settled: boolean };
+  found: { kind: 'head' | 'pick' | 'none'; text: string; settled: boolean; pairs?: number[][] };
   /** What became of it. */
   now: { text: string; tone: 'ok' | 'wait' | 'no' | 'gray' };
 }
@@ -190,12 +174,13 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, runs:
   const settled = e.standing === 'confirmed' || e.standing === 'decided';
   const cands = e.reason_detail?.candidates ?? [];
   const head = settled && row?.matched_end ? row.matched_end.name : e.matched_end?.name;
-  const pairs = settled && row?.channel_pairs && row.channel_pairs.length > 1 ? ` · ${row.channel_pairs.every(([h, t]) => h === t) ? row.channel_pairs.map(([h]) => h).join('·') : row.channel_pairs.map(([h, t]) => `${h}→${t}`).join(', ')}` : '';
+  // Head channel → tail channel, once settled (the results carry it).
+  const pairs = settled && row?.channel_pairs?.length ? row.channel_pairs : undefined;
   const found: Line['found'] =
     settled && row && !row.matched_end
       ? { kind: 'none', text: 'no head', settled }
       : head
-        ? { kind: 'head', text: `${head}${pairs}`, settled }
+        ? { kind: 'head', text: head, settled, pairs }
         : e.outcome === 'no_match'
           ? { kind: 'none', text: 'no head', settled }
           : { kind: 'pick', text: cands.length ? `${cands.map((c) => c.cable_end.name).join(' or ')} ?` : (e.reason ?? 'cannot tell'), settled };
@@ -204,7 +189,7 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, runs:
   let now: Line['now'];
   switch (e.standing) {
     case 'waiting': {
-      const what = e.outcome === 'inconclusive' ? (cands.length ? 'pick one' : 'test again') : 'to confirm';
+      const what = e.outcome === 'inconclusive' ? (cands.length ? 'pick one' : 'cannot tell') : 'to confirm';
       now = mine ? { text: what, tone: 'wait' } : { text: `waits for ${who(run.user)}`, tone: 'wait' };
       break;
     }
@@ -238,7 +223,7 @@ const TONE = {
   ok: 'text-success-600 dark:text-success-400',
   wait: 'text-warning-600 dark:text-warning-400',
   no: 'text-error-600 dark:text-error-400',
-  gray: 'font-normal text-gray-500 dark:text-gray-400',
+  gray: 'font-normal text-gray-500 dark:text-gray-300',
 };
 
 /**
@@ -256,8 +241,6 @@ function RunCard({
   mine,
   base,
   nameOf,
-  starting,
-  onAgain,
 }: {
   r: RunSummary;
   progress: RunProgress | null;
@@ -268,8 +251,6 @@ function RunCard({
   mine: boolean;
   base: string;
   nameOf: (mac: string) => string;
-  starting: string | null;
-  onAgain: () => void;
 }) {
   const going = !['done', 'failed', 'cancelled'].includes(r.state);
   const lines = (view?.result?.ends ?? [])
@@ -300,14 +281,28 @@ function RunCard({
   }
 
   return (
-    <div className={['mb-2.5 rounded-2xl border border-l-4 border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900', sum.stripe, sum.faded ? 'opacity-60' : ''].join(' ')}>
+    <Link
+      to={`${base}/runs/${r.id}`}
+      className={[
+        'mb-2.5 block rounded-2xl border border-l-4 border-gray-200 bg-white p-3 shadow-sm hover:shadow-md dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700/70',
+        sum.stripe,
+        sum.faded ? 'opacity-75' : '',
+      ].join(' ')}
+    >
       <div className="flex items-center gap-2 text-sm">
         {going && <MiniRing r={r} progress={progress} />}
         <div className="min-w-0">
           <b>{hhmm(r.queued_at)}</b> <span className="text-gray-500">· {who(r.user)}</span>
           {going && <div className="text-xs text-brand-600 dark:text-brand-400">{PHASE[r.state] ?? r.state}</div>}
         </div>
-        <span className={['ml-auto text-xs font-semibold', sum.tone].join(' ')}>{sum.text}</span>
+        {mine && waiting > 0 ? (
+          <span className="ml-auto shrink-0 rounded-full bg-warning-500 px-3 py-1 text-xs font-semibold text-white">Settle {waiting} ›</span>
+        ) : (
+          <span className={['ml-auto flex shrink-0 items-center gap-1.5 text-xs font-semibold', sum.tone].join(' ')}>
+            {sum.text}
+            <span className="text-base leading-none font-normal text-gray-400">›</span>
+          </span>
+        )}
       </div>
       {r.state === 'failed' && (
         <div className="mt-1 text-xs text-error-600 dark:text-error-400">
@@ -325,39 +320,36 @@ function RunCard({
         </div>
       )}
       {lines.length > 0 && (
-        <div className="mt-2 divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
+        <div className="mt-2 divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-700 dark:border-gray-700">
           {lines.map((l) => (
             <div key={l.e.cable_end.id} className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-2 py-1.5 text-xs">
               <b className="truncate text-[13px]">{l.e.cable_end.name}</b>
               <span className="flex min-w-0 items-center gap-1.5 text-gray-500 dark:text-gray-400">
                 <Wire kind={l.found.kind} settled={l.found.settled} />
                 <span className={['truncate', l.found.kind === 'none' ? '' : 'font-semibold text-gray-800 dark:text-gray-100'].join(' ')}>{l.found.text}</span>
+                {l.found.pairs && <Pairs pairs={l.found.pairs} />}
               </span>
               <span className={['text-right text-[11px] font-semibold whitespace-nowrap', TONE[l.now.tone]].join(' ')}>{l.now.text}</span>
             </div>
           ))}
         </div>
       )}
-      <div className="mt-2 flex items-center gap-3 text-xs">
-        {mine && waiting > 0 && (
-          <Link to={`${base}/runs/${r.id}`} className="rounded-lg bg-brand-500 px-3 py-1 font-semibold text-white hover:bg-brand-600">
-            Settle ›
-          </Link>
-        )}
-        <span className="ml-auto flex gap-3">
-          {mine && !going && (
-            <button type="button" className="cursor-pointer text-brand-600 hover:underline disabled:opacity-50 dark:text-brand-400" disabled={starting !== null} title="Start a new run with the same tails" onClick={onAgain}>
-              {starting === r.id ? 'Starting…' : 'Run again'}
-            </button>
-          )}
-          {!(mine && waiting > 0) && (
-            <Link to={`${base}/runs/${r.id}`} className="text-brand-600 hover:underline dark:text-brand-400">
-              Open ›
-            </Link>
-          )}
+    </Link>
+  );
+}
+
+/** Which head channel goes with which tail channel, each in its channel's colour: "ch1→ch1", or "1→1 2→2 3→3". */
+function Pairs({ pairs }: { pairs: number[][] }) {
+  return (
+    <span className="flex shrink-0 gap-1.5 font-mono text-[11px]">
+      {pairs.map(([h, t]) => (
+        <span key={h} className="rounded bg-gray-100 px-1 dark:bg-gray-900/70">
+          <span style={{ color: chColor(h) }}>{pairs.length === 1 ? `ch${h}` : h}</span>
+          <span className="text-gray-400">→</span>
+          <span style={{ color: chColor(t) }}>{pairs.length === 1 ? `ch${t}` : t}</span>
         </span>
-      </div>
-    </div>
+      ))}
+    </span>
   );
 }
 
