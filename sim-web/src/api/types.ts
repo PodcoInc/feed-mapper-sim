@@ -231,6 +231,8 @@ export interface Expected {
   head?: VerdictEnd;
   pairs?: [number, number][];
   why: string;
+  /** Cannot be told apart: the heads (terminal ids) with the same current. */
+  alike?: string[];
   /** A match whose load did not change during the capture: cannot tell is right too. */
   either?: boolean;
 }

@@ -32,6 +32,9 @@ type Expected struct {
 	Pairs [][2]int `json:"pairs,omitempty"`
 	// Why, in a few words (also what a written expectation says).
 	Why string `json:"why"`
+	// Alike: a tail that cannot be told apart: the heads (end ids) whose
+	// current is the same as its own.
+	Alike []string `json:"alike,omitempty"`
 	// Either: the tail's load and another line's of the run stayed level for
 	// a quarter of the capture: the server may line them up there, where
 	// nothing tells them apart, so cannot tell is right too.
@@ -85,6 +88,7 @@ type one struct {
 	pairs  [][2]int
 	why    string
 	either bool
+	alike  []string
 }
 
 func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
@@ -112,7 +116,7 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 	if c.Clamp != nil && (c.Assigned == nil || *c.Clamp != *c.Assigned) {
 		mistake = fmt.Sprintf(" (installation mistake: clamped on %s L%d)", c.Clamp.Terminal, c.Clamp.Slot)
 	}
-	var unknownHeads, twinHeads, twinsOnHeads []string
+	var unknownHeads, twinHeads, twinIDs []string
 	// Another line of the run (a head's, or another tail's) with a level
 	// stretch too: the server may line the two up there.
 	flatOther := false
@@ -133,9 +137,7 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 			flatOther = flatOther || hc.Flat
 			if slices.Contains(c.Twins, hc.Line.Key) && !slices.Contains(twinHeads, e.Name) {
 				twinHeads = append(twinHeads, e.Name)
-				if !slices.Contains(twinsOnHeads, hc.Line.Name) {
-					twinsOnHeads = append(twinsOnHeads, hc.Line.Name)
-				}
+				twinIDs = append(twinIDs, e.ID)
 			}
 			continue
 		}
@@ -182,7 +184,7 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 		}
 	}
 	if len(twinHeads) > 0 {
-		return one{kind: ExpectInconclusive, why: fmt.Sprintf("same current as on %s%s", few(twinHeads), mistake)}
+		return one{kind: ExpectInconclusive, why: fmt.Sprintf("same current as on %s%s", few(twinHeads), mistake), alike: twinIDs}
 	}
 	switch len(heads) {
 	case 0:
@@ -212,7 +214,7 @@ func expectEnd(chs []chRef, rc runChannels, recs map[string]Record) Expected {
 	for _, kind := range []string{ExpectUnknown, ExpectInconclusive} {
 		for i, o := range list {
 			if o.kind == kind {
-				return Expected{Kind: kind, Why: label(chs[i], len(chs)) + o.why}
+				return Expected{Kind: kind, Why: label(chs[i], len(chs)) + o.why, Alike: o.alike}
 			}
 		}
 	}

@@ -271,3 +271,10 @@ func TestMinAmps(t *testing.T) {
 		t.Fatalf("min_amps 1 A: %s", v.Expected.Kind)
 	}
 }
+
+func TestTwinNamesItsHeads(t *testing.T) {
+	v := judgeOne(t, runJSON(t, 1, "inconclusive", "", nil), rec(h1, on("F1")), rec(h2, on("F2")), rec(t1, twin("F3", "F1")))
+	if v.Expected.Kind != ExpectInconclusive || len(v.Expected.Alike) != 1 || v.Expected.Why != "same current as on CB-1" {
+		t.Fatalf("%+v", v.Expected)
+	}
+}

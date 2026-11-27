@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
-import type { Instance, ListedSource, SimDevice, Site, Slot, Terminal } from '../../api/types';
-import { Badge, Button, Card, ErrorBanner, inputClass, Toggle } from '../../components/ui';
+import type { Expected, Instance, ListedSource, SimDevice, Site, Slot, Terminal } from '../../api/types';
+import { Badge, Button, Card, ErrorBanner, inputClass, Toggle, toneClasses } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
 import { Spark as SourceSpark } from '../sources/Scopes';
 import { loadWord, loadWords, useTrend } from '../sources/trend';
@@ -159,12 +160,49 @@ const TailIcon = () => (
   </svg>
 );
 
+/** What a run should find for a tail, in a word or two: the groups the answer key is counted by. */
+export const expectedGroup = (e: Expected) =>
+  e.kind === 'match' ? 'match' : e.kind === 'no_match' ? 'no match' : e.kind === 'inconclusive' ? (e.why.includes('no current') ? 'no current' : 'cannot tell') : 'cannot judge';
+export const expectedTone = (g: string): 'success' | 'warning' | 'gray' => (g === 'match' ? 'success' : g === 'cannot tell' ? 'warning' : 'gray');
+const expectedText = (e: Expected) => {
+  if (e.kind !== 'match') return expectedGroup(e);
+  const p = e.pairs ?? [];
+  const show = p.length > 1 || p.some(([a, b]) => a !== b);
+  return `→ ${e.head?.name ?? '?'}${show ? ` (${p.map(([a, b]) => `${a}→${b}`).join(', ')})` : ''}`;
+};
+/** How a block shows in a lit-up answer: on its path, with the same current as it (alike), or not lit. */
+type Mark = 'ok' | 'warn' | 'alike' | 'on';
+const markClass = (m: Mark | undefined, dim: boolean) =>
+  m === 'ok'
+    ? 'ring-2 ring-success-500'
+    : m === 'warn'
+      ? 'ring-2 ring-warning-500'
+      : m === 'alike'
+        ? 'outline-2 outline-offset-2 outline-dashed outline-warning-500'
+        : m === 'on' || !dim
+          ? ''
+          : 'opacity-20';
+
 export function Workspace({ site, sources, devices, onSaved }: { site: Site; sources: ListedSource[]; devices: SimDevice[]; onSaved: (s: Site) => void }) {
   const confirm = useConfirm();
   const [raw, setWs] = useState<WS>({ instances: site.instances, terminals: site.terminals });
   // The canvas's width: where the lanes are.
   const [cw, setCw] = useState(900);
   const [sel, setSel] = useState<Sel>(null);
+  // The answer key on the canvas: one tail's answer lit up, or every tail with one kind of answer
+  // (?expected=, as the Summary links here).
+  const [params, setParams] = useSearchParams();
+  const only = params.get('expected');
+  const setOnly = (g: string | null) =>
+    setParams(
+      (p) => {
+        if (g) p.set('expected', g);
+        else p.delete('expected');
+        return p;
+      },
+      { replace: true },
+    );
+  const [why, setWhy] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -494,6 +532,9 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       } else if (mod && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         redo();
+      } else if (e.key === 'Escape') {
+        setWhy(null);
+        setOnly(null);
       } else if (e.key === 'Delete' || e.key === 'Backspace') remove();
     };
     window.addEventListener('keydown', key);
@@ -531,6 +572,52 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     return pairs;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, wires.map((w) => w.key + w.inst + w.cond).join()]);
+  // The answer key: each tail's, its counts, and what to light up.
+  const answers = useMemo(() => new Map((site.answers ?? []).map((a) => [a.terminal, a.expected])), [site.answers]);
+  const counts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of answers.values()) m.set(expectedGroup(e), (m.get(expectedGroup(e)) ?? 0) + 1);
+    return m;
+  }, [answers]);
+  const marks = useMemo(() => {
+    const tails = why ? [why] : only ? [...answers.entries()].filter(([, e]) => expectedGroup(e) === only).map(([t]) => t) : [];
+    if (tails.length === 0) return null;
+    const terms = new Map<string, Mark>();
+    const insts = new Map<string, Mark>();
+    const linesOf = (t: Terminal) => t.slots.flatMap((s) => (s.instance ? [s.instance] : []));
+    const headsOn = (ids: string[]) => ws.terminals.filter((h) => h.side === 'head' && linesOf(h).some((i) => ids.includes(i)));
+    for (const id of tails) {
+      const t = ws.terminals.find((x) => x.id === id);
+      const e = answers.get(id);
+      if (!t || !e) continue;
+      // One tail: green on a match, orange when it cannot be told apart (and its look-alikes dashed).
+      const m: Mark = !why ? 'on' : e.kind === 'match' ? 'ok' : expectedGroup(e) === 'cannot tell' ? 'warn' : 'on';
+      const own = linesOf(t);
+      terms.set(id, m);
+      for (const i of own) insts.set(i, m);
+      for (const h of headsOn(own)) terms.set(h.id, m);
+      for (const hid of e.alike ?? []) {
+        if (!terms.has(hid)) terms.set(hid, why ? 'alike' : 'on');
+        const h = ws.terminals.find((x) => x.id === hid);
+        for (const i of h ? linesOf(h) : []) if (!insts.has(i)) insts.set(i, why ? 'alike' : 'on');
+      }
+    }
+    return { terms, insts };
+  }, [why, only, answers, ws.terminals]);
+  // Lines with the same current, in groups: ≡A, ≡B, … on each (top to bottom).
+  const alikeGroup = useMemo(() => {
+    const m = new Map<string, string>();
+    let n = 0;
+    for (const i of [...ws.instances].sort((a, b) => a.y - b.y)) {
+      const tw = trend.get(i.id)?.twins ?? [];
+      if (tw.length === 0 || m.has(i.id)) continue;
+      const name = n < 26 ? String.fromCharCode(65 + n) : `${String.fromCharCode(65 + Math.floor(n / 26) - 1)}${String.fromCharCode(65 + (n % 26))}`;
+      n++;
+      m.set(i.id, name);
+      for (const o of tw) if (!m.has(o)) m.set(o, name);
+    }
+    return m;
+  }, [ws.instances, trend]);
   const height = Math.max(560, ...ws.terminals.map((t) => t.y + termH(t) + 60), ...ws.instances.map((i) => i.y + instH(phases(i)) + 60));
   /** From a plug of the instance: the right one (towards the tails), the left one (left: towards the heads), or a phase's. */
   const startConnect = (e: React.PointerEvent, i: Instance, conductor: number | null, left = false) => {
@@ -569,6 +656,28 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                 if (el && y !== undefined) el.scrollTo({ top: Math.max(0, y - el.clientHeight / 3), behavior: 'smooth' });
               }}
             />
+            {counts.size > 0 && (
+              <span className="flex flex-wrap items-center gap-1.5" title="What a run with every head and only that tail should find">
+                <span className="text-xs text-gray-500 dark:text-gray-400">Expected:</span>
+                {[...counts.entries()].map(([g, n]) => (
+                  <button
+                    key={g}
+                    type="button"
+                    className={['cursor-pointer rounded-full', only === g ? 'ring-2 ring-brand-500' : ''].join(' ')}
+                    title={only === g ? 'Show every tail again' : `Light up the tails that should find: ${g}`}
+                    onClick={() => {
+                      setWhy(null);
+                      setSel(null);
+                      setOnly(only === g ? null : g);
+                    }}
+                  >
+                    <Badge tone={expectedTone(g)}>
+                      {n} {g}
+                    </Badge>
+                  </button>
+                ))}
+              </span>
+            )}
             <span className="flex-1" />
             <label className="flex cursor-pointer items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300" title="Smaller blocks, closer together: more cables on a screen">
               <input
@@ -608,13 +717,18 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                 height,
               }}
               onPointerDown={(e) => {
-                if (e.target === canvas.current) setSel(null);
+                if (e.target === canvas.current) {
+                  setSel(null);
+                  setWhy(null);
+                }
               }}
             >
               <Lanes width={cw} dragging={drag?.mode === 'new' ? drag.what : null} />
               <svg className="pointer-events-none absolute inset-0 h-full w-full">
                 {wires.map((w) => {
-                  const on = lit?.has(`${w.inst}/${w.cond}`);
+                  const lin = marks ? marks.terms.has(w.t) && marks.insts.has(w.inst) : lit?.has(`${w.inst}/${w.cond}`);
+                  const on = Boolean(lin);
+                  const fade = marks ? (on ? 1 : 0.12) : lit ? (on ? 1 : 0.45) : 0.85;
                   return (
                     <g key={w.key}>
                       <path
@@ -622,8 +736,8 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                         fill="none"
                         stroke={w.color}
                         strokeWidth={sel?.wire && sel.wire.t === w.t && sel.wire.k === w.k ? 5.5 : on ? 3 : 2}
-                        strokeDasharray={w.on ? undefined : '5 4'}
-                        opacity={lit ? (on ? 1 : 0.45) : 0.85}
+                        strokeDasharray={w.on && marks?.terms.get(w.t) !== 'alike' ? undefined : '5 4'}
+                        opacity={fade}
                       />
                       {/* A wide invisible stroke to click: selects the line (that phase of it). */}
                       <path
@@ -652,6 +766,13 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   inst={inst}
                   phases={phases}
                   hot={drag?.mode === 'connect'}
+                  expected={answers.get(t.id)}
+                  mark={marks?.terms.get(t.id)}
+                  dim={Boolean(marks)}
+                  onExpected={() => {
+                    setSel(null);
+                    setWhy(why === t.id ? null : t.id);
+                  }}
                   onPointerDown={(e, slot) => {
                     e.preventDefault();
                     setDrag({ mode: 'move', kind: 'terminal', id: t.id, sx: e.clientX, sy: e.clientY, ox: t.x, oy: t.y, moved: false, slot, st: scroller.current?.scrollTop ?? 0 });
@@ -667,6 +788,9 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   rms={trend.get(i.id)?.rms}
                   warnings={lineWarnings(ws, i, phases(i))}
                   selected={sel?.kind === 'instance' && sel.id === i.id}
+                  mark={marks?.insts.get(i.id)}
+                  dim={Boolean(marks)}
+                  alike={alikeGroup.get(i.id)}
                   onPointerDown={(e) => {
                     e.preventDefault();
                     setDrag({ mode: 'move', kind: 'instance', id: i.id, sx: e.clientX, sy: e.clientY, ox: i.x, oy: i.y, moved: false, st: scroller.current?.scrollTop ?? 0 });
@@ -674,6 +798,26 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   onPlug={(e, c, left) => startConnect(e, i, c, left)}
                 />
               ))}
+              {(() => {
+                const t = why ? term(why) : undefined;
+                const e = why ? answers.get(why) : undefined;
+                if (!t || !e) return null;
+                const g = expectedGroup(e);
+                return (
+                  <div
+                    className={[
+                      'pointer-events-none absolute z-20 max-w-[260px] -translate-x-full rounded-lg border bg-white px-2.5 py-1.5 text-xs shadow-lg dark:bg-gray-900',
+                      g === 'match' ? 'border-success-500' : g === 'cannot tell' ? 'border-warning-500' : 'border-gray-400',
+                    ].join(' ')}
+                    style={{ left: t.x - 10, top: t.y }}
+                  >
+                    <b className={g === 'match' ? 'text-success-600 dark:text-success-400' : g === 'cannot tell' ? 'text-warning-600 dark:text-warning-400' : ''}>
+                      {t.id}: {expectedText(e)}
+                    </b>
+                    <div className="text-gray-600 dark:text-gray-300">{e.why}</div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -1177,6 +1321,10 @@ function TerminalNode({
   inst,
   phases,
   hot,
+  expected,
+  mark,
+  dim,
+  onExpected,
   onPointerDown,
   onClear,
 }: {
@@ -1185,6 +1333,11 @@ function TerminalNode({
   inst: (id: string) => Instance | undefined;
   phases: (i: Instance) => number;
   hot: boolean;
+  /** A tail's answer key: a tag in its title bar; clicking it lights up why. */
+  expected?: Expected;
+  mark?: Mark;
+  dim: boolean;
+  onExpected: () => void;
   onPointerDown: (e: React.PointerEvent, slot?: number) => void;
   onClear: (k: number) => void;
 }) {
@@ -1195,19 +1348,36 @@ function TerminalNode({
       className={[
         'absolute cursor-move touch-none select-none bg-white text-xs dark:bg-gray-900',
         head ? 'rounded border border-gray-300 border-l-[5px] border-l-brand-500 dark:border-gray-700' : 'rounded-2xl border-[1.5px] border-warning-500',
-        sel ? 'ring-2 ring-brand-500' : '',
+        sel ? 'ring-2 ring-brand-500' : markClass(mark, dim),
+        'transition-opacity',
       ].join(' ')}
       style={{ left: t.x, top: t.y, width: TW, height: termH(t) }}
       onPointerDown={(e) => onPointerDown(e)}
     >
       <div className={['flex items-center gap-1.5 px-2', head ? 'bg-brand-500/10' : 'rounded-t-2xl bg-warning-500/10'].join(' ')} style={{ height: TH }}>
         {head ? <HeadIcon /> : <TailIcon />}
-        <b className="truncate text-[13px]" title={t.name !== t.id ? t.name : undefined}>
+        <b className="max-w-[65%] shrink-0 truncate text-[13px]" title={t.name !== t.id ? t.name : undefined}>
           {t.id}
         </b>
-        <span className="ml-auto shrink-0 text-[11px] text-gray-500">
-          {t.side} · {t.channels} ch
-        </span>
+        {expected ? (
+          <button
+            type="button"
+            className="ml-auto min-w-0 cursor-pointer"
+            title={`${expectedText(expected)}: ${expected.why} (click: show it)`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onExpected();
+            }}
+          >
+            <span className={['block truncate rounded-full px-1.5 text-[11px] leading-[18px] font-semibold', toneClasses[expectedTone(expectedGroup(expected))]].join(' ')}>
+              {expectedText(expected)}
+            </span>
+          </button>
+        ) : (
+          <span className="ml-auto shrink-0 text-[11px] text-gray-500">
+            {t.side} · {t.channels} ch
+          </span>
+        )}
       </div>
       <div className="flex flex-col px-1.5 pt-1.5" style={{ gap: SG }}>
         {t.slots.map((s, k) => {
@@ -1269,10 +1439,17 @@ function InstanceNode({
   rms,
   warnings,
   selected,
+  mark,
+  dim,
+  alike,
   onPointerDown,
   onPlug,
 }: {
   i: Instance;
+  mark?: Mark;
+  dim: boolean;
+  /** Its group of lines with the same current (≡A), if any. */
+  alike?: string;
   source: ListedSource | undefined;
   /** Its real current, one list per conductor (the last 10 s are drawn). */
   rms?: number[][];
@@ -1285,7 +1462,11 @@ function InstanceNode({
   const n = source?.phases ?? 1;
   return (
     <div
-      className={['absolute cursor-move touch-none select-none rounded-2xl border-2 bg-white text-xs dark:bg-gray-900', i.on ? '' : 'border-dashed opacity-60', selected ? 'ring-2 ring-brand-500' : ''].join(' ')}
+      className={[
+        'absolute cursor-move touch-none select-none rounded-2xl border-2 bg-white text-xs transition-opacity dark:bg-gray-900',
+        i.on ? '' : 'border-dashed opacity-60',
+        selected ? 'ring-2 ring-brand-500' : markClass(mark, dim),
+      ].join(' ')}
       style={{ left: i.x, top: i.y, width: IW, height: instH(n), borderColor: i.color }}
       onPointerDown={onPointerDown}
     >
@@ -1301,6 +1482,11 @@ function InstanceNode({
         {source && <KindIcon source={source} />}
         <b className="truncate">{i.source}</b>
         <span className="shrink-0">#{i.n}</span>
+        {alike && (
+          <span className="shrink-0 font-mono text-[10px] text-gray-500 dark:text-gray-400" title={`Same current as the other ≡${alike}: runs cannot tell them apart`}>
+            ≡{alike}
+          </span>
+        )}
         {!source && <Badge tone="error">no source</Badge>}
         {n === 1 && <span className="ml-auto h-4 w-12 shrink-0">{rms && <MiniCurve rms={rms.map((l) => l.slice(-MINI_POINTS))} color={i.color} />}</span>}
       </div>
@@ -1609,72 +1795,34 @@ function InstanceEditor({
 }
 
 /** What a run should find for each tail of the site (shown on its Summary). */
+/** The answer key in one line (Summary): counts per kind; each opens the Workspace with those tails lit up. */
 export function AnswerKey({ site }: { site: Site }) {
-  const [open, setOpen] = useState(false);
-  const [only, setOnly] = useState<string | null>(null);
+  const [, setParams] = useSearchParams();
   const answers = site.answers ?? [];
-  type E = NonNullable<Site['answers']>[number]['expected'];
-  const group = (e: E) =>
-    e.kind === 'match' ? 'match' : e.kind === 'no_match' ? 'no match' : e.kind === 'inconclusive' ? (e.why.includes('no current') ? 'no current' : 'cannot be told apart') : 'cannot judge';
-  const tone = (g: string) => (g === 'match' ? 'success' : g === 'cannot be told apart' ? 'warning' : 'gray');
-  const text = (e: E) => {
-    if (e.kind !== 'match') return group(e);
-    const p = e.pairs ?? [];
-    const show = p.length > 1 || p.some(([a, b]) => a !== b);
-    return `${e.head?.name ?? '?'}${show ? ` (${p.map(([a, b]) => `${a}→${b}`).join(', ')})` : ''}`;
-  };
   const counts = new Map<string, number>();
-  for (const a of answers) counts.set(group(a.expected), (counts.get(group(a.expected)) ?? 0) + 1);
-  const shown = answers.filter((a) => !only || group(a.expected) === only);
+  for (const a of answers) counts.set(expectedGroup(a.expected), (counts.get(expectedGroup(a.expected)) ?? 0) + 1);
+  const open = (g?: string) => setParams(g ? { tab: 'workspace', expected: g } : { tab: 'workspace' });
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
-      <div className="flex flex-wrap items-center gap-2 px-5 py-3">
-        <button type="button" className="flex cursor-pointer items-center gap-2 font-medium" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <span className="w-3 text-xs text-gray-500">{open ? '▾' : '▸'}</span>
-          What a run should find
-        </button>
-        {answers.length === 0 ? (
-          <span className="text-xs text-gray-500 dark:text-gray-400">no tails yet</span>
-        ) : (
-          <>
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              {answers.length} tail{answers.length === 1 ? '' : 's'}:
-            </span>
-            {[...counts.entries()].map(([g, n]) => (
-              <button
-                key={g}
-                type="button"
-                title={only === g ? 'Show every tail' : `Show only: ${g}`}
-                className={['cursor-pointer rounded-full', only === g ? 'ring-2 ring-brand-500' : ''].join(' ')}
-                onClick={() => {
-                  setOnly(only === g ? null : g);
-                  setOpen(true);
-                }}
-              >
-                <Badge tone={tone(g)}>
-                  {n} {g}
-                </Badge>
-              </button>
-            ))}
-          </>
-        )}
-      </div>
-      {open && shown.length > 0 && (
-        <div className="border-t border-gray-100 px-5 py-2 dark:border-gray-800">
-          <table className="w-full text-sm">
-            <tbody>
-              {shown.map((a) => (
-                <tr key={a.terminal} className="border-t border-gray-100 align-top first:border-t-0 dark:border-gray-800">
-                  <td className="py-1.5 pr-3 font-medium whitespace-nowrap">{a.terminal}</td>
-                  <td className="py-1.5 pr-3 whitespace-nowrap">
-                    <Badge tone={tone(group(a.expected))}>{text(a.expected)}</Badge>
-                  </td>
-                  <td className="w-full py-1.5 text-xs text-gray-600 dark:text-gray-300">{a.expected.why}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+    <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-200 bg-white px-5 py-3 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+      <span className="font-medium">What a run should find</span>
+      {answers.length === 0 ? (
+        <span className="text-xs text-gray-500 dark:text-gray-400">no tails yet</span>
+      ) : (
+        <>
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            {answers.length} tail{answers.length === 1 ? '' : 's'}:
+          </span>
+          {[...counts.entries()].map(([g, n]) => (
+            <button key={g} type="button" className="cursor-pointer" title={`See them in the workspace: ${g}`} onClick={() => open(g)}>
+              <Badge tone={expectedTone(g)}>
+                {n} {g}
+              </Badge>
+            </button>
+          ))}
+          <button type="button" className="ml-auto cursor-pointer text-xs text-brand-600 hover:underline dark:text-brand-400" onClick={() => open()}>
+            see it in the workspace →
+          </button>
+        </>
       )}
     </div>
   );
