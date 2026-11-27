@@ -8,6 +8,7 @@ import { appBase } from '../../app/results';
 import { endBox, idleBox } from '../../app/cableEnd';
 import { type Conn, useDomain } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
+import { SiteHeader } from '../../app/SiteHeader';
 import { HeadIcon, TailIcon } from '../site/Workspace';
 import { Badge, Button, ErrorBanner, Toggle } from '../../components/ui';
 
@@ -79,23 +80,7 @@ export default function SitePage() {
   useTokenRenewed(d.reconnect);
   return (
     <div className="mx-auto max-w-xl pb-40">
-      <div className="mb-3 flex items-end gap-3">
-        <div className="min-w-0">
-          <h1 className="truncate text-xl font-semibold text-gray-900 dark:text-white">{state?.domain.name ?? siteRec?.name ?? site}</h1>
-          <div className="text-xs text-gray-500 dark:text-gray-400">
-            {site} · {ends.length} cable end{ends.length === 1 ? '' : 's'}
-          </div>
-        </div>
-        <ConnBadge conn={d.conn} />
-        <span className="ml-auto flex gap-3 text-sm">
-          <Link to={`${base}/runs`} className="text-brand-600 hover:underline dark:text-brand-400">
-            Runs
-          </Link>
-          <Link to={`${base}/results`} className="text-brand-600 hover:underline dark:text-brand-400">
-            Results
-          </Link>
-        </span>
-      </div>
+      <SiteHeader user={user} site={site} tab="map" badge={<ConnBadge conn={d.conn} />} refresh={results} />
 
       {error && (
         <div className="mb-3">
@@ -298,35 +283,25 @@ function SiteBoard({
           <b className="truncate text-sm">{e.name}</b>
           {issues.length > 0 && <span className="text-warning-500">⚠</span>}
           {r && (r.status === 'inconclusive' || r.status === 'no_match') && (
-            <span className={['shrink-0 rounded-full px-1.5 text-[10px] font-semibold', r.status === 'inconclusive' ? 'bg-warning-500/20 text-warning-600 dark:text-warning-400' : 'bg-gray-500/20'].join(' ')}>
+            <span className={['ml-auto shrink-0 rounded-full px-1.5 text-[10px] font-semibold', r.status === 'inconclusive' ? 'bg-warning-500/20 text-warning-600 dark:text-warning-400' : 'bg-gray-500/20'].join(' ')}>
               {r.status === 'inconclusive' ? 'cannot tell' : r.how ? 'not connected' : 'no match'}
             </span>
           )}
-          {/* The mark: this cable end has a device, and whether the device is online. */}
-          <span
-            className={[
-              'ml-auto flex max-w-[60%] shrink-0 items-center gap-1 truncate rounded-full px-2 text-[11px] font-semibold',
-              dev?.online ? 'bg-success-600 text-white' : 'bg-gray-400 text-white dark:bg-gray-600',
-            ].join(' ')}
-            title={`Device ${dev?.name ?? ''} ${e.end.device_id}: ${dev?.online ? 'online' : 'offline'}`}
-          >
-            <span className={['h-1.5 w-1.5 shrink-0 rounded-full', dev?.online ? 'bg-white' : 'border border-white'].join(' ')} />
-            <span className="truncate">{dev?.name ?? e.end.device_id.slice(-5)}</span>
-            {!dev?.online && <span className="font-normal">· offline</span>}
-          </span>
         </div>
         <div className="px-2.5 pt-0.5 pb-1.5">
-          {e.side === 'tail' && <div className="text-[11px] text-gray-600 dark:text-gray-300">{other ? `${e.end.user?.name ?? e.end.user?.id}'s tail` : 'your tail'}</div>}
-          <div className="mt-0.5 flex flex-wrap gap-x-2.5 font-mono text-xs">
-            {e.end.channels.map((c) => {
-              const a = dev?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null;
-              return (
-                <span key={c.channel} style={{ color: chColor(c.channel) }}>
-                  ch{c.channel} <span className="text-gray-800 dark:text-gray-100">{a === null ? '—' : `${a.toFixed(1)} A`}</span>
-                </span>
-              );
-            })}
+          {/* The device on it, and whether it is online; a tail also says whose it is. */}
+          <div
+            className="flex items-center gap-1 truncate text-[11px] text-gray-600 dark:text-gray-300"
+            title={`Device ${dev?.name ?? ''} ${e.end.device_id}: ${dev?.online ? 'online' : 'offline'}`}
+          >
+            <span className={['h-1.5 w-1.5 shrink-0 rounded-full', dev?.online ? 'bg-success-500' : 'border border-gray-400'].join(' ')} />
+            <span className="truncate">
+              {dev?.name ?? e.end.device_id.slice(-5)}
+              {!dev?.online && ' · offline'}
+              {e.side === 'tail' && (other ? ` · ${e.end.user?.name ?? e.end.user?.id}` : ' · yours')}
+            </span>
           </div>
+          <Amps chans={e.end.channels.map((c) => ({ ch: c.channel, a: dev?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))} />
         </div>
       </button>
     );
@@ -334,7 +309,7 @@ function SiteBoard({
 
   return (
     <div>
-      <div ref={boardRef} className="relative grid grid-cols-[1fr_44px_1fr]">
+      <div ref={boardRef} className="relative grid grid-cols-[minmax(0,1fr)_28px_minmax(0,1fr)]">
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
           {lines.map((l) => {
             const h = geo.at.get(l.head);
@@ -385,6 +360,27 @@ function SiteBoard({
           </span>
         )}
       </div>
+    </div>
+  );
+}
+
+/** A cable end's currents: "ch1 23.8 A" for one channel; for more, the values in their channel colours on one line. */
+function Amps({ chans }: { chans: { ch: number; a: number | null }[] }) {
+  const v = (a: number | null) => (a === null ? '—' : a.toFixed(1));
+  if (chans.length === 1)
+    return (
+      <div className="mt-0.5 font-mono text-xs">
+        <span style={{ color: chColor(chans[0].ch) }}>ch{chans[0].ch}</span> <span className="text-gray-800 dark:text-gray-100">{v(chans[0].a)} A</span>
+      </div>
+    );
+  return (
+    <div className="mt-0.5 truncate font-mono text-[11px]" title={chans.map((c) => `ch${c.ch} ${v(c.a)} A`).join(' · ')}>
+      {chans.map((c) => (
+        <span key={c.ch} className="mr-1.5" style={{ color: chColor(c.ch) }}>
+          {v(c.a)}
+        </span>
+      ))}
+      <span className="text-gray-800 dark:text-gray-100">A</span>
     </div>
   );
 }

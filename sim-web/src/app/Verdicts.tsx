@@ -30,6 +30,13 @@ export function VerdictBadge({ v }: { v: VerdictKind }) {
   );
 }
 
+/** Non-zero counts in one line, wrong answers first: "1 wrong answer · 3 correct". */
+export function verdictLine(counts: Partial<Record<VerdictKind, number>>): string {
+  return VERDICTS.filter((k) => (counts[k] ?? 0) > 0)
+    .map((k) => `${counts[k]} ${LABEL[k]}`)
+    .join(' · ');
+}
+
 /** Non-zero counts as badges; wrong answers first. */
 export function VerdictCounts({ counts }: { counts: Partial<Record<VerdictKind, number>> }) {
   const shown = VERDICTS.filter((k) => (counts[k] ?? 0) > 0);
