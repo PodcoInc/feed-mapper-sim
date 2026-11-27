@@ -7,7 +7,7 @@ import { chColor } from '../../app/channels';
 import { appBase } from '../../app/results';
 import { endBox, idleBox } from '../../app/cableEnd';
 import { type Conn, useDomain } from '../../app/useDomain';
-import { UserBar } from '../../app/UserBar';
+import { useTokenRenewed } from '../../app/UserBar';
 import { HeadIcon, TailIcon } from '../site/Workspace';
 import { Badge, Button, ErrorBanner, Toggle } from '../../components/ui';
 
@@ -76,9 +76,9 @@ export default function SitePage() {
     }
   };
 
+  useTokenRenewed(d.reconnect);
   return (
     <div className="mx-auto max-w-xl pb-40">
-      <UserBar user={user} onRenewed={d.reconnect} />
       <div className="mb-3 flex items-end gap-3">
         <div className="min-w-0">
           <h1 className="truncate text-xl font-semibold text-gray-900 dark:text-white">{state?.domain.name ?? siteRec?.name ?? site}</h1>

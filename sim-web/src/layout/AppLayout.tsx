@@ -1,6 +1,5 @@
-import { Link, Outlet, useNavigate, useParams } from 'react-router-dom';
-import { sim } from '../api/client';
-import { useAppUser } from '../app/UserBar';
+import { Link, Outlet, useParams } from 'react-router-dom';
+import { UserMenu } from '../app/UserBar';
 import { useSim } from '../context/SimContext';
 import { LoginPage } from '../pages/LoginPage';
 import { TraceDrawer } from '../trace/TraceDrawer';
@@ -26,7 +25,7 @@ export function AppLayout() {
         </Link>
         <span className="hidden text-xs text-gray-500 sm:inline dark:text-gray-400">the app, as a field user sees it</span>
         <div className="ml-auto flex items-center gap-2">
-          {user && <SignedIn user={user} />}
+          {user && <UserMenu user={user} />}
           <ThemeButton />
         </div>
       </header>
@@ -36,20 +35,3 @@ export function AppLayout() {
   );
 }
 
-function SignedIn({ user }: { user: string }) {
-  const { appUser } = useAppUser(user);
-  const nav = useNavigate();
-  return (
-    <span className="flex items-center gap-2 text-sm">
-      <span className="font-medium text-gray-800 dark:text-gray-100">{appUser?.name ?? user}</span>
-      <button
-        type="button"
-        className="cursor-pointer text-xs text-gray-500 hover:underline"
-        title="Sign out: the app's backend drops this user's token"
-        onClick={() => void sim.dropToken(user).finally(() => nav('/app'))}
-      >
-        Sign out
-      </button>
-    </span>
-  );
-}

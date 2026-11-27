@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { AppUser } from '../api/types';
 import { Badge, Button } from '../components/ui';
@@ -48,15 +48,38 @@ export function left(ms: number): string {
   return `${s} s`;
 }
 
+const RENEWED = 'sim:token-renewed';
+
+/** Runs `fn` after the user got a new token from the header menu (pages reconnect or reload). */
+export function useTokenRenewed(fn: () => void) {
+  useEffect(() => {
+    window.addEventListener(RENEWED, fn);
+    return () => window.removeEventListener(RENEWED, fn);
+  }, [fn]);
+}
+
 /**
- * Who this tab acts as, and their token (for every site): how long it has left, and a button to
- * get a new one (as the app's backend would).
+ * Who this tab acts as, in the top bar: the name and a dot for the token (green, orange in its
+ * last 2 min, red when gone). Tapping it opens the token's time left, Get a new token (as the
+ * app's backend would), Switch user and Sign out.
  */
-export function UserBar({ user, onRenewed }: { user: string; onRenewed?: () => void }) {
+export function UserMenu({ user }: { user: string }) {
   const { appUser, error, reload } = useAppUser(user);
   const now = useNow();
+  const nav = useNavigate();
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [renewError, setRenewError] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [open]);
 
   const renew = async () => {
     setBusy(true);
@@ -64,7 +87,7 @@ export function UserBar({ user, onRenewed }: { user: string; onRenewed?: () => v
     try {
       await sim.issueToken(user, {});
       await reload();
-      onRenewed?.();
+      window.dispatchEvent(new Event(RENEWED));
     } catch (e) {
       setRenewError(errorText(e));
     } finally {
@@ -74,31 +97,56 @@ export function UserBar({ user, onRenewed }: { user: string; onRenewed?: () => v
 
   const t = appUser?.token;
   const ms = t ? Date.parse(t.expires_at) - now : 0;
+  const bad = !!error || (appUser && !t) || (t && ms <= 0);
+  const dot = bad ? 'bg-error-500' : ms < 120000 ? 'bg-warning-500' : 'bg-success-500';
+  const short = !t ? 'no token' : ms <= 0 ? 'expired' : ms >= 3600000 ? `${Math.floor(ms / 3600000)} h` : ms >= 60000 ? `${Math.floor(ms / 60000)} min` : `${Math.floor(ms / 1000)} s`;
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-violet-200 bg-violet-50/60 px-4 py-2 text-sm dark:border-violet-500/30 dark:bg-violet-500/[0.07]">
-      <span className="text-gray-600 dark:text-gray-300">App user</span>
-      <span className="font-semibold text-gray-900 dark:text-white">
-        {appUser?.name ?? user} <span className="font-normal text-gray-500">({user})</span>
-      </span>
-      {error && <Badge tone="error">{error}</Badge>}
-      {appUser && !t && <Badge tone="error">no token</Badge>}
-      {t && (
-        <>
-          <Badge tone={ms <= 0 ? 'error' : ms < 120000 ? 'warning' : 'success'} title={`Expires at ${new Date(t.expires_at).toLocaleString()}`}>
-            token {ms <= 0 ? 'expired' : `${left(ms)} left`}
-          </Badge>
-          {t.auto_renew && <Badge tone="brand">auto renew</Badge>}
-        </>
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex cursor-pointer items-center gap-1.5 rounded-full border border-gray-200 px-2.5 py-1 text-sm hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-white/5"
+        title="App user and token"
+      >
+        <span className={['h-2 w-2 rounded-full', dot].join(' ')} />
+        <span className="font-medium text-gray-800 dark:text-gray-100">{appUser?.name ?? user}</span>
+        <span className={['text-xs', bad ? 'text-error-600 dark:text-error-400' : 'text-gray-500'].join(' ')}>{error ? 'error' : short}</span>
+        <span className="text-xs text-gray-400">▾</span>
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-30 mt-2 w-64 rounded-xl border border-gray-200 bg-white p-3 text-sm shadow-lg dark:border-gray-700 dark:bg-gray-900">
+          <div className="font-semibold text-gray-900 dark:text-white">
+            {appUser?.name ?? user} <span className="font-normal text-gray-500">({user})</span>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {error && <Badge tone="error">{error}</Badge>}
+            {appUser && !t && <Badge tone="error">no token</Badge>}
+            {t && (
+              <Badge tone={ms <= 0 ? 'error' : ms < 120000 ? 'warning' : 'success'} title={`Expires at ${new Date(t.expires_at).toLocaleString()}`}>
+                token {ms <= 0 ? 'expired' : `${left(ms)} left`}
+              </Badge>
+            )}
+            {t?.auto_renew && <Badge tone="brand">auto renew</Badge>}
+          </div>
+          {renewError && <p className="mt-2 text-xs text-error-600 dark:text-error-400">{renewError}</p>}
+          <Button size="xs" variant="soft" className="mt-3 w-full" loading={busy} onClick={() => void renew()}>
+            Get a new token
+          </Button>
+          <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-2 text-xs dark:border-gray-800">
+            <Link to="/app" className="text-brand-600 hover:underline dark:text-brand-400" onClick={() => setOpen(false)}>
+              Switch user
+            </Link>
+            <button
+              type="button"
+              className="cursor-pointer text-gray-500 hover:underline"
+              title="Sign out: the app's backend drops this user's token"
+              onClick={() => void sim.dropToken(user).finally(() => nav('/app'))}
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
       )}
-      <span className="ml-auto flex items-center gap-2">
-        {renewError && <span className="text-xs text-error-600 dark:text-error-400">{renewError}</span>}
-        <Button size="xs" variant="soft" loading={busy} onClick={() => void renew()}>
-          Get a new token
-        </Button>
-        <Link to="/app" className="text-xs text-brand-600 hover:underline dark:text-brand-400">
-          Switch user
-        </Link>
-      </span>
     </div>
   );
 }

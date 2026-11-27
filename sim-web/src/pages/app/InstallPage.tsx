@@ -9,7 +9,7 @@ import { appBase } from '../../app/results';
 import { endBox } from '../../app/cableEnd';
 import { useDomain } from '../../app/useDomain';
 import { HeadIcon, TailIcon } from '../site/Workspace';
-import { UserBar } from '../../app/UserBar';
+import { useTokenRenewed } from '../../app/UserBar';
 import { Badge, Button, Card, ErrorBanner, inputClass } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
 import { useSim } from '../../context/SimContext';
@@ -161,9 +161,9 @@ export default function InstallPage() {
   const simDev = simDevices.get(mac);
   const chosen = !!mac && !!assigned;
 
+  useTokenRenewed(d.reconnect);
   return (
     <div className="mx-auto max-w-xl space-y-4 pb-40">
-      <UserBar user={user} onRenewed={d.reconnect} />
       <div className="flex items-center gap-3">
         <Link to={back} className="text-2xl leading-none text-brand-600 dark:text-brand-400" title="Back to the site">
           ‹

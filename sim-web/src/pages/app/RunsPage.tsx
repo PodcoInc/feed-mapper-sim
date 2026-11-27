@@ -4,7 +4,7 @@ import { appApi, appErrorText, type RunSummary } from '../../api/app';
 import { sim } from '../../api/client';
 import type { VerdictKind, VerdictSummary } from '../../api/types';
 import { appBase, stateTone, when, who } from '../../app/results';
-import { UserBar } from '../../app/UserBar';
+import { useTokenRenewed } from '../../app/UserBar';
 import { VERDICTS, VerdictCounts } from '../../app/Verdicts';
 import { Badge, Button, Card, ErrorBanner, Spinner, Toggle } from '../../components/ui';
 
@@ -69,9 +69,9 @@ export default function RunsPage() {
     }
   };
 
+  useTokenRenewed(load);
   return (
     <div className="mx-auto max-w-5xl space-y-5">
-      <UserBar user={user} onRenewed={() => void load()} />
       <div className="flex flex-wrap items-center gap-3">
         <Link to={base} className="text-sm text-brand-600 hover:underline dark:text-brand-400">
           ← {site}

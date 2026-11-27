@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { appApi, appErrorText, type EndStatus, type HistoryEntry, type ResultDetail, type ResultList, type ResultRow } from '../../api/app';
 import { appBase, endLabel, pairsText, statusTone, when, who } from '../../app/results';
-import { UserBar } from '../../app/UserBar';
+import { useTokenRenewed } from '../../app/UserBar';
 import { Badge, Card, ErrorBanner, Spinner, Toggle } from '../../components/ui';
 
 const ORDER: EndStatus[] = ['matched', 'suggested', 'conflict', 'inconclusive', 'no_match', 'untested'];
@@ -34,9 +34,9 @@ export default function ResultsPage() {
 
   const base = appBase(user, site);
   const sides: ('head' | 'tail')[] = ['head', 'tail'];
+  useTokenRenewed(load);
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <UserBar user={user} onRenewed={() => void load()} />
       <div className="flex flex-wrap items-center gap-3">
         <Link to={base} className="text-sm text-brand-600 hover:underline dark:text-brand-400">
           ← {site}

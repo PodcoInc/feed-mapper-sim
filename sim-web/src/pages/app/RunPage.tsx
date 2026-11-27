@@ -5,7 +5,7 @@ import { VerdictCard } from '../../app/Verdicts';
 import { appBase, num, pairsText, who } from '../../app/results';
 import { RunRing } from '../../app/RunRing';
 import { useDomain } from '../../app/useDomain';
-import { UserBar } from '../../app/UserBar';
+import { useTokenRenewed } from '../../app/UserBar';
 import { Badge, Button, ErrorBanner, inputClass, Spinner } from '../../components/ui';
 import { useSim } from '../../context/SimContext';
 
@@ -91,9 +91,9 @@ export default function RunPage() {
   };
 
   const going = state && !['done', 'failed', 'cancelled'].includes(state);
+  useTokenRenewed(d.reconnect);
   return (
     <div className="mx-auto max-w-xl space-y-4 pb-40">
-      <UserBar user={user} onRenewed={d.reconnect} />
       <div className="flex items-center gap-3">
         <Link to={base} className="text-2xl leading-none text-brand-600 dark:text-brand-400" title="Back to the site">
           ‹
