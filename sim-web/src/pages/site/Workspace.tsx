@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
+import { endBox } from '../../app/cableEnd';
 import type { Expected, Instance, ListedSource, SimDevice, Site, Slot, Terminal } from '../../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Toggle, toneClasses } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
@@ -146,13 +147,13 @@ type Drag =
   | { mode: 'move'; kind: 'terminal' | 'instance'; id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean; slot?: number; st: number }
   | { mode: 'connect'; id: string; conductor: number | null; x: number; y: number; left?: boolean };
 
-const HeadIcon = () => (
+export const HeadIcon = () => (
   <svg width="14" height="16" viewBox="0 0 16 18" className="shrink-0">
     <rect x="1" y="1" width="14" height="16" rx="2" fill="none" stroke="#465fff" strokeWidth="1.5" />
     <rect x="5" y="4" width="6" height="5" rx="1" fill="#465fff" />
   </svg>
 );
-const TailIcon = () => (
+export const TailIcon = () => (
   <svg width="14" height="16" viewBox="0 0 16 18" className="shrink-0">
     <circle cx="8" cy="9" r="7" fill="none" stroke="#f79009" strokeWidth="1.5" />
     <rect x="5" y="6" width="2" height="5" fill="#f79009" />
@@ -1413,15 +1414,15 @@ function TerminalNode({
     <div
       data-term={t.id}
       className={[
-        'absolute cursor-move touch-none select-none bg-white text-xs dark:bg-gray-900',
-        head ? 'rounded border border-gray-300 border-l-[5px] border-l-brand-500 dark:border-gray-700' : 'rounded-2xl border-[1.5px] border-warning-500',
+        'absolute cursor-move touch-none select-none text-xs',
+        endBox(t.side),
         sel ? 'ring-2 ring-brand-500' : markClass(mark, dim),
         'transition-opacity',
       ].join(' ')}
       style={{ left: t.x, top: t.y, width: TW, height: termH(t) }}
       onPointerDown={(e) => onPointerDown(e)}
     >
-      <div className={['flex items-center gap-1.5 px-2', head ? 'bg-brand-500/10' : 'rounded-t-2xl bg-warning-500/10'].join(' ')} style={{ height: TH }}>
+      <div className="flex items-center gap-1.5 px-2" style={{ height: TH }}>
         {head ? <HeadIcon /> : <TailIcon />}
         <b className="max-w-[65%] shrink-0 truncate text-[13px]" title={t.name !== t.id ? t.name : undefined}>
           {t.id}

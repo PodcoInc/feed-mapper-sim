@@ -3,10 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { appErrorText, type CableEnd, type DeviceView, type Issue, type ResultRow } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
+import { chColor } from '../../app/channels';
 import { appBase } from '../../app/results';
+import { endBox, idleBox } from '../../app/cableEnd';
 import { type Conn, useDomain } from '../../app/useDomain';
 import { UserBar } from '../../app/UserBar';
-import { Badge, Button, ErrorBanner } from '../../components/ui';
+import { HeadIcon, TailIcon } from '../site/Workspace';
+import { Badge, Button, ErrorBanner, Toggle } from '../../components/ui';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
@@ -22,6 +25,9 @@ export default function SitePage() {
   const [results, setResults] = useState<ResultRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState<'all' | 'in' | 'out'>('all');
+  // Simulator: the real head ↔ tail wiring of the workspace drawn too (off: the app does not know it).
+  const [wiring, setWiring] = useState(false);
   const base = appBase(user, site);
 
   useEffect(() => {
@@ -45,6 +51,16 @@ export default function SitePage() {
   const mine = useMemo(() => (state?.devices ?? []).filter((x) => x.side === 'tail' && x.user?.id === user), [state, user]);
   const ends = useMemo(() => board(siteRec, state?.cable_ends ?? []), [siteRec, state]);
   const missing = ends.filter((e) => !e.end).length;
+  const headsIn = ends.filter((e) => e.end && e.side === 'head').length;
+  const tailsIn = ends.filter((e) => e.end && e.side === 'tail').length;
+  // Heads and tails on the same line of the workspace: what a run should find.
+  const actual = useMemo(() => {
+    const t = siteRec?.terminals ?? [];
+    const lines = (x: (typeof t)[number]) => new Set(x.slots.map((s) => s.instance).filter(Boolean));
+    return t
+      .filter((h) => h.side === 'head')
+      .flatMap((h) => t.filter((x) => x.side === 'tail' && [...lines(x)].some((i) => lines(h).has(i))).map((x) => ({ head: h.id, tail: x.id })));
+  }, [siteRec]);
 
   const run = async () => {
     setBusy(true);
@@ -104,8 +120,46 @@ export default function SitePage() {
           This site has no cable ends yet: lay them out in the simulator&apos;s workspace.
         </p>
       ) : (
+        <>
+          <div className="mb-3 flex items-center gap-3 rounded-xl bg-white px-3.5 py-2.5 shadow-sm dark:bg-gray-800/70">
+            <span className="shrink-0">
+              <b className="text-lg">{ends.length - missing}</b>
+              <span className="text-xs text-gray-500 dark:text-gray-400"> / {ends.length} installed</span>
+            </span>
+            <span className="flex h-2 flex-1 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700" title={`${headsIn} heads and ${tailsIn} tails have a device`}>
+              <span className="bg-brand-500" style={{ width: `${(headsIn / ends.length) * 100}%` }} />
+              <span className="bg-warning-500" style={{ width: `${(tailsIn / ends.length) * 100}%` }} />
+            </span>
+          </div>
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ['all', 'All'],
+                ['in', `Installed · ${ends.length - missing}`],
+                ['out', `Not installed · ${missing}`],
+              ] as const
+            ).map(([k, l]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setShow(k)}
+                className={[
+                  'cursor-pointer rounded-full border px-3 py-1 text-xs',
+                  show === k ? 'border-brand-500 bg-brand-500 text-white' : 'border-gray-300 hover:border-brand-400 dark:border-gray-600',
+                ].join(' ')}
+              >
+                {l}
+              </button>
+            ))}
+            <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400" title="The real wiring of the site's workspace: the app does not know it">
+              <Badge tone="violet">Simulator</Badge>
+              Actual wiring
+              <Toggle on={wiring} onChange={setWiring} label="Actual wiring" />
+            </label>
+          </div>
         <SiteBoard
-          ends={ends}
+          ends={ends.filter((e) => show === 'all' || (show === 'in' ? !!e.end : !e.end))}
+          actual={wiring ? actual : []}
           devices={state?.devices ?? []}
           warnings={state?.warnings ?? []}
           results={results}
@@ -114,6 +168,7 @@ export default function SitePage() {
             navigate(e.end ? `${base}/install?mac=${encodeURIComponent(e.end.device_id)}` : `${base}/install?end=${encodeURIComponent(e.id)}`)
           }
         />
+        </>
       )}
       <GeneralWarnings warnings={state?.warnings ?? []} />
 
@@ -126,9 +181,9 @@ export default function SitePage() {
             {runGoing
               ? 'Your run is going: open it above.'
               : mine.length === 0
-                ? 'Install a tail first: tap a dashed + on the right.'
+                ? 'Install a tail first: tap + Install on one on the right.'
                 : missing
-                  ? `${missing} cable end${missing === 1 ? '' : 's'} without a device: tap + to install`
+                  ? `${missing} cable end${missing === 1 ? '' : 's'} without a device`
                   : 'Every cable end has a device.'}
           </div>
         </div>
@@ -156,6 +211,7 @@ function board(site: Site | null, cableEnds: CableEnd[]): BoardEnd[] {
 
 function SiteBoard({
   ends,
+  actual,
   devices,
   warnings,
   results,
@@ -163,6 +219,8 @@ function SiteBoard({
   onOpen,
 }: {
   ends: BoardEnd[];
+  /** Simulator: the real wiring, head → tail, drawn under the results. */
+  actual: { head: string; tail: string }[];
   devices: DeviceView[];
   warnings: Issue[];
   results: ResultRow[];
@@ -191,7 +249,7 @@ function SiteBoard({
     });
     setGeo({ w: r0.width, h: r0.height, at });
   }, []);
-  useLayoutEffect(measure, [measure, ends, results, devices]);
+  useLayoutEffect(measure, [measure, ends, results, devices, actual]);
   useEffect(() => {
     const b = boardRef.current;
     if (!b) return;
@@ -204,7 +262,7 @@ function SiteBoard({
     const dev = e.end ? devices.find((x) => x.device_id === e.end!.device_id) : undefined;
     const issues = warnings.filter((w) => w.device_id && w.device_id === e.end?.device_id);
     const r = e.side === 'tail' ? rowOf.get(e.id) : undefined;
-    const amps = (e.end?.channels ?? []).map((c) => dev?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null);
+    const head = e.side === 'head';
     if (!e.end)
       return (
         <button
@@ -212,19 +270,17 @@ function SiteBoard({
           type="button"
           data-end={e.id}
           onClick={() => onOpen(e)}
-          className={[
-            'mb-2.5 block w-full cursor-pointer rounded-xl border-[1.5px] border-dashed px-3 py-2 text-left hover:bg-brand-50 dark:hover:bg-brand-500/10',
-            e.side === 'head' ? 'border-gray-300 dark:border-gray-600' : 'border-warning-400',
-          ].join(' ')}
+          className={`mb-2.5 block w-full cursor-pointer px-3 py-2 text-left shadow-sm hover:shadow-md ${idleBox(e.side)}`}
         >
-          <div className="flex items-center justify-between">
-            <b className="text-sm">{e.name}</b>
-            <span className="text-xl leading-none font-semibold text-brand-500">+</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-sm font-semibold text-gray-500 dark:text-gray-400">{e.name}</span>
+            <span className="ml-auto shrink-0 rounded-full border-[1.5px] border-brand-500 px-2 text-[11px] font-semibold text-brand-600 dark:text-brand-400">+ Install</span>
           </div>
-          <div className="text-[11px] text-gray-500 dark:text-gray-400">no device · tap to install</div>
+          <div className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">no device yet</div>
         </button>
       );
     const other = e.side === 'tail' && e.end.user && e.end.user.id !== user;
+    // As the site's workspace draws a terminal: a coloured title bar, then the device and its readings.
     return (
       <button
         key={e.id}
@@ -233,26 +289,44 @@ function SiteBoard({
         onClick={() => onOpen(e)}
         title={issues.map((w) => `${w.kind}${w.channels ? ` ch${w.channels.join(',')}` : ''}`).join('\n') || undefined}
         className={[
-          'mb-2.5 block w-full cursor-pointer rounded-xl bg-white px-3 py-2 text-left hover:shadow-md dark:bg-gray-900',
-          e.side === 'head' ? 'border border-l-[5px] border-gray-300 border-l-brand-500 dark:border-gray-700' : 'border-[1.5px] border-warning-500',
+          'mb-2.5 block w-full cursor-pointer overflow-hidden text-left shadow-sm hover:shadow-md',
+          endBox(e.side),
         ].join(' ')}
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 px-2.5 pt-1.5">
+          {head ? <HeadIcon /> : <TailIcon />}
           <b className="truncate text-sm">{e.name}</b>
           {issues.length > 0 && <span className="text-warning-500">⚠</span>}
-          <span className="ml-auto font-mono text-xs">{amps.map((a) => (a === null ? '—' : `${a.toFixed(1)} A`)).join(' · ')}</span>
-        </div>
-        <div className="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
-          <span className={['h-1.5 w-1.5 rounded-full', dev?.online ? 'bg-success-500' : 'bg-gray-400'].join(' ')} />
-          <span className="truncate">
-            {dev?.online ? 'online' : 'offline'}
-            {e.side === 'tail' ? (other ? ` · ${e.end.user?.name ?? e.end.user?.id}'s` : ' · yours') : ''}
-          </span>
           {r && (r.status === 'inconclusive' || r.status === 'no_match') && (
-            <span className={['ml-auto rounded-full px-1.5 font-semibold', r.status === 'inconclusive' ? 'bg-warning-500/15 text-warning-600 dark:text-warning-400' : 'bg-gray-500/15'].join(' ')}>
+            <span className={['shrink-0 rounded-full px-1.5 text-[10px] font-semibold', r.status === 'inconclusive' ? 'bg-warning-500/20 text-warning-600 dark:text-warning-400' : 'bg-gray-500/20'].join(' ')}>
               {r.status === 'inconclusive' ? 'cannot tell' : r.how ? 'not connected' : 'no match'}
             </span>
           )}
+          {/* The mark: this cable end has a device, and whether the device is online. */}
+          <span
+            className={[
+              'ml-auto flex max-w-[60%] shrink-0 items-center gap-1 truncate rounded-full px-2 text-[11px] font-semibold',
+              dev?.online ? 'bg-success-600 text-white' : 'bg-gray-400 text-white dark:bg-gray-600',
+            ].join(' ')}
+            title={`Device ${dev?.name ?? ''} ${e.end.device_id}: ${dev?.online ? 'online' : 'offline'}`}
+          >
+            <span className={['h-1.5 w-1.5 shrink-0 rounded-full', dev?.online ? 'bg-white' : 'border border-white'].join(' ')} />
+            <span className="truncate">{dev?.name ?? e.end.device_id.slice(-5)}</span>
+            {!dev?.online && <span className="font-normal">· offline</span>}
+          </span>
+        </div>
+        <div className="px-2.5 pt-0.5 pb-1.5">
+          {e.side === 'tail' && <div className="text-[11px] text-gray-600 dark:text-gray-300">{other ? `${e.end.user?.name ?? e.end.user?.id}'s tail` : 'your tail'}</div>}
+          <div className="mt-0.5 flex flex-wrap gap-x-2.5 font-mono text-xs">
+            {e.end.channels.map((c) => {
+              const a = dev?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null;
+              return (
+                <span key={c.channel} style={{ color: chColor(c.channel) }}>
+                  ch{c.channel} <span className="text-gray-800 dark:text-gray-100">{a === null ? '—' : `${a.toFixed(1)} A`}</span>
+                </span>
+              );
+            })}
+          </div>
         </div>
       </button>
     );
@@ -262,6 +336,14 @@ function SiteBoard({
     <div>
       <div ref={boardRef} className="relative grid grid-cols-[1fr_44px_1fr]">
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
+          {actual.map((l) => {
+            const h = geo.at.get(l.head);
+            const t = geo.at.get(l.tail);
+            if (!h || !t) return null;
+            const y1 = h.top + h.height / 2;
+            const y2 = t.top + t.height / 2;
+            return <path key={`a-${l.head}-${l.tail}`} d={`M${h.right},${y1} C${h.right + 30},${y1} ${t.left - 30},${y2} ${t.left},${y2}`} fill="none" stroke="#a48afb" strokeWidth={1.6} opacity={0.9} />;
+          })}
           {lines.map((l) => {
             const h = geo.at.get(l.head);
             const t = geo.at.get(l.tail);
@@ -297,7 +379,11 @@ function SiteBoard({
         <span>
           <span className="text-warning-500">┅</span> to check
         </span>
-        <span>+ no device yet</span>
+        {actual.length > 0 && (
+          <span>
+            <span style={{ color: '#a48afb' }}>─</span> actual wiring (simulator)
+          </span>
+        )}
       </div>
     </div>
   );

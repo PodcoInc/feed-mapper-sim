@@ -1,11 +1,12 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
+import { CH_COLORS } from '../../app/channels';
 import { sampleAt, type Clock, type Feed } from './live';
 
-/** Series colours, as the line charts elsewhere. */
-export const SERIES_COLORS = ['#465fff', '#f79009', '#12b76a', '#ee46bc'];
+/** Series colours: L1, L2, L3 as every channel and conductor is drawn, then a fourth. */
+export const SERIES_COLORS = [...CH_COLORS, '#06aed4'];
 
 /** Colours of the components (the fundamental takes the series' own, dashed). */
-export const COMPONENT_COLORS = ['#ee46bc', '#06aed4', '#a48afb', '#84cc16', '#eab308', '#f04438'];
+export const COMPONENT_COLORS = ['#06aed4', '#a48afb', '#84cc16', '#eab308', '#14b8a6', '#f04438'];
 
 /** A harmonic as set on a source. */
 export interface Component {

@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { appErrorText, type Assignment, type CtType, type DeviceListItem } from '../../api/app';
 import { errorText, sim } from '../../api/client';
-import type { Clamp, SimDevice, Site, Terminal, Three } from '../../api/types';
+import type { SimDevice, Site, Terminal, Three } from '../../api/types';
 import { clampText, lineOf, sameClamp } from '../../app/clamps';
+import { chColor } from '../../app/channels';
 import { appBase } from '../../app/results';
+import { endBox } from '../../app/cableEnd';
 import { useDomain } from '../../app/useDomain';
+import { HeadIcon, TailIcon } from '../site/Workspace';
 import { UserBar } from '../../app/UserBar';
 import { Badge, Button, Card, ErrorBanner, inputClass } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
@@ -25,7 +28,7 @@ export default function InstallPage() {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const d = useDomain(user, site);
-  const { devices: simDevices, me } = useSim();
+  const { devices: simDevices, me, putDevice } = useSim();
   const back = appBase(user, site);
 
   const [siteRec, setSiteRec] = useState<Site | null>(null);
@@ -83,6 +86,9 @@ export default function InstallPage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const term: Terminal | undefined = siteRec?.terminals.find((t) => t.id === endId);
+  // The ports whose CT is on this cable end: the first ones on, as many as it has conductors (an
+  // assignment with more, made before, leaves the rest on nothing: they count as not used).
+  const used = ports.map((on, i) => on && ports.slice(0, i).filter(Boolean).length < (term?.channels ?? 3));
 
   /** Assigns the device to the cable end with these ports and CT (PUT), and watches its current. */
   const assign = async (m: string, p: boolean[], model: string) => {
@@ -120,8 +126,16 @@ export default function InstallPage() {
     setPorts(p);
     void assign(m, p, ct);
   };
+  // A port on or off. The CTs on go onto the conductors in channel order (the first on L1…), so
+  // no more than the cable end has; with one conductor, another port moves the CT there.
   const toggle = (i: number) => {
-    const p = ports.map((on, k) => (k === i ? !on : on));
+    const n = term?.channels ?? 1;
+    const count = used.filter(Boolean).length;
+    let p = used.map((on, k) => (k === i ? !on : on));
+    if (!used[i] && count >= n) {
+      if (n !== 1) return;
+      p = [0, 1, 2].map((k) => k === i);
+    }
     setPorts(p);
     void assign(mac, p, ct);
   };
@@ -146,7 +160,6 @@ export default function InstallPage() {
   const last = sets.length ? sets[sets.length - 1].amps : null;
   const simDev = simDevices.get(mac);
   const chosen = !!mac && !!assigned;
-  const max = cts.find((c) => c.model === ct)?.max_current ?? 30;
 
   return (
     <div className="mx-auto max-w-xl space-y-4 pb-40">
@@ -200,59 +213,50 @@ export default function InstallPage() {
           </Card>
 
           <Card header={<span className="font-medium">Clamp the CTs</span>}>
-            <p className="-mt-1 mb-3 text-xs text-gray-500 dark:text-gray-400">Tap each port that has a CT on the cable.</p>
-            <div className="grid grid-cols-3 gap-2.5">
-              {[0, 1, 2].map((i) => {
-                const on = ports[i];
-                const a = last?.[i];
-                const low = on && a !== undefined && a < 0.5;
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    disabled={busy || (on && ports.filter(Boolean).length === 1)}
-                    title={on && ports.filter(Boolean).length === 1 ? 'At least one CT' : undefined}
-                    onClick={() => toggle(i)}
-                    className={[
-                      'cursor-pointer rounded-2xl border-[1.5px] px-2 py-3 text-center disabled:cursor-default',
-                      on ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-dashed border-gray-300 dark:border-gray-700',
-                    ].join(' ')}
-                  >
-                    <span className={['mx-auto mb-1.5 block h-9 w-9 rounded-full border-[5px]', on ? 'border-brand-500' : 'border-gray-300 dark:border-gray-600'].join(' ')} />
-                    <span className="block text-xs text-gray-500">ch{i + 1}</span>
-                    <span className="block font-mono text-sm font-semibold">{on ? (a === undefined ? '…' : `${a.toFixed(1)} A`) : '—'}</span>
-                    <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
-                      {on && a !== undefined && (
-                        <span className={['block h-full transition-[width]', low ? 'bg-warning-500' : 'bg-success-500'].join(' ')} style={{ width: `${Math.max(3, Math.min(100, (a / max) * 100))}%` }} />
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <label className="mt-3 flex items-center gap-2 text-sm">
-              <span className="text-gray-500">CT model</span>
-              <select
-                className={`${inputClass} py-1`}
-                value={ct}
-                disabled={busy}
-                onChange={(e) => {
-                  setCt(e.target.value);
-                  void assign(mac, ports, e.target.value);
-                }}
-              >
-                {cts.map((c) => (
-                  <option key={c.model} value={c.model} disabled={c.state !== 'active'}>
-                    {c.model} · {c.max_current} A{c.state !== 'active' ? ` (${c.state})` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <p className="-mt-1 mb-3 text-xs text-gray-500 dark:text-gray-400">Tap a port to put its CT on the cable.</p>
+            {siteRec && (
+              <CtBinding
+                term={term}
+                site={siteRec}
+                name={all.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}
+                dev={simDev}
+                ports={used}
+                amps={last}
+                busy={busy}
+                onToggle={toggle}
+                onClamps={putDevice}
+                onError={setError}
+              />
+            )}
           </Card>
 
-          <CheckLine ports={ports} amps={last} watching={d.watches.get(mac)?.state} />
+          <Card header={<span className="font-medium">CT model</span>}>
+            <p className="-mt-1 mb-2 text-xs text-gray-500 dark:text-gray-400">The same for every port.</p>
+            <div className="flex flex-wrap gap-2">
+              {cts
+                .filter((c) => c.state === 'active' || c.model === ct)
+                .map((c) => (
+                  <button
+                    key={c.model}
+                    type="button"
+                    disabled={busy || c.state !== 'active'}
+                    onClick={() => {
+                      setCt(c.model);
+                      void assign(mac, used, c.model);
+                    }}
+                    className={[
+                      'cursor-pointer rounded-xl border-[1.5px] px-3 py-1.5 text-left disabled:cursor-default',
+                      ct === c.model ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-gray-300 hover:border-brand-400 dark:border-gray-700',
+                    ].join(' ')}
+                  >
+                    <b className="block text-[13px]">{c.model}</b>
+                    <span className="text-[11px] text-gray-500">{c.max_current} A</span>
+                  </button>
+                ))}
+            </div>
+          </Card>
 
-          {simDev && siteRec && simDev.assigned.some((a) => a?.site === site) && <WhereCTs d={simDev} site={siteRec} onError={setError} />}
+          <CheckLine ports={used} amps={last} watching={d.watches.get(mac)?.state} />
 
           <div className="fixed inset-x-0 bottom-10 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
             <div className="mx-auto flex max-w-xl gap-2">
@@ -473,120 +477,239 @@ function CheckLine({ ports, amps, watching }: { ports: boolean[]; amps: number[]
 }
 
 /**
- * The simulator's side of installing: where the CTs actually are. They were clamped as the app
- * assigned them, on the terminal with the cable end's id; here a CT can be moved to another
- * terminal or slot of the site, or taken off, as an installer might by mistake. A cable end typed
- * in the app has no terminal: say which one it is on.
+ * The device's CT ports on the left, the cable end on the right drawn as on the site's workspace,
+ * a wire from each port with a CT on the cable to its conductor, in the channel's colour, and the
+ * CT as a ring there. A port without a CT is just not used. Tap a port to put a CT on (onto the
+ * next conductor) or take it off. Simulator: drag a CT onto another conductor to clamp it where
+ * the app does not say (a red dashed wire); Back to as assigned puts it back.
  */
-function WhereCTs({ d, site, onError }: { d: SimDevice; site: Site; onError: (e: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  const any = d.clamps.some((c, i) => !sameClamp(c, d.assigned[i]));
-  const lost = d.assigned.some((a) => a && !site.terminals.some((t) => t.id === a.terminal));
-  const key = (c: Clamp | null) => (c ? `${c.terminal}|${c.slot}` : '');
-  const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true);
-    try {
-      await fn();
-    } catch (e) {
-      onError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
+function CtBinding({
+  term,
+  site,
+  name,
+  dev,
+  ports,
+  amps,
+  busy,
+  onToggle,
+  onClamps,
+  onError,
+}: {
+  term: Terminal;
+  site: Site;
+  name: string;
+  dev?: SimDevice;
+  /** The ports with a CT on this cable end (as the app assigned them). */
+  ports: boolean[];
+  amps: number[] | null;
+  busy: boolean;
+  onToggle: (i: number) => void;
+  /** The device as the simulator has it after its CTs were moved. */
+  onClamps: (d: SimDevice) => void;
+  onError: (e: string) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [geo, setGeo] = useState<{ ports: { x: number; y: number }[]; slots: DOMRect[] }>({ ports: [], slots: [] });
+  const [drag, setDrag] = useState<{ i: number; x: number; y: number } | null>(null);
+  const measure = useCallback(() => {
+    const b = box.current;
+    if (!b) return;
+    const r0 = b.getBoundingClientRect();
+    const devRight = b.querySelector('[data-dev]')!.getBoundingClientRect().right - r0.left;
+    setGeo({
+      ports: [...b.querySelectorAll<HTMLElement>('[data-port]')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: devRight, y: r.top + r.height / 2 - r0.top };
+      }),
+      slots: [...b.querySelectorAll<HTMLElement>('[data-cslot]')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return new DOMRect(r.left - r0.left, r.top - r0.top, r.width, r.height);
+      }),
+    });
+  }, []);
+  useLayoutEffect(measure, [measure, ports, dev, drag !== null]);
+  useEffect(() => {
+    const b = box.current;
+    if (!b) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, [measure]);
+
+  /** The conductor port i's CT is on (index), or null; as the app says when the device is not simulated. */
+  const at = (i: number): number | null => {
+    if (!ports[i]) return null;
+    if (!dev) return ports.slice(0, i).filter(Boolean).length;
+    const c = dev.clamps[i];
+    return c && c.site === site.external_id && c.terminal === term.id && c.slot <= term.channels ? c.slot - 1 : null;
   };
-  const put = (vals: string[]) => {
-    const clamps = vals.map((v) => {
-      if (!v) return null;
-      const [terminal, slot] = v.split('|');
-      return { terminal, slot: Number(slot) };
-    }) as Three<{ terminal: string; slot: number } | null>;
-    void run(() => sim.setClamps(d.mac, { clamps }));
+  const wrong = (i: number) => !!dev && ports[i] && !sameClamp(dev.clamps[i], dev.assigned[i]);
+  const anyWrong = [0, 1, 2].some(wrong);
+  const hit = (x: number, y: number, g = geo) => g.slots.findIndex((r) => y >= r.top && y <= r.bottom && x >= r.left - 30);
+
+  // The latest of what a drag needs, read when it ends (its listeners are set when it starts).
+  const now = useRef({ geo, dev });
+  now.current = { geo, dev };
+  const startDrag = (i: number, e: React.PointerEvent) => {
+    e.preventDefault();
+    const rel = (ev: { clientX: number; clientY: number }) => {
+      const r0 = box.current!.getBoundingClientRect();
+      return { x: ev.clientX - r0.left, y: ev.clientY - r0.top };
+    };
+    setDrag({ i, ...rel(e) });
+    const move = (ev: PointerEvent) => setDrag({ i, ...rel(ev) });
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setDrag(null);
+      const { geo: g, dev: d } = now.current;
+      const { x, y } = rel(ev);
+      const k = hit(x, y, g);
+      if (!d || k < 0) return;
+      // Onto another conductor: a CT already there moves to where this one was.
+      const from = d.clamps[i];
+      const clamps = d.clamps.map((c, j) => {
+        if (j === i) return { terminal: term.id, slot: k + 1 };
+        if (c && c.terminal === term.id && c.slot === k + 1) return from ? { terminal: from.terminal, slot: from.slot } : null;
+        return c ? { terminal: c.terminal, slot: c.slot } : null;
+      }) as Three<{ terminal: string; slot: number } | null>;
+      sim.setClamps(d.mac, { clamps }).then(onClamps, (err) => onError(errorText(err)));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
   };
-  const set = (i: number, v: string) => put(d.clamps.map((c, k) => (k === i ? v : key(c))));
-  // Every assigned channel onto another terminal, on the same slot numbers.
-  const moveAll = (tid: string) => {
-    const t = site.terminals.find((x) => x.id === tid);
-    put(d.assigned.map((a) => (a && t && a.slot <= t.channels ? `${t.id}|${a.slot}` : '')));
-  };
-  const lineName = (t: Terminal, k: number) => lineOf([site], { site: site.external_id, terminal: t.id, slot: k + 1 })?.name;
-  const terminals = new Set(d.clamps.filter((c): c is Clamp => !!c).map((c) => c.terminal));
-  const now = terminals.size === 1 ? [...terminals][0] : '';
+
+  const lineName = (k: number) => lineOf([site], { site: site.external_id, terminal: term.id, slot: k + 1 })?.name;
+  const last = ports.filter(Boolean).length === 1;
+  const head = term.side === 'head';
   return (
-    <Card
-      className="border-dashed border-violet-400"
-      header={
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="violet">Simulator</Badge>
-          <span className="font-medium">Where the CTs actually are</span>
-          <span className="text-xs text-gray-500 dark:text-gray-400">{any ? 'some CTs are not where the app says' : 'clamped as the app assigned them'}</span>
+    <div>
+      <div ref={box} className="relative grid touch-none grid-cols-[116px_minmax(28px,1fr)_minmax(0,176px)] items-start select-none">
+        <div data-dev className="rounded-2xl bg-gradient-to-b from-gray-700 to-gray-900 px-2 py-2.5 text-white shadow-lg ring-1 ring-black/20">
+          <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold">
+            <span className={['h-2 w-2 shrink-0 rounded-full', dev?.state === 'online' ? 'bg-success-400 shadow-[0_0_6px] shadow-success-400' : 'bg-gray-500'].join(' ')} />
+            <span className="truncate">{name}</span>
+          </div>
+          {[0, 1, 2].map((i) => {
+            const on = ports[i];
+            const full = !on && ports.filter(Boolean).length >= term.channels && term.channels > 1;
+            const a = amps?.[i];
+            const col = wrong(i) ? 'var(--color-error-500)' : chColor(i + 1);
+            return (
+              <button
+                key={i}
+                type="button"
+                data-port
+                disabled={busy || full || (on && last)}
+                title={
+                  full
+                    ? `${term.name || term.id} has ${term.channels} conductors: take a CT off first`
+                    : on && last
+                      ? 'At least one CT'
+                      : on
+                        ? 'Take this CT off the cable'
+                        : term.channels === 1 && ports.some(Boolean)
+                          ? 'Move the CT to this port'
+                          : 'Put a CT on the cable'
+                }
+                onClick={() => onToggle(i)}
+                className={['relative flex h-12 w-full cursor-pointer items-center gap-2 rounded-xl px-1 text-left hover:bg-white/10 disabled:cursor-default disabled:hover:bg-transparent', full ? 'opacity-35' : ''].join(' ')}
+              >
+                <span className="h-7 w-7 shrink-0 rounded-full border-[5px] bg-gray-900" style={{ borderColor: on ? col : 'var(--color-gray-600)' }} />
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold" style={{ color: on ? chColor(i + 1) : 'var(--color-gray-400)' }}>
+                    ch{i + 1}
+                  </span>
+                  <span className="block font-mono text-[11px] text-gray-400">{on ? (a === undefined ? '…' : `${a.toFixed(1)} A`) : 'not used'}</span>
+                </span>
+                {/* The socket on the device's edge the CT's lead comes out of. */}
+                <span className="absolute -right-[13px] h-3 w-3 rounded-full border-2 border-gray-500 bg-gray-900" style={on ? { borderColor: col } : undefined} />
+              </button>
+            );
+          })}
         </div>
-      }
-    >
-      <div className="space-y-3 text-sm">
-        {lost && (
-          <p className="rounded-lg bg-warning-50 px-3 py-1.5 text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
-            The app's cable end is not a terminal of this site: its CTs are on nothing. Which terminal is it on?
-          </p>
-        )}
-        <label className="flex items-center gap-2">
-          Terminal
-          <select className={inputClass} value={now} disabled={busy} onChange={(e) => moveAll(e.target.value)}>
-            {!now && <option value="">{terminals.size > 1 ? 'several' : 'not clamped'}</option>}
-            {site.terminals.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.id} ({t.side}, {t.channels} ch){d.assigned.some((a) => a?.terminal === t.id) ? ': the app’s cable end' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        <table className="text-sm">
-          <thead>
-            <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
-              <th className="pr-4 pb-1 font-medium">Channel</th>
-              <th className="pr-4 pb-1 font-medium">The app says</th>
-              <th className="pb-1 font-medium">Actually on</th>
-            </tr>
-          </thead>
-          <tbody>
-            {d.assigned.map((a, i) =>
-              a ? (
-                <tr key={i}>
-                  <td className="py-1 pr-4">ch{i + 1}</td>
-                  <td className="py-1 pr-4">{clampText(a)}</td>
-                  <td className="py-1">
-                    <select className={inputClass} value={key(d.clamps[i])} disabled={busy} onChange={(e) => set(i, e.target.value)} aria-label={`ch${i + 1} actually on`}>
-                      <option value="">not clamped</option>
-                      {site.terminals.map((t) => (
-                        <optgroup key={t.id} label={`${t.id} (${t.side})`}>
-                          {t.slots.map((_, k) => {
-                            const v = `${t.id}|${k + 1}`;
-                            const l = `${t.id} L${k + 1} · ${lineName(t, k) ?? 'nothing'}`;
-                            return (
-                              <option key={v} value={v}>
-                                {v === key(a) ? `as assigned: ${l}` : l}
-                              </option>
-                            );
-                          })}
-                        </optgroup>
-                      ))}
-                    </select>
-                    {!sameClamp(d.clamps[i], a) && (
-                      <Badge tone="warning" className="ml-2">
-                        mistake
-                      </Badge>
-                    )}
-                  </td>
-                </tr>
-              ) : null,
-            )}
-          </tbody>
-        </table>
-        <div className="flex items-center gap-3">
-          <Button size="xs" variant="secondary" disabled={!any || busy} onClick={() => void run(() => sim.setClamps(d.mac, { auto: true }))}>
+        <div />
+        {/* The cable end, as the site's workspace draws its terminal. */}
+        <div className={`min-w-0 text-xs ${endBox(term.side)}`}>
+          <div className="flex h-8 items-center gap-1.5 px-2">
+            {head ? <HeadIcon /> : <TailIcon />}
+            <b className="truncate text-[13px]">{term.id}</b>
+            <span className="ml-auto shrink-0 text-[11px] text-gray-500">
+              {term.side} · {term.channels} ch
+            </span>
+          </div>
+          <div className="flex flex-col gap-1.5 p-1.5">
+            {Array.from({ length: term.channels }, (_, k) => {
+              const hot = drag && hit(drag.x, drag.y) === k;
+              const ln = lineName(k);
+              return (
+                <div
+                  key={k}
+                  data-cslot
+                  className={[
+                    'flex h-9 items-center gap-1.5 border pr-1.5 pl-7',
+                    head ? 'rounded-md' : 'rounded-xl',
+                    hot ? 'border-brand-500 bg-brand-500/10' : ln ? 'border-gray-300 dark:border-gray-600' : 'border-dashed border-gray-300 dark:border-gray-600',
+                  ].join(' ')}
+                >
+                  <span className="w-4 font-mono text-gray-500">L{k + 1}</span>
+                  <span className="truncate">{ln ?? <span className="text-gray-400">nothing on it</span>}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
+          {[0, 1, 2].map((i) => {
+            const p = geo.ports[i];
+            const k = at(i);
+            if (!p || (k === null && drag?.i !== i)) return null;
+            const s = k !== null ? geo.slots[k] : null;
+            // The CT: a ring on the conductor, at the slot's start.
+            let end = s ? { x: s.left + 13, y: s.top + s.height / 2 } : { x: 0, y: 0 };
+            if (drag?.i === i) end = { x: drag.x, y: drag.y };
+            const bad = wrong(i) && drag?.i !== i;
+            const col = bad ? 'var(--color-error-500)' : chColor(i + 1);
+            return (
+              <g key={i}>
+                <path d={`M${p.x + 13},${p.y} C${p.x + 60},${p.y} ${end.x - 60},${end.y} ${end.x - 10},${end.y}`} fill="none" stroke={col} strokeWidth={3.5} strokeLinecap="round" strokeDasharray={bad ? '6 5' : undefined} />
+                <circle cx={end.x} cy={end.y} r={9} fill="none" stroke={col} strokeWidth={4.5} />
+                {dev && (
+                  <circle cx={end.x} cy={end.y} r={13} fill="transparent" className="pointer-events-auto cursor-grab" onPointerDown={(e) => startDrag(i, e)}>
+                    <title>Simulator: drag onto another conductor to clamp it wrong</title>
+                  </circle>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-4 text-xs text-gray-500">
+        {[1, 2, 3].map((n) => (
+          <span key={n} className="flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: chColor(n) }} />
+            ch{n} / L{n}
+          </span>
+        ))}
+      </div>
+      {dev && anyWrong && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border-[1.5px] border-dashed border-violet-400 px-3 py-2 text-xs">
+          <Badge tone="violet">Simulator</Badge>
+          <span className="text-error-600 dark:text-error-400">
+            {[0, 1, 2]
+              .filter(wrong)
+              .map((i) => {
+                const c = dev.clamps[i];
+                return `ch${i + 1} is on ${c ? (c.terminal === term.id ? `L${c.slot}` : clampText(c)) : 'nothing'}`;
+              })
+              .join(', ')}
+            : the app does not know; a run will show it.
+          </span>
+          <Button size="xs" variant="secondary" onClick={() => void sim.setClamps(dev.mac, { auto: true }).then(onClamps, (e) => onError(errorText(e)))}>
             Back to as assigned
           </Button>
-          <span className="text-xs text-gray-500 dark:text-gray-400">A run judges what the CTs are actually on. Assign again, Cancel or Take off clears the mistakes.</span>
         </div>
-      </div>
-    </Card>
+      )}
+    </div>
   );
 }
