@@ -121,7 +121,7 @@ export function VerdictCard({ domain, runId, state }: { domain: string; runId: s
                 key={e.cable_end.id}
                 className={['border-t border-gray-100 align-top dark:border-gray-800', e.verdict === 'wrong' ? 'bg-error-50 dark:bg-error-500/15' : ''].join(' ')}
               >
-                <td className="py-1 pr-4 font-medium">{e.cable_end.name}</td>
+                <td className="py-1 pr-4 font-medium whitespace-nowrap">{e.cable_end.name}</td>
                 <td className="py-1 pr-4">{expectedText(e.expected)}</td>
                 <td className="py-1 pr-4">{serverText(e)}</td>
                 <td className="py-1 pr-4">

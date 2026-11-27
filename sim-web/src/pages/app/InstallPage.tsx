@@ -256,7 +256,7 @@ export default function InstallPage() {
             </div>
           </Card>
 
-          <CheckLine ports={used} amps={last} watching={d.watches.get(mac)?.state} />
+          <CheckLine ports={used} amps={last} watching={d.watches.get(mac)?.state} ct={cts.find((c) => c.model === ct)} />
 
           <div className="fixed inset-x-0 bottom-10 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
             <div className="mx-auto flex max-w-xl gap-2">
@@ -459,9 +459,17 @@ function Group({ title, extra, children }: { title: string; extra?: React.ReactN
 }
 
 /** Whether every CT reads a current: a CT on nothing reads none. */
-function CheckLine({ ports, amps, watching }: { ports: boolean[]; amps: number[] | null; watching?: string }) {
+function CheckLine({ ports, amps, watching, ct }: { ports: boolean[]; amps: number[] | null; watching?: string; ct?: CtType }) {
   if (watching === 'paused') return <div className="rounded-xl bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">A run is going here: the live current comes back when it ends.</div>;
   if (!amps) return <div className="rounded-xl bg-gray-100 px-3 py-2 text-sm text-gray-600 dark:bg-gray-800 dark:text-gray-300">Reading the current…</div>;
+  // More than the CT measures: it reads wrong; a bigger one is needed.
+  const over = ct ? ports.flatMap((on, i) => (on && amps[i] > ct.max_current ? [i + 1] : [])) : [];
+  if (over.length)
+    return (
+      <div className="rounded-xl bg-error-50 px-3 py-2 text-sm font-medium text-error-700 dark:bg-error-500/10 dark:text-error-400">
+        ✕ ch{over.join(', ch')}: {over.map((n) => `${amps[n - 1].toFixed(1)} A`).join(', ')}, more than the {ct!.model}&apos;s {ct!.max_current} A. Choose a bigger CT.
+      </div>
+    );
   const none = ports.flatMap((on, i) => (on && amps[i] < 0.5 ? [i + 1] : []));
   if (none.length)
     return (

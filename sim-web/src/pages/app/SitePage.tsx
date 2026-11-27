@@ -336,14 +336,6 @@ function SiteBoard({
     <div>
       <div ref={boardRef} className="relative grid grid-cols-[1fr_44px_1fr]">
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
-          {actual.map((l) => {
-            const h = geo.at.get(l.head);
-            const t = geo.at.get(l.tail);
-            if (!h || !t) return null;
-            const y1 = h.top + h.height / 2;
-            const y2 = t.top + t.height / 2;
-            return <path key={`a-${l.head}-${l.tail}`} d={`M${h.right},${y1} C${h.right + 30},${y1} ${t.left - 30},${y2} ${t.left},${y2}`} fill="none" stroke="#a48afb" strokeWidth={1.6} opacity={0.9} />;
-          })}
           {lines.map((l) => {
             const h = geo.at.get(l.head);
             const t = geo.at.get(l.tail);
@@ -360,6 +352,14 @@ function SiteBoard({
                 strokeDasharray={l.ok ? undefined : '4 4'}
               />
             );
+          })}
+          {actual.map((l) => {
+            const h = geo.at.get(l.head);
+            const t = geo.at.get(l.tail);
+            if (!h || !t) return null;
+            const y1 = h.top + h.height / 2;
+            const y2 = t.top + t.height / 2;
+            return <path key={`a-${l.head}-${l.tail}`} d={`M${h.right},${y1} C${h.right + 30},${y1} ${t.left - 30},${y2} ${t.left},${y2}`} fill="none" stroke="#a48afb" strokeWidth={1.8} strokeDasharray="5 4" />;
           })}
         </svg>
         <div>
@@ -381,7 +381,7 @@ function SiteBoard({
         </span>
         {actual.length > 0 && (
           <span>
-            <span style={{ color: '#a48afb' }}>─</span> actual wiring (simulator)
+            <span style={{ color: '#a48afb' }}>╌</span> actual wiring (simulator)
           </span>
         )}
       </div>
