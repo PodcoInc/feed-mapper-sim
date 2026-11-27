@@ -171,13 +171,15 @@ const expectedText = (e: Expected) => {
   return `→ ${e.head?.name ?? '?'}${show ? ` (${p.map(([a, b]) => `${a}→${b}`).join(', ')})` : ''}`;
 };
 /** How a block shows in a lit-up answer: on its path, with the same current as it (alike), or not lit. */
-type Mark = 'ok' | 'warn' | 'alike' | 'on';
+type Mark = 'ok' | 'warn' | 'alike' | 'on' | 'hop';
 const markClass = (m: Mark | undefined, dim: boolean) =>
   m === 'ok'
     ? 'ring-2 ring-success-500'
     : m === 'warn'
       ? 'ring-2 ring-warning-500'
-      : m === 'alike'
+      : m === 'hop'
+        ? 'ring-4 ring-warning-500 outline-2 outline-offset-4 outline-dashed outline-warning-500'
+        : m === 'alike'
         ? 'outline-2 outline-offset-2 outline-dashed outline-warning-500'
         : m === 'on' || !dim
           ? ''
@@ -203,6 +205,23 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       { replace: true },
     );
   const [why, setWhy] = useState<string | null>(null);
+  // Which of the heads with the same current was jumped to last (-1: none yet).
+  const [hop, setHop] = useState(-1);
+  // The first of them is picked as soon as they are shown.
+  useEffect(() => setHop(0), [why]);
+  // Gathered: from the top; put away: back to where that tail is in the whole workspace.
+  const lastWhy = useRef<string | null>(null);
+  useEffect(() => {
+    const el = scroller.current;
+    const prev = lastWhy.current;
+    lastWhy.current = why;
+    if (!el) return;
+    if (why) el.scrollTo({ top: 0 });
+    else if (prev) {
+      const t = wsRef.current.terminals.find((x) => x.id === prev);
+      if (t) el.scrollTo({ top: Math.max(0, t.y - el.clientHeight / 3) });
+    }
+  }, [why]);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -481,6 +500,8 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
         const dx = e.clientX - d.sx;
         const dy = e.clientY - d.sy;
         if (!d.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+        // Gathered for one answer: the places are not the stored ones; nothing moves.
+        if (focused) return;
         // Up and down only: the lane sets x; scrolling since the drag began counts too.
         const y = Math.max(TOP, d.oy + dy + (scroller.current?.scrollTop ?? 0) - d.st);
         const cur = wsRef.current;
@@ -542,9 +563,32 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   });
 
   // The wires: from each filled slot to its instance (its conductor's plug on a three-phase one).
-  const wires = ws.terminals.flatMap((t) =>
+  // One tail's answer lit up: only what it is about, gathered together (drawn so only; the stored
+  // layout is untouched and comes back when the answer is put away): the tail, its line and head,
+  // the heads with the same current, their lines, and the other tails on those lines.
+  const view = useMemo((): WS => {
+    const e = why ? site.answers?.find((a) => a.terminal === why)?.expected : undefined;
+    const t = why ? ws.terminals.find((x) => x.id === why) : undefined;
+    if (!e || !t) return ws;
+    const linesOf = (x: Terminal) => x.slots.flatMap((s) => (s.instance ? [s.instance] : []));
+    const own = linesOf(t);
+    const alikeHeads = ws.terminals.filter((x) => (e.alike ?? []).includes(x.id));
+    const lines = new Set([...own, ...alikeHeads.flatMap(linesOf)]);
+    const ownHeads = ws.terminals.filter((x) => x.side === 'head' && linesOf(x).some((i) => own.includes(i)));
+    // Its own head first, then the look-alikes as they were (top to bottom).
+    const heads = [...ownHeads, ...alikeHeads.filter((h) => !ownHeads.includes(h)).sort((a, b) => a.y - b.y)];
+    const tails = ws.terminals.filter((x) => x.side === 'tail' && (x.id === t.id || linesOf(x).some((i) => lines.has(i))));
+    const sub: WS = {
+      instances: ws.instances.filter((i) => lines.has(i.id)),
+      terminals: [...heads.map((h, n) => ({ ...h, y: n })), ...tails],
+    };
+    return lineUp(sub, phases);
+  }, [why, site.answers, ws, phases]);
+  const focused = view !== ws;
+  const vinst = (id: string) => view.instances.find((i) => i.id === id);
+  const wires = view.terminals.flatMap((t) =>
     t.slots.flatMap((s, k) => {
-      const i = s.instance ? inst(s.instance) : undefined;
+      const i = s.instance ? vinst(s.instance) : undefined;
       if (!i) return [];
       const n = phases(i);
       const y = slotY(t, k);
@@ -604,21 +648,27 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     }
     return { terms, insts };
   }, [why, only, answers, ws.terminals]);
-  // Lines with the same current, in groups: ≡A, ≡B, … on each (top to bottom).
-  const alikeGroup = useMemo(() => {
-    const m = new Map<string, string>();
-    let n = 0;
-    for (const i of [...ws.instances].sort((a, b) => a.y - b.y)) {
-      const tw = trend.get(i.id)?.twins ?? [];
-      if (tw.length === 0 || m.has(i.id)) continue;
-      const name = n < 26 ? String.fromCharCode(65 + n) : `${String.fromCharCode(65 + Math.floor(n / 26) - 1)}${String.fromCharCode(65 + (n % 26))}`;
-      n++;
-      m.set(i.id, name);
-      for (const o of tw) if (!m.has(o)) m.set(o, name);
-    }
-    return m;
-  }, [ws.instances, trend]);
-  const height = Math.max(560, ...ws.terminals.map((t) => t.y + termH(t) + 60), ...ws.instances.map((i) => i.y + instH(phases(i)) + 60));
+  // The heads with the same current as the lit-up tail, top to bottom: ◀ ▶ jump between them.
+  // Its own head(s) first (picked at first), then the heads with the same current, all alike.
+  const { hops, ownHeads, alikeCount } = useMemo(() => {
+    const t = why ? view.terminals.find((x) => x.id === why) : undefined;
+    const ids = (why ? answers.get(why)?.alike : undefined) ?? [];
+    const lines = new Set(t?.slots.flatMap((s) => (s.instance ? [s.instance] : [])) ?? []);
+    const own = view.terminals.filter((x) => x.side === 'head' && !ids.includes(x.id) && x.slots.some((s) => s.instance && lines.has(s.instance))).sort((a, b) => a.y - b.y);
+    const alike = view.terminals.filter((x) => ids.includes(x.id)).sort((a, b) => a.y - b.y);
+    return { hops: alike.length ? [...own, ...alike] : [], ownHeads: own.length, alikeCount: alike.length };
+  }, [why, answers, view.terminals]);
+  const scrollTo = (y: number) => {
+    const el = scroller.current;
+    if (el) el.scrollTo({ top: Math.max(0, y - el.clientHeight / 3), behavior: 'smooth' });
+  };
+  const jump = (n: number) => {
+    if (hops.length === 0) return;
+    const k = (n + hops.length) % hops.length;
+    setHop(k);
+    scrollTo(hops[k].y);
+  };
+  const height = Math.max(560, ...view.terminals.map((t) => t.y + termH(t) + 60), ...view.instances.map((i) => i.y + instH(phases(i)) + 60));
   /** From a plug of the instance: the right one (towards the tails), the left one (left: towards the heads), or a phase's. */
   const startConnect = (e: React.PointerEvent, i: Instance, conductor: number | null, left = false) => {
     e.stopPropagation();
@@ -646,7 +696,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       <div className={['grid gap-4', docked ? 'lg:grid-cols-[200px_minmax(0,1fr)_280px]' : 'lg:grid-cols-[200px_minmax(0,1fr)]'].join(' ')}>
         <Palette sources={sources} onStart={(d) => setDrag(d)} />
         <div className="min-w-0">
-          <div className="mb-2 flex items-center justify-end gap-2">
+          <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
             <FindBox
               ws={ws}
               onPick={(kind, id) => {
@@ -657,7 +707,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
               }}
             />
             {counts.size > 0 && (
-              <span className="flex flex-wrap items-center gap-1.5" title="What a run with every head and only that tail should find">
+              <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap" title="What a run with every head and only that tail should find">
                 <span className="text-xs text-gray-500 dark:text-gray-400">Expected:</span>
                 {[...counts.entries()].map(([g, n]) => (
                   <button
@@ -676,6 +726,44 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                     </Badge>
                   </button>
                 ))}
+              </span>
+            )}
+            {why && (
+              <span className="flex shrink-0 items-center gap-1 rounded-full border border-gray-300 px-1 py-0.5 text-xs whitespace-nowrap dark:border-gray-600">
+                {(() => {
+                  const e = answers.get(why);
+                  const g = e ? expectedGroup(e) : '';
+                  return (
+                    <span className="pl-1.5" title={e?.why}>
+                      <b className={g === 'match' ? 'text-success-600 dark:text-success-400' : g === 'cannot tell' ? 'text-warning-700 dark:text-warning-400' : ''}>
+                        {why}: {e ? expectedText(e) : '?'}
+                      </b>
+                      <span className="text-gray-600 dark:text-gray-300">
+                        {' · '}
+                        {alikeCount > 0 ? `same current on ${alikeCount} other head${alikeCount === 1 ? '' : 's'}` : e?.why}
+                      </span>
+                    </span>
+                  );
+                })()}
+                {hops.length > 1 && (
+                  <>
+                    <button type="button" className="cursor-pointer rounded-full px-1.5 hover:bg-warning-500/15" title="Previous head" onClick={() => jump(hop < 0 ? hops.length - 1 : hop - 1)}>
+                      ◀
+                    </button>
+                    <b className="min-w-[3.5rem] text-center">{hops[hop] ? (hop < ownHeads ? `${hops[hop].id} · its own` : `${hops[hop].id} · ${hop - ownHeads + 1}/${alikeCount}`) : ''}</b>
+                    <button type="button" className="cursor-pointer rounded-full px-1.5 hover:bg-warning-500/15" title="Next head" onClick={() => jump(hop + 1)}>
+                      ▶
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="cursor-pointer rounded-full px-2 font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
+                  title="Back to the whole workspace, as it was (Esc)"
+                  onClick={() => setWhy(null)}
+                >
+                  Show all ✕
+                </button>
               </span>
             )}
             <span className="flex-1" />
@@ -758,7 +846,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                 })}
                 {temp && <path d={temp} fill="none" stroke="var(--color-brand-500)" strokeWidth={2} strokeDasharray="6 4" />}
               </svg>
-              {ws.terminals.map((t) => (
+              {view.terminals.map((t) => (
                 <TerminalNode
                   key={t.id}
                   t={t}
@@ -767,7 +855,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   phases={phases}
                   hot={drag?.mode === 'connect'}
                   expected={answers.get(t.id)}
-                  mark={marks?.terms.get(t.id)}
+                  mark={hop >= 0 && hops[hop]?.id === t.id ? 'hop' : marks?.terms.get(t.id)}
                   dim={Boolean(marks)}
                   onExpected={() => {
                     setSel(null);
@@ -780,7 +868,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   onClear={(k) => setSlot(t.id, k, { instance: '', conductor: undefined })}
                 />
               ))}
-              {ws.instances.map((i) => (
+              {view.instances.map((i) => (
                 <InstanceNode
                   key={i.id}
                   i={i}
@@ -790,7 +878,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   selected={sel?.kind === 'instance' && sel.id === i.id}
                   mark={marks?.insts.get(i.id)}
                   dim={Boolean(marks)}
-                  alike={alikeGroup.get(i.id)}
                   onPointerDown={(e) => {
                     e.preventDefault();
                     setDrag({ mode: 'move', kind: 'instance', id: i.id, sx: e.clientX, sy: e.clientY, ox: i.x, oy: i.y, moved: false, st: scroller.current?.scrollTop ?? 0 });
@@ -798,26 +885,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   onPlug={(e, c, left) => startConnect(e, i, c, left)}
                 />
               ))}
-              {(() => {
-                const t = why ? term(why) : undefined;
-                const e = why ? answers.get(why) : undefined;
-                if (!t || !e) return null;
-                const g = expectedGroup(e);
-                return (
-                  <div
-                    className={[
-                      'pointer-events-none absolute z-20 max-w-[260px] -translate-x-full rounded-lg border bg-white px-2.5 py-1.5 text-xs shadow-lg dark:bg-gray-900',
-                      g === 'match' ? 'border-success-500' : g === 'cannot tell' ? 'border-warning-500' : 'border-gray-400',
-                    ].join(' ')}
-                    style={{ left: t.x - 10, top: t.y }}
-                  >
-                    <b className={g === 'match' ? 'text-success-600 dark:text-success-400' : g === 'cannot tell' ? 'text-warning-600 dark:text-warning-400' : ''}>
-                      {t.id}: {expectedText(e)}
-                    </b>
-                    <div className="text-gray-600 dark:text-gray-300">{e.why}</div>
-                  </div>
-                );
-              })()}
             </div>
           </div>
         </div>
@@ -1441,15 +1508,12 @@ function InstanceNode({
   selected,
   mark,
   dim,
-  alike,
   onPointerDown,
   onPlug,
 }: {
   i: Instance;
   mark?: Mark;
   dim: boolean;
-  /** Its group of lines with the same current (≡A), if any. */
-  alike?: string;
   source: ListedSource | undefined;
   /** Its real current, one list per conductor (the last 10 s are drawn). */
   rms?: number[][];
@@ -1482,11 +1546,6 @@ function InstanceNode({
         {source && <KindIcon source={source} />}
         <b className="truncate">{i.source}</b>
         <span className="shrink-0">#{i.n}</span>
-        {alike && (
-          <span className="shrink-0 font-mono text-[10px] text-gray-500 dark:text-gray-400" title={`Same current as the other ≡${alike}: runs cannot tell them apart`}>
-            ≡{alike}
-          </span>
-        )}
         {!source && <Badge tone="error">no source</Badge>}
         {n === 1 && <span className="ml-auto h-4 w-12 shrink-0">{rms && <MiniCurve rms={rms.map((l) => l.slice(-MINI_POINTS))} color={i.color} />}</span>}
       </div>
