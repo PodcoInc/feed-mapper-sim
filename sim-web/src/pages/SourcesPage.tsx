@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { Harmonic, ListedSource, SignalSource, SourceLoad } from '../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../components/ui';
@@ -528,7 +528,7 @@ function Editor({
           <SourceName name={s.name} dirty={dirty} onRename={(to) => sim.renameSource(s.name, to).then(() => onRenamed(to))} />
           {s.phases === 3 && <Badge tone="violet">3-phase</Badge>}
           {dirty && <Badge tone="warning">not saved: devices still read the saved one</Badge>}
-          <span className="text-xs text-gray-500 dark:text-gray-400">{s.used_by.length ? `on ${s.used_by.join(', ')}` : 'no instance yet'}</span>
+          <UsedBy list={s.used_by} />
           <span className="ml-auto flex gap-2">
             <Button size="sm" disabled={!dirty} loading={busy === 'save'} onClick={() => void act('save', () => sim.updateSource(s.name, payload(draft)), onChanged)}>
               Save
@@ -1309,5 +1309,30 @@ function SmallNum({ value, min, max, step = 1, onChange }: { value: number; min:
       }}
       onBlur={() => setText(String(value))}
     />
+  );
+}
+
+/** Where a source is used, by site: "on SIM-BIG ×2 · SIM-S5B ×100", each a link to that site's workspace. */
+function UsedBy({ list }: { list: string[] }) {
+  if (list.length === 0) return <span className="text-xs text-gray-500 dark:text-gray-400">no instance yet</span>;
+  const bySite = new Map<string, number>();
+  // Each is "SITE: Source #n".
+  for (const u of list) {
+    const site = u.split(': ')[0];
+    bySite.set(site, (bySite.get(site) ?? 0) + 1);
+  }
+  return (
+    <span className="text-xs text-gray-500 dark:text-gray-400">
+      on{' '}
+      {[...bySite.entries()].map(([site, n], k) => (
+        <Fragment key={site}>
+          {k > 0 && ' · '}
+          <Link to={`/sites/${encodeURIComponent(site)}?tab=workspace`} className="text-brand-600 hover:underline dark:text-brand-400" title={`${n} instance${n === 1 ? '' : 's'} on ${site}: open its workspace`}>
+            {site}
+          </Link>
+          {n > 1 && ` ×${n}`}
+        </Fragment>
+      ))}
+    </span>
   );
 }
