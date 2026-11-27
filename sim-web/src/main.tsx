@@ -31,6 +31,7 @@ const router = createBrowserRouter([
       { path: 'sources', element: <SourcesPage /> },
       { path: 'devices', element: <DevicesPage /> },
       { path: 'users', element: <UsersPage /> },
+      { path: 'users/:user', element: <UsersPage /> },
     ],
   },
   // The app, as a field user sees it, like the portal's Feed Operation.

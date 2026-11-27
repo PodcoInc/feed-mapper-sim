@@ -255,6 +255,8 @@ export interface SiteDomain {
   name?: string;
   config_version?: number;
   devices: number;
+  /** How many tails each app user (id) has installed there. */
+  tails?: Record<string, number>;
 }
 
 /** A cable end as mapper-server shows it (the verdict's copy). */

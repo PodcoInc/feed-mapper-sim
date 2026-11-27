@@ -188,6 +188,8 @@ type DomainInfo struct {
 	Name          string `json:"name,omitempty"`
 	ConfigVersion int    `json:"config_version,omitempty"`
 	Devices       int    `json:"devices"`
+	// Tails: how many tails each app user (id) has installed there.
+	Tails map[string]int `json:"tails,omitempty"`
 }
 
 // Domain tells whether mapper-server has a domain for this external id yet.
@@ -208,13 +210,24 @@ func (c *Client) Domain(ctx context.Context, externalID string) (DomainInfo, err
 		Domain struct {
 			Name string `json:"name"`
 		} `json:"domain"`
-		ConfigVersion int               `json:"config_version"`
-		Devices       []json.RawMessage `json:"devices"`
+		ConfigVersion int `json:"config_version"`
+		Devices       []struct {
+			Side string `json:"side"`
+			User *struct {
+				ID string `json:"id"`
+			} `json:"user"`
+		} `json:"devices"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&d); err != nil {
 		return DomainInfo{}, err
 	}
-	return DomainInfo{Exists: true, Name: d.Domain.Name, ConfigVersion: d.ConfigVersion, Devices: len(d.Devices)}, nil
+	tails := map[string]int{}
+	for _, dv := range d.Devices {
+		if dv.Side == "tail" && dv.User != nil {
+			tails[dv.User.ID]++
+		}
+	}
+	return DomainInfo{Exists: true, Name: d.Domain.Name, ConfigVersion: d.ConfigVersion, Devices: len(d.Devices), Tails: tails}, nil
 }
 
 // IsNotFound: mapper-server answered 404.
