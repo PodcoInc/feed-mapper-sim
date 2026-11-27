@@ -5,7 +5,7 @@ import { endBox } from '../../app/cableEnd';
 import { chColor } from '../../app/channels';
 import { appBase, pairsText, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
-import { TailCard } from '../../app/TailCard';
+import { TailCard, Wiring } from '../../app/TailCard';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner, Toggle } from '../../components/ui';
 import { HeadIcon, TailIcon } from '../site/Workspace';
@@ -376,7 +376,7 @@ function Sheet({
         {!d && !error && <Spinner />}
         {d && (
           <div className="space-y-3 text-sm">
-            {(!settle || row.how) && <Pair row={row} d={d} />}
+            {(!settle || row.how) && <Pair row={row} d={d} cableEnds={cableEnds} />}
             {settle && (
               <>
                 {row.how && <p className="text-xs font-semibold text-gray-600 dark:text-gray-300">Your newer run waits:</p>}
@@ -402,19 +402,13 @@ function Sheet({
             {d.config_changed && <p className="text-xs text-warning-600 dark:text-warning-400">The devices or channels changed since that run.</p>}
 
             <div>
-              <div className="mb-1 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">Channels</div>
+              <div className="mb-1 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">CTs</div>
               <div className="flex flex-wrap gap-x-3 font-mono text-xs">
-                {d.confirmed?.channel_map
-                  ? d.confirmed.channel_map.map((p) => (
-                      <span key={p.tail.channel}>
-                        <span style={{ color: chColor(p.head.channel) }}>{d.confirmed!.matched_end?.name} ch{p.head.channel}</span> → <span style={{ color: chColor(p.tail.channel) }}>ch{p.tail.channel}</span>
-                      </span>
-                    ))
-                  : d.channels.map((c) => (
-                      <span key={c.channel}>
-                        <span style={{ color: chColor(c.channel) }}>ch{c.channel}</span> <span className="text-gray-500">{c.ct}</span>
-                      </span>
-                    ))}
+                {d.channels.map((c) => (
+                  <span key={c.channel}>
+                    <span style={{ color: chColor(c.channel) }}>ch{c.channel}</span> <span className="text-gray-500">{c.ct}</span>
+                  </span>
+                ))}
               </div>
             </div>
 
@@ -430,28 +424,32 @@ function Sheet({
 }
 
 /** The tail and what it stands with, drawn: head ━ tail, or no head. */
-function Pair({ row, d }: { row: ResultRow; d: ResultDetail }) {
+function Pair({ row, d, cableEnds }: { row: ResultRow; d: ResultDetail; cableEnds: CableEnd[] }) {
   const head = d.confirmed ? d.confirmed.matched_end : row.matched_end;
-  const st = LINE[row.status];
+  const pairs = d.confirmed?.channel_map?.map((p) => [p.head.channel, p.tail.channel]) ?? row.channel_pairs ?? null;
   const words: Record<EndStatus, string> = {
     matched: `${row.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(row.decided_by)}${row.decided_at ? `, ${new Date(row.decided_at).toLocaleString()}` : ''}${d.confirmed?.note ? `: “${d.confirmed.note}”` : ''}.`,
     suggested: 'A run found this head; it waits to be confirmed.',
     conflict: 'Another tail is on the same head channel.',
-    inconclusive: 'The run could not tell which head: test again or settle it from the run.',
+    inconclusive: 'The run could not tell which head: settle it from the run, or run the test again from the site.',
     no_match: row.how ? `Confirmed not connected by ${who(row.decided_by)}.` : 'No head carries the same current.',
     untested: 'No run has tested this tail yet.',
   };
   return (
     <div>
-      <div className="flex items-center gap-2">
-        <div className={`min-w-0 flex-1 truncate px-2.5 py-1.5 font-semibold ${head ? endBox('head') : 'rounded-md border-[1.5px] border-dashed border-gray-300 text-gray-400 dark:border-gray-600'}`}>
-          {head?.name ?? 'no head'}
-        </div>
-        <svg width="56" height="10" className="shrink-0">
-          <path d="M0 5 H56" stroke={head && st ? st.color : 'var(--color-gray-400)'} strokeWidth={2.2} strokeDasharray={head && st ? st.dash : '3 4'} />
-        </svg>
-        <div className={`min-w-0 flex-1 truncate px-2.5 py-1.5 font-semibold ${endBox('tail')}`}>{row.cable_end.name}</div>
-      </div>
+      {row.status !== 'untested' && row.status !== 'inconclusive' && (
+        <Wiring
+          head={head ? cableEnds.find((c) => c.id === head.id) : undefined}
+          headName={head?.name ?? null}
+          tail={cableEnds.find((c) => c.id === row.cable_end.id)}
+          tailName={row.cable_end.name}
+          pairs={head ? pairs : null}
+          amps={{ head: {}, tail: {} }}
+          dashed={!row.how}
+          editable={false}
+          onChange={() => undefined}
+        />
+      )}
       <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{words[row.status]}</p>
     </div>
   );

@@ -210,6 +210,13 @@ export interface PriorResult {
 export interface ChannelPair {
   head: ChannelRef;
   tail: ChannelRef;
+  r: number;
+  accuracy_pct: number;
+  nrmse: number;
+  same_line: boolean;
+  /** The current on each side over the capture, amperes (diagnostic). */
+  rms_head: number;
+  rms_tail: number;
 }
 
 export interface Confirmed {

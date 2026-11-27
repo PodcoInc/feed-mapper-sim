@@ -155,17 +155,20 @@ export default function RunPage() {
       )}
 
       {view && !going && owner && (
-        <div className="fixed inset-x-0 bottom-10 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
-          <div className="mx-auto flex max-w-xl gap-2">
-            {matchedOpen.length > 0 ? (
-              <Button className="flex-1 py-3 text-base" variant="primary" loading={busy === 'all'} onClick={() => void confirmAll()}>
-                ✓ Confirm all matched ({matchedOpen.length})
-              </Button>
-            ) : (
-              <Button className="flex-1 py-3 text-base" onClick={() => navigate(base)}>
-                Back to the site
+        <div className="fixed inset-x-0 bottom-10 z-20 border-t border-gray-200 bg-white/95 px-4 py-2.5 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
+          <div className="mx-auto flex max-w-xl items-center gap-2">
+            <span className="flex-1 text-xs text-gray-500 dark:text-gray-400">
+              {open.length ? `${open.length} to settle${matchedOpen.length ? ` · ${matchedOpen.length} matched` : ''}` : 'All settled'}
+            </span>
+            {/* Every matched tail at once: only worth a button when there are two or more. */}
+            {matchedOpen.length >= 2 && (
+              <Button size="sm" loading={busy === 'all'} onClick={() => void confirmAll()}>
+                ✓ Confirm {matchedOpen.length} matched
               </Button>
             )}
+            <Button size="sm" variant="secondary" onClick={() => navigate(base)}>
+              Back to site
+            </Button>
           </div>
         </div>
       )}
