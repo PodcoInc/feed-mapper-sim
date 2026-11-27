@@ -64,7 +64,7 @@ export const sim = {
   users: () => call<AppUser[]>('GET', '/sim/v1/app/users'),
   user: (id: string) => call<AppUser>('GET', user(id)),
   deleteUser: (id: string) => call<void>('DELETE', user(id)),
-  issueToken: (id: string, body: { name?: string; ttl_s?: number; auto_renew?: boolean; domains?: 'all' | string[] }) =>
+  issueToken: (id: string, body: { name?: string; ttl_s?: number; auto_renew?: boolean }) =>
     call<AppUser>('POST', `${user(id)}/token`, body),
   dropToken: (id: string) => call<void>('DELETE', `${user(id)}/token`),
   sites: (member?: string) => call<Site[]>('GET', `/sim/v1/sites${member ? `?user=${encodeURIComponent(member)}` : ''}`),

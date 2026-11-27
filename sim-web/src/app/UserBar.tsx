@@ -49,10 +49,10 @@ export function left(ms: number): string {
 }
 
 /**
- * Who this tab acts as, and their token: how long it has left, which domains it allows, and a
- * button to get a new one (as the app's backend would).
+ * Who this tab acts as, and their token (for every site): how long it has left, and a button to
+ * get a new one (as the app's backend would).
  */
-export function UserBar({ user, site, onRenewed }: { user: string; site?: string; onRenewed?: () => void }) {
+export function UserBar({ user, onRenewed }: { user: string; onRenewed?: () => void }) {
   const { appUser, error, reload } = useAppUser(user);
   const now = useNow();
   const [busy, setBusy] = useState(false);
@@ -62,10 +62,7 @@ export function UserBar({ user, site, onRenewed }: { user: string; site?: string
     setBusy(true);
     setRenewError(null);
     try {
-      const t = appUser?.token;
-      await sim.issueToken(user, {
-        domains: t?.scope === 'all' ? 'all' : t?.scope === 'list' ? (t.domains ?? undefined) : undefined,
-      });
+      await sim.issueToken(user, {});
       await reload();
       onRenewed?.();
     } catch (e) {
@@ -77,7 +74,6 @@ export function UserBar({ user, site, onRenewed }: { user: string; site?: string
 
   const t = appUser?.token;
   const ms = t ? Date.parse(t.expires_at) - now : 0;
-  const outOfScope = !!(t && site && t.domains && !t.domains.includes(site));
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-violet-200 bg-violet-50/60 px-4 py-2 text-sm dark:border-violet-500/30 dark:bg-violet-500/[0.07]">
       <span className="text-gray-600 dark:text-gray-300">App user</span>
@@ -91,13 +87,9 @@ export function UserBar({ user, site, onRenewed }: { user: string; site?: string
           <Badge tone={ms <= 0 ? 'error' : ms < 120000 ? 'warning' : 'success'} title={`Expires at ${new Date(t.expires_at).toLocaleString()}`}>
             token {ms <= 0 ? 'expired' : `${left(ms)} left`}
           </Badge>
-          <span className="text-xs text-gray-500 dark:text-gray-400" title="The domains this token may use">
-            {t.domains ? `domains: ${t.domains.join(', ')}` : 'domains: all'}
-          </span>
           {t.auto_renew && <Badge tone="brand">auto renew</Badge>}
         </>
       )}
-      {outOfScope && <Badge tone="warning">this site is not in the token: get a new token</Badge>}
       <span className="ml-auto flex items-center gap-2">
         {renewError && <span className="text-xs text-error-600 dark:text-error-400">{renewError}</span>}
         <Button size="xs" variant="soft" loading={busy} onClick={() => void renew()}>

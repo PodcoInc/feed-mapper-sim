@@ -171,7 +171,7 @@ export default function InstallPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
-      <UserBar user={user} site={site} onRenewed={d.reconnect} />
+      <UserBar user={user} onRenewed={d.reconnect} />
       <div className="flex items-center gap-3">
         <Link to={back} className="text-sm text-brand-600 hover:underline dark:text-brand-400">
           ← {siteRec?.name ?? site}

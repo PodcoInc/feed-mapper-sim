@@ -93,7 +93,7 @@ func main() {
 		log.Fatal().Err(err).Msg("devices")
 	}
 
-	users, err := appusers.Open(st, client, siteStore, hub, log)
+	users, err := appusers.Open(st, client, hub, log)
 	if err != nil {
 		log.Fatal().Err(err).Msg("app users")
 	}

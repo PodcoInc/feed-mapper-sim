@@ -62,7 +62,7 @@ export default function SitePage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <UserBar user={user} site={site} onRenewed={d.reconnect} />
+      <UserBar user={user} onRenewed={d.reconnect} />
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{state?.domain.name ?? siteRec?.name ?? site}</h1>
         <span className="text-sm text-gray-500">{site}</span>

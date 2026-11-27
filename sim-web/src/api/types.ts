@@ -171,10 +171,6 @@ export interface AppUser {
   auto_renew?: boolean;
   token: {
     expires_at: string;
-    /** null: every domain. */
-    domains: string[] | null;
-    /** sites: the sites the user is a member of; all; list: given. */
-    scope: 'sites' | 'all' | 'list';
     auto_renew: boolean;
   } | null;
 }

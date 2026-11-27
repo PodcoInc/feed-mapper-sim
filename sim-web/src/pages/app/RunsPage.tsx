@@ -72,7 +72,7 @@ export default function RunsPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
-      <UserBar user={user} site={site} onRenewed={() => void load()} />
+      <UserBar user={user} onRenewed={() => void load()} />
       <div className="flex flex-wrap items-center gap-3">
         <Link to={base} className="text-sm text-brand-600 hover:underline dark:text-brand-400">
           ← {site}

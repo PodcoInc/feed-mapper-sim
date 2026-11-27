@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -17,7 +16,6 @@ import (
 
 	"feed-mapper-sim/internal/appusers"
 	"feed-mapper-sim/internal/mapper"
-	"feed-mapper-sim/internal/sites"
 	"feed-mapper-sim/internal/state"
 	"feed-mapper-sim/internal/trace"
 )
@@ -103,10 +101,9 @@ func setup(t *testing.T) (*httptest.Server, *http.Request) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ss, _ := sites.Open(st)
 	hub := trace.New(100)
-	users, _ := appusers.Open(st, mapper.New(tok.URL, "KEY"), ss, hub, zerolog.Nop())
-	if _, err := users.Issue(context.Background(), "ken", appusers.TokenRequest{Domains: json.RawMessage(`"all"`)}); err != nil {
+	users, _ := appusers.Open(st, mapper.New(tok.URL, "KEY"), hub, zerolog.Nop())
+	if _, err := users.Issue(context.Background(), "ken", appusers.TokenRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	gin.SetMode(gin.ReleaseMode)

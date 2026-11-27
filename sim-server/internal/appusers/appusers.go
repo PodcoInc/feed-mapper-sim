@@ -30,8 +30,6 @@ const RenewBefore = 60 * time.Second
 var (
 	ErrNotFound = errors.New("no such app user")
 	ErrBadID    = errors.New("a user id is 1–100 letters, digits or . _ @ : -, starting with a letter or digit")
-	ErrNoSites  = errors.New("there is no site yet, so a token would allow no domain; make a site, or give the domains")
-	ErrBadBody  = errors.New("domains is \"all\" or a list of domain external ids")
 )
 
 // User is one app user as kept in users.json.
@@ -42,20 +40,9 @@ type User struct {
 	AutoRenew bool   `json:"auto_renew,omitempty"`
 }
 
-// Scope is which domains a token was asked for: the simulator's sites (worked
-// out again at each renewal, like a real backend: a new site comes with the
-// next token), every
-// domain, or a given list.
-type Scope struct {
-	Kind    string   `json:"kind"` // sites | all | list
-	Domains []string `json:"domains,omitempty"`
-}
-
 type token struct {
 	value     string
 	expiresAt time.Time
-	domains   []string // nil: all
-	scope     Scope
 	autoRenew bool
 	// renewFailed: the last automatic renewal failed then; tried again 30 s later.
 	renewFailed time.Time
@@ -64,8 +51,6 @@ type token struct {
 // TokenView is what the browser sees of a token: never the token itself.
 type TokenView struct {
 	ExpiresAt time.Time `json:"expires_at"`
-	Domains   []string  `json:"domains"` // null: every domain
-	Scope     string    `json:"scope"`
 	AutoRenew bool      `json:"auto_renew"`
 }
 
@@ -75,19 +60,19 @@ type View struct {
 	Token *TokenView `json:"token"`
 }
 
-// TokenRequest is POST /sim/v1/app/users/{id}/token's body.
+// TokenRequest is POST /sim/v1/app/users/{id}/token's body. A token is for
+// every domain: a user who signed in may open any site (who may do what is
+// not designed yet).
 type TokenRequest struct {
-	Name      *string         `json:"name"`
-	Domains   json.RawMessage `json:"domains"` // absent: the user's sites; "all"; or a list
-	TTLs      *int            `json:"ttl_s"`
-	AutoRenew *bool           `json:"auto_renew"`
+	Name      *string `json:"name"`
+	TTLs      *int    `json:"ttl_s"`
+	AutoRenew *bool   `json:"auto_renew"`
 }
 
 // Store holds the users and their tokens.
 type Store struct {
 	st     *state.Dir
 	client *mapper.Client
-	sites  *sites.Store
 	hub    *trace.Hub
 	log    zerolog.Logger
 
@@ -97,12 +82,12 @@ type Store struct {
 }
 
 // Open reads users.json.
-func Open(st *state.Dir, client *mapper.Client, s *sites.Store, hub *trace.Hub, log zerolog.Logger) (*Store, error) {
+func Open(st *state.Dir, client *mapper.Client, hub *trace.Hub, log zerolog.Logger) (*Store, error) {
 	var list []User
 	if err := st.Load(file, &list); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
-	u := &Store{st: st, client: client, sites: s, hub: hub, log: log, users: map[string]*User{}, tokens: map[string]*token{}}
+	u := &Store{st: st, client: client, hub: hub, log: log, users: map[string]*User{}, tokens: map[string]*token{}}
 	for i := range list {
 		user := list[i]
 		u.users[user.ID] = &user
@@ -122,7 +107,7 @@ func (s *Store) saveLocked() error {
 func (s *Store) viewLocked(u *User) View {
 	v := View{User: *u}
 	if t, ok := s.tokens[u.ID]; ok {
-		v.Token = &TokenView{ExpiresAt: t.expiresAt, Domains: t.domains, Scope: t.scope.Kind, AutoRenew: t.autoRenew}
+		v.Token = &TokenView{ExpiresAt: t.expiresAt, AutoRenew: t.autoRenew}
 	}
 	return v
 }
@@ -161,33 +146,11 @@ func (s *Store) Token(id string) (string, bool) {
 	return t.value, true
 }
 
-func parseScope(raw json.RawMessage) (Scope, error) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return Scope{Kind: "sites"}, nil
-	}
-	var all string
-	if json.Unmarshal(raw, &all) == nil {
-		if all == "all" {
-			return Scope{Kind: "all"}, nil
-		}
-		return Scope{}, ErrBadBody
-	}
-	var list []string
-	if err := json.Unmarshal(raw, &list); err != nil {
-		return Scope{}, ErrBadBody
-	}
-	return Scope{Kind: "list", Domains: list}, nil
-}
-
 // Issue gets the user a new token (and remembers the user). Errors from
 // mapper-server come back as *mapper.HTTPError, to pass on as they are.
 func (s *Store) Issue(ctx context.Context, id string, r TokenRequest) (View, error) {
 	if !sites.IDRe.MatchString(id) {
 		return View{}, ErrBadID
-	}
-	scope, err := parseScope(r.Domains)
-	if err != nil {
-		return View{}, err
 	}
 	s.mu.Lock()
 	user := User{ID: id, Name: id}
@@ -206,7 +169,7 @@ func (s *Store) Issue(ctx context.Context, id string, r TokenRequest) (View, err
 	if r.AutoRenew != nil {
 		user.AutoRenew = *r.AutoRenew
 	}
-	t, err := s.issue(ctx, user, scope)
+	t, err := s.issue(ctx, user)
 	if err != nil {
 		return View{}, err
 	}
@@ -220,17 +183,8 @@ func (s *Store) Issue(ctx context.Context, id string, r TokenRequest) (View, err
 	return s.viewLocked(&user), nil
 }
 
-func (s *Store) issue(ctx context.Context, user User, scope Scope) (*token, error) {
+func (s *Store) issue(ctx context.Context, user User) (*token, error) {
 	req := mapper.TokenRequest{User: mapper.UserRef{ID: user.ID, Name: user.Name}, TTLs: user.TTLs}
-	switch scope.Kind {
-	case "sites":
-		req.Domains = s.sites.Domains()
-		if len(req.Domains) == 0 {
-			return nil, ErrNoSites
-		}
-	case "list":
-		req.Domains = scope.Domains
-	}
 	start := time.Now()
 	resp, err := s.client.IssueToken(ctx, req)
 	e := trace.Entry{Source: "sim", User: user.ID, Kind: "token", Method: "POST", Path: "/api/v1/auth/token", Ms: time.Since(start).Milliseconds()}
@@ -250,7 +204,7 @@ func (s *Store) issue(ctx context.Context, user User, scope Scope) (*token, erro
 	if err != nil {
 		return nil, err
 	}
-	return &token{value: resp.Token, expiresAt: resp.ExpiresAt, domains: resp.Domains, scope: scope, autoRenew: user.AutoRenew}, nil
+	return &token{value: resp.Token, expiresAt: resp.ExpiresAt, autoRenew: user.AutoRenew}, nil
 }
 
 // DropToken forgets the user's token (like signing out of the app).
@@ -277,7 +231,7 @@ func (s *Store) Delete(id string) error {
 }
 
 // RenewLoop renews tokens with auto_renew on when less than RenewBefore is
-// left, with the scope they were asked with, until ctx ends.
+// left, until ctx ends.
 func (s *Store) RenewLoop(ctx context.Context) {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
@@ -287,36 +241,32 @@ func (s *Store) RenewLoop(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		type due struct {
-			user  User
-			scope Scope
-		}
-		var list []due
+		var list []User
 		s.mu.Lock()
 		for id, t := range s.tokens {
 			if t.autoRenew && time.Until(t.expiresAt) < RenewBefore && time.Since(t.renewFailed) > 30*time.Second {
 				if u, ok := s.users[id]; ok {
-					list = append(list, due{*u, t.scope})
+					list = append(list, *u)
 				}
 			}
 		}
 		s.mu.Unlock()
 		for _, d := range list {
 			rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			t, err := s.issue(rctx, d.user, d.scope)
+			t, err := s.issue(rctx, d)
 			cancel()
 			if err != nil {
-				s.log.Warn().Err(err).Str("user", d.user.ID).Msg("token renewal")
+				s.log.Warn().Err(err).Str("user", d.ID).Msg("token renewal")
 				s.mu.Lock()
-				if cur, ok := s.tokens[d.user.ID]; ok {
+				if cur, ok := s.tokens[d.ID]; ok {
 					cur.renewFailed = time.Now()
 				}
 				s.mu.Unlock()
 				continue
 			}
 			s.mu.Lock()
-			if cur, ok := s.tokens[d.user.ID]; ok && cur.autoRenew {
-				s.tokens[d.user.ID] = t
+			if cur, ok := s.tokens[d.ID]; ok && cur.autoRenew {
+				s.tokens[d.ID] = t
 			}
 			s.mu.Unlock()
 		}

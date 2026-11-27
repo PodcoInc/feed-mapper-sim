@@ -217,9 +217,7 @@ function TtlSelect({ value, onChange }: { value: number; onChange: (v: number) =
   );
 }
 
-type Scope = 'sites' | 'all' | 'list';
-
-/** A new token: how long, auto renew, which domains (every site of the simulator by default). */
+/** A new token (for every site): how long, auto renew. */
 function TokenForm({
   initial,
   submitLabel,
@@ -227,33 +225,19 @@ function TokenForm({
   onSubmit,
   onCancel,
 }: {
-  initial: { ttl: number; autoRenew: boolean; scope: Scope; domains: string };
+  initial: { ttl: number; autoRenew: boolean };
   submitLabel: string;
   extra?: ReactNode;
-  onSubmit: (v: { ttl_s: number; auto_renew: boolean; domains?: 'all' | string[] }) => Promise<void>;
+  onSubmit: (v: { ttl_s: number; auto_renew: boolean }) => Promise<void>;
   onCancel?: () => void;
 }) {
   const [ttl, setTtl] = useState(initial.ttl);
   const [autoRenew, setAutoRenew] = useState(initial.autoRenew);
-  const [scope, setScope] = useState<Scope>(initial.scope);
-  const [domains, setDomains] = useState(initial.domains);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
     try {
-      await onSubmit({
-        ttl_s: ttl,
-        auto_renew: autoRenew,
-        domains:
-          scope === 'all'
-            ? 'all'
-            : scope === 'list'
-              ? domains
-                  .split(',')
-                  .map((d) => d.trim())
-                  .filter(Boolean)
-              : undefined,
-      });
+      await onSubmit({ ttl_s: ttl, auto_renew: autoRenew });
     } finally {
       setBusy(false);
     }
@@ -269,20 +253,6 @@ function TokenForm({
         <Toggle on={autoRenew} onChange={setAutoRenew} label="Auto renew" />
         Auto renew
       </label>
-      <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-        Domains
-        <select className={inputClass} value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-          <option value="sites">every site of the simulator</option>
-          <option value="all">all (no limit)</option>
-          <option value="list">these…</option>
-        </select>
-      </label>
-      {scope === 'list' && (
-        <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-          External ids (comma separated)
-          <input className={`${inputClass} w-56`} value={domains} onChange={(e) => setDomains(e.target.value)} placeholder="SITE-40, SITE-41" />
-        </label>
-      )}
       <Button size="sm" loading={busy} onClick={() => void submit()}>
         {submitLabel}
       </Button>
@@ -304,7 +274,7 @@ function NewUser({ onCancel, onDone }: { onCancel: () => void; onDone: (id: stri
       <div className="border-b border-gray-100 px-5 py-3.5 text-lg font-semibold dark:border-gray-800">New app user</div>
       <div className="space-y-3 p-5">
         <TokenForm
-          initial={{ ttl: 3600, autoRenew: true, scope: 'sites', domains: '' }}
+          initial={{ ttl: 3600, autoRenew: true }}
           submitLabel="Create and get a token"
           onCancel={onCancel}
           extra={
@@ -329,8 +299,7 @@ function NewUser({ onCancel, onDone }: { onCancel: () => void; onDone: (id: stri
             }
           }}
         />
-        <p className="text-xs text-gray-500 dark:text-gray-400">The token allows every site of the simulator (a new site comes with the next renewal).</p>
-        {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
+                {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       </div>
     </Panel>
   );
@@ -380,9 +349,9 @@ function UserDetail({
       setBusy(false);
     }
   };
-  // A token as the last one was (how long, auto renew, domains), unless changed.
+  // A token as the last one was (how long, auto renew), unless changed.
   const again = (autoRenew = u.auto_renew ?? true) =>
-    act(() => sim.issueToken(u.id, { ttl_s: ttl, auto_renew: autoRenew, domains: t?.scope === 'all' ? 'all' : t?.scope === 'list' ? (t.domains ?? []) : undefined }));
+    act(() => sim.issueToken(u.id, { ttl_s: ttl, auto_renew: autoRenew }));
   const appLink = (site: string) => `/app/u/${encodeURIComponent(u.id)}/sites/${encodeURIComponent(site)}`;
   const siteName = (id: string) => sites.find((s) => s.external_id === id)?.name || id;
 
@@ -425,9 +394,6 @@ function UserDetail({
               <Toggle on={t.auto_renew} disabled={busy} onChange={(on) => void again(on)} label="Auto renew" />
               Auto renew
             </label>
-            <span className="text-xs text-gray-500 dark:text-gray-400" title={t.domains ? t.domains.join(', ') : undefined}>
-              {t.scope === 'list' ? (t.domains ?? []).join(', ') : t.scope === 'all' ? 'every domain' : 'every site'}
-            </span>
             <span className="ml-auto flex gap-2">
               <Button size="xs" variant="ghost" onClick={() => void act(() => sim.dropToken(u.id))} title="Forget the token, like signing out of the app">
                 Drop
@@ -454,7 +420,7 @@ function UserDetail({
         {editing && (
           <div className="mt-3 rounded-xl border border-gray-200 p-3 dark:border-gray-800">
             <TokenForm
-              initial={{ ttl, autoRenew: u.auto_renew ?? true, scope: t?.scope ?? 'sites', domains: t?.scope === 'list' ? (t.domains ?? []).join(', ') : '' }}
+              initial={{ ttl, autoRenew: u.auto_renew ?? true }}
               submitLabel="Get the new token"
               onSubmit={async (v) => {
                 await act(() => sim.issueToken(u.id, v));
@@ -488,16 +454,10 @@ function UserDetail({
                 const n = domains.get(s.external_id)?.tails?.[u.id] ?? 0;
                 const last = runs.find((r) => r.site === s.external_id);
                 const w = last && verdictWords(last);
-                const outside = t?.domains && !t.domains.includes(s.external_id);
                 return (
                   <tr key={s.external_id} className="border-t border-gray-100 dark:border-gray-800">
                     <td className="py-2 pr-3">
                       <b className="text-gray-900 dark:text-white">{s.name || s.external_id}</b> <span className="font-mono text-xs text-gray-500">{s.external_id}</span>
-                      {outside && (
-                        <Badge tone="warning" className="ml-2">
-                          not in token
-                        </Badge>
-                      )}
                     </td>
                     <td className="py-2 pr-3">{n || <span className="text-gray-400">—</span>}</td>
                     <td className="py-2 pr-3">{w ? <Badge tone={w.tone}>{w.text}</Badge> : <span className="text-gray-400">—</span>}</td>

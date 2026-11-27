@@ -76,9 +76,7 @@ func failUsers(c *gin.Context, err error) {
 		c.Abort()
 	case errors.Is(err, appusers.ErrNotFound):
 		fail(c, http.StatusNotFound, "sim_user_not_found", err.Error())
-	case errors.Is(err, appusers.ErrNoSites):
-		fail(c, http.StatusConflict, "sim_no_sites", err.Error())
-	case errors.Is(err, appusers.ErrBadID), errors.Is(err, appusers.ErrBadBody):
+	case errors.Is(err, appusers.ErrBadID):
 		fail(c, http.StatusUnprocessableEntity, "sim_invalid", err.Error())
 	default:
 		fail(c, http.StatusBadGateway, "sim_target_unreachable", err.Error())
