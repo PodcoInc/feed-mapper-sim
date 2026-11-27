@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { appErrorText, type EndResult, type RunProgress, type RunSummary, type RunView } from '../../api/app';
-import { sim } from '../../api/client';
-import type { VerdictKind, VerdictSummary } from '../../api/types';
+import { appErrorText, type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
 import { appBase, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { useDomain } from '../../app/useDomain';
 import { useNow, useTokenRenewed } from '../../app/UserBar';
-import { VERDICTS, verdictLine } from '../../app/Verdicts';
 import { Button, ErrorBanner, Spinner } from '../../components/ui';
 
 const PAGE = 50;
@@ -26,7 +23,7 @@ export default function RunsPage() {
   const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [verdicts, setVerdicts] = useState<Record<string, VerdictSummary>>({});
+  const [results, setResults] = useState<ResultRow[]>([]);
   const [starting, setStarting] = useState<string | null>(null);
   const nav = useNavigate();
   const liveState = d.run?.run.state;
@@ -62,18 +59,16 @@ export default function RunsPage() {
     );
   }, [runs, api, site]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The simulator's verdicts (not part of the app): the newest runs simulated devices recorded.
+
+  // Where each tail stands now: who settled it, and with which head.
   useEffect(() => {
-    sim
-      .verdicts(site)
-      .then((list) => setVerdicts(Object.fromEntries(list.map((v) => [v.run_id, v]))))
-      .catch(() => setVerdicts({}));
-  }, [site, liveState]);
+    api
+      .results(site)
+      .then((r) => setResults(r.ends))
+      .catch(() => setResults([]));
+  }, [api, site, liveState]);
 
   const base = appBase(user, site);
-  const totals: Partial<Record<VerdictKind, number>> = {};
-  for (const v of Object.values(verdicts)) for (const k of VERDICTS) totals[k] = (totals[k] ?? 0) + (v.counts?.[k] ?? 0);
-  const judged = Object.values(verdicts).filter((v) => v.counts).length;
 
   // Run again: a new run of the same tails, by this page's user (only their own tails can run).
   const again = async (r: RunSummary) => {
@@ -120,11 +115,6 @@ export default function RunsPage() {
             {l}
           </button>
         ))}
-        {judged > 0 && (
-          <span className="ml-auto text-xs text-violet-600 dark:text-violet-300" title="Worked out by the simulator; not part of the app">
-            Simulator: {verdictLine(totals)}
-          </span>
-        )}
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {!runs && !error && <Spinner />}
@@ -138,7 +128,9 @@ export default function RunsPage() {
               r={d.run && d.run.run.id === r.id ? d.run.run : r}
               progress={d.run && d.run.run.id === r.id ? d.run.progress : null}
               view={views[r.id]}
-              verdict={verdicts[r.id]?.counts}
+              results={results}
+              runs={runs ?? []}
+              user={user}
               mine={r.user.id === user}
               base={base}
               nameOf={nameOf}
@@ -185,12 +177,82 @@ const FAILURE: Record<string, string> = {
   start_spread: 'The devices did not start together',
 };
 
-/** One run: when, who, its state; what it found per tail when done, its phase while it goes. */
+/** Where a run's tail stands now, as one line of its card. */
+interface Line {
+  e: EndResult;
+  /** What the run found: the head, or the heads it could not tell apart. */
+  found: { kind: 'head' | 'pick' | 'none'; text: string; settled: boolean };
+  /** What became of it. */
+  now: { text: string; tone: 'ok' | 'wait' | 'no' | 'gray' };
+}
+
+function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, runs: RunSummary[], user: string): Line {
+  const settled = e.standing === 'confirmed' || e.standing === 'decided';
+  const cands = e.reason_detail?.candidates ?? [];
+  const head = settled && row?.matched_end ? row.matched_end.name : e.matched_end?.name;
+  const pairs = settled && row?.channel_pairs && row.channel_pairs.length > 1 ? ` · ${row.channel_pairs.every(([h, t]) => h === t) ? row.channel_pairs.map(([h]) => h).join('·') : row.channel_pairs.map(([h, t]) => `${h}→${t}`).join(', ')}` : '';
+  const found: Line['found'] =
+    settled && row && !row.matched_end
+      ? { kind: 'none', text: 'no head', settled }
+      : head
+        ? { kind: 'head', text: `${head}${pairs}`, settled }
+        : e.outcome === 'no_match'
+          ? { kind: 'none', text: 'no head', settled }
+          : { kind: 'pick', text: cands.length ? `${cands.map((c) => c.cable_end.name).join(' or ')} ?` : (e.reason ?? 'cannot tell'), settled };
+  const mine = run.user.id === user;
+  const by = (u: ResultRow['decided_by']) => (u && u.id !== user ? `${who(u)} ` : '');
+  let now: Line['now'];
+  switch (e.standing) {
+    case 'waiting': {
+      const what = e.outcome === 'inconclusive' ? (cands.length ? 'pick one' : 'test again') : 'to confirm';
+      now = mine ? { text: what, tone: 'wait' } : { text: `waits for ${who(run.user)}`, tone: 'wait' };
+      break;
+    }
+    case 'confirmed':
+    case 'decided': {
+      // "✓ confirmed", "✓ Ken decided", "✓ not connected", "✓ Ken confirmed not connected".
+      const name = by(row?.decided_by ?? null);
+      now = { text: row && !row.matched_end ? `✓ ${name ? `${name}confirmed ` : ''}not connected` : `✓ ${name}${e.standing}`, tone: 'ok' };
+      break;
+    }
+    case 'rejected':
+      now = { text: `✕ ${mine ? '' : `${who(run.user)}: `}not right`, tone: 'no' };
+      break;
+    case 'replaced':
+      now = { text: 'replaced later', tone: 'gray' };
+      break;
+    case 'outdated': {
+      const newer = row?.run_id ? runs.find((x) => x.id === row.run_id) : undefined;
+      now = { text: `not settled · ${newer ? `${hhmm(newer.queued_at)} took over` : 'a newer run took over'}`, tone: 'gray' };
+      break;
+    }
+    default:
+      now = { text: '', tone: 'gray' };
+  }
+  return { e, found, now };
+}
+
+const hhmm = (t: string) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+const TONE = {
+  ok: 'text-success-600 dark:text-success-400',
+  wait: 'text-warning-600 dark:text-warning-400',
+  no: 'text-error-600 dark:text-error-400',
+  gray: 'font-normal text-gray-500 dark:text-gray-400',
+};
+
+/**
+ * One run: when and who; then a line per tail with what the run found and what became of it (who
+ * settled it, what waits and for whom, rejected, a newer run took over). The stripe on its left
+ * and the words on its top right sum it up.
+ */
 function RunCard({
   r,
   progress,
   view,
-  verdict,
+  results,
+  runs,
+  user,
   mine,
   base,
   nameOf,
@@ -200,7 +262,9 @@ function RunCard({
   r: RunSummary;
   progress: RunProgress | null;
   view?: RunView;
-  verdict?: Partial<Record<VerdictKind, number>>;
+  results: ResultRow[];
+  runs: RunSummary[];
+  user: string;
   mine: boolean;
   base: string;
   nameOf: (mac: string) => string;
@@ -208,26 +272,42 @@ function RunCard({
   onAgain: () => void;
 }) {
   const going = !['done', 'failed', 'cancelled'].includes(r.state);
-  const time = new Date(r.queued_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const tails = (view?.result?.ends ?? []).filter((e) => e.cable_end.side === 'tail');
+  const lines = (view?.result?.ends ?? [])
+    .filter((e) => e.cable_end.side === 'tail')
+    .map((e) => lineOf(e, r, results.find((x) => x.cable_end.id === e.cable_end.id), runs, user));
+  const n = (s: EndResult['standing']) => lines.filter((l) => l.e.standing === s).length;
+  const waiting = n('waiting');
+  const settled = n('confirmed') + n('decided');
   const missing = (r.failure_detail as { missing?: string[]; failed?: Record<string, string> } | null) ?? null;
   const who_ = [...(missing?.missing ?? []), ...Object.keys(missing?.failed ?? {})].map(nameOf);
-  const badge = going
-    ? 'bg-brand-500/15 text-brand-600 dark:text-brand-300'
-    : r.state === 'done'
-      ? 'bg-success-500/15 text-success-700 dark:text-success-400'
-      : r.state === 'failed'
-        ? 'bg-error-500/15 text-error-600 dark:text-error-400'
-        : 'bg-gray-500/15 text-gray-500';
+
+  let sum: { text: string; tone: string; stripe: string; faded?: boolean };
+  if (going) sum = { text: 'running', tone: 'text-brand-600 dark:text-brand-300', stripe: 'border-l-brand-500' };
+  else if (r.state === 'failed') sum = { text: 'failed', tone: TONE.no, stripe: 'border-l-error-500' };
+  else if (r.state === 'cancelled') sum = { text: 'cancelled', tone: TONE.gray, stripe: 'border-l-gray-300 dark:border-l-gray-600', faded: true };
+  else if (!view) sum = { text: '', tone: '', stripe: 'border-l-gray-300 dark:border-l-gray-600' };
+  else if (waiting) sum = { text: `${waiting} wait${waiting === 1 ? 's' : ''} for ${mine ? 'you' : who(r.user)}`, tone: TONE.wait, stripe: 'border-l-warning-500' };
+  else if (lines.length && n('outdated') === lines.length) sum = { text: 'replaced by a newer run', tone: TONE.gray, stripe: 'border-l-gray-300 dark:border-l-gray-600', faded: true };
+  else if (lines.length && settled === lines.length) sum = { text: '✓ all settled', tone: TONE.ok, stripe: 'border-l-success-500' };
+  else {
+    const parts = [
+      settled && `${settled} settled`,
+      n('rejected') && `${n('rejected')} rejected`,
+      n('outdated') && `${n('outdated')} taken over`,
+      n('replaced') && `${n('replaced')} replaced`,
+    ].filter(Boolean);
+    sum = { text: parts.join(' · '), tone: settled ? TONE.ok : TONE.gray, stripe: settled ? 'border-l-success-500' : 'border-l-gray-300 dark:border-l-gray-600' };
+  }
+
   return (
-    <div className={['mb-2 rounded-2xl border bg-white p-3 dark:bg-gray-900', going ? 'border-brand-400 dark:border-brand-500/60' : 'border-gray-200 dark:border-gray-800'].join(' ')}>
+    <div className={['mb-2.5 rounded-2xl border border-l-4 border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900', sum.stripe, sum.faded ? 'opacity-60' : ''].join(' ')}>
       <div className="flex items-center gap-2 text-sm">
         {going && <MiniRing r={r} progress={progress} />}
         <div className="min-w-0">
-          <b>{time}</b> <span className="text-gray-500">· {who(r.user)}</span>
+          <b>{hhmm(r.queued_at)}</b> <span className="text-gray-500">· {who(r.user)}</span>
           {going && <div className="text-xs text-brand-600 dark:text-brand-400">{PHASE[r.state] ?? r.state}</div>}
         </div>
-        <span className={['ml-auto rounded-full px-2 text-[11px] font-semibold', badge].join(' ')}>{going ? 'running' : r.state}</span>
+        <span className={['ml-auto text-xs font-semibold', sum.tone].join(' ')}>{sum.text}</span>
       </div>
       {r.state === 'failed' && (
         <div className="mt-1 text-xs text-error-600 dark:text-error-400">
@@ -235,14 +315,34 @@ function RunCard({
           {who_.length > 0 && `: ${who_.join(', ')}`}
         </div>
       )}
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {tails.length > 0 ? tails.map((e) => <TailChip key={e.cable_end.id} e={e} />) : r.state !== 'failed' && r.tail_device_ids.map((m) => <span key={m} className="rounded-lg border border-gray-200 px-1.5 text-[11px] text-gray-500 dark:border-gray-700">{nameOf(m)}</span>)}
-      </div>
-      <div className="mt-2 flex items-center gap-2 text-xs">
-        {verdict && VERDICTS.some((k) => (verdict[k] ?? 0) > 0) && (
-          <span className="rounded-md bg-violet-50 px-1.5 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300" title="Worked out by the simulator; not part of the app">
-            Simulator {verdictLine(verdict)}
-          </span>
+      {going && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {r.tail_device_ids.map((m) => (
+            <span key={m} className="rounded-lg border border-gray-200 px-1.5 text-[11px] text-gray-500 dark:border-gray-700">
+              {nameOf(m)}
+            </span>
+          ))}
+        </div>
+      )}
+      {lines.length > 0 && (
+        <div className="mt-2 divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
+          {lines.map((l) => (
+            <div key={l.e.cable_end.id} className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-2 py-1.5 text-xs">
+              <b className="truncate text-[13px]">{l.e.cable_end.name}</b>
+              <span className="flex min-w-0 items-center gap-1.5 text-gray-500 dark:text-gray-400">
+                <Wire kind={l.found.kind} settled={l.found.settled} />
+                <span className={['truncate', l.found.kind === 'none' ? '' : 'font-semibold text-gray-800 dark:text-gray-100'].join(' ')}>{l.found.text}</span>
+              </span>
+              <span className={['text-right text-[11px] font-semibold whitespace-nowrap', TONE[l.now.tone]].join(' ')}>{l.now.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="mt-2 flex items-center gap-3 text-xs">
+        {mine && waiting > 0 && (
+          <Link to={`${base}/runs/${r.id}`} className="rounded-lg bg-brand-500 px-3 py-1 font-semibold text-white hover:bg-brand-600">
+            Settle ›
+          </Link>
         )}
         <span className="ml-auto flex gap-3">
           {mine && !going && (
@@ -250,13 +350,28 @@ function RunCard({
               {starting === r.id ? 'Starting…' : 'Run again'}
             </button>
           )}
-          <Link to={`${base}/runs/${r.id}`} className="text-brand-600 hover:underline dark:text-brand-400">
-            Open ›
-          </Link>
+          {!(mine && waiting > 0) && (
+            <Link to={`${base}/runs/${r.id}`} className="text-brand-600 hover:underline dark:text-brand-400">
+              Open ›
+            </Link>
+          )}
         </span>
       </div>
     </div>
   );
+}
+
+/** The short line between a tail and what the run found: solid once settled, dashed while it waits, dotted for no head. */
+function Wire({ kind, settled }: { kind: Line['found']['kind']; settled: boolean }) {
+  const cls =
+    kind === 'none'
+      ? 'border-dotted border-gray-400'
+      : settled
+        ? 'border-solid border-success-500'
+        : kind === 'pick'
+          ? 'border-dashed border-warning-500'
+          : 'border-dashed border-brand-400';
+  return <span className={['w-5 shrink-0 border-t-2', cls].join(' ')} />;
 }
 
 /** A small ring: the capture counting down, or how far the run is through its steps. */
@@ -277,35 +392,5 @@ function MiniRing({ r, progress }: { r: RunSummary; progress: RunProgress | null
         </text>
       )}
     </svg>
-  );
-}
-
-/** What a run found for one tail: ✓ the head, ? when it waits or cannot tell, ✕ no head; faded once it no longer stands. */
-function TailChip({ e }: { e: EndResult }) {
-  const settled = e.standing === 'confirmed' || e.standing === 'decided';
-  // Rejected or replaced: struck through; outdated (a newer run decides it): faded.
-  const gone = e.standing === 'rejected' || e.standing === 'replaced';
-  const old = e.standing === 'outdated';
-  const cands = e.reason_detail?.candidates ?? [];
-  let text: string;
-  let cls: string;
-  if (e.outcome === 'matched') {
-    text = `${settled ? '✓' : '?'} ${e.matched_end?.name ?? ''}`;
-    cls = settled ? 'border-success-500/60 text-success-600 dark:text-success-400' : 'border-dashed border-brand-400 text-brand-600 dark:text-brand-300';
-  } else if (e.outcome === 'no_match') {
-    text = '✕ none';
-    cls = settled ? 'border-gray-300 text-gray-500 dark:border-gray-600' : 'border-dashed border-gray-300 text-gray-500 dark:border-gray-600';
-  } else if (settled) {
-    text = '✓ decided';
-    cls = 'border-success-500/60 text-success-600 dark:text-success-400';
-  } else {
-    text = e.reason === 'channel_ambiguous' ? '? channels' : cands.length === 1 ? `? ${cands[0].cable_end.name}` : cands.length > 1 ? `? ${cands.length} heads` : `? ${e.reason ?? ''}`;
-    cls = 'border-warning-500/60 text-warning-600 dark:text-warning-400';
-  }
-  return (
-    <span className={['inline-flex items-center gap-1 rounded-lg border px-1.5 text-[11px]', cls, gone ? 'line-through opacity-50' : old ? 'opacity-50' : ''].join(' ')} title={old ? 'a newer run decides this' : (e.standing ?? '')}>
-      <b className="text-gray-800 dark:text-gray-100">{e.cable_end.name}</b>
-      {text}
-    </span>
   );
 }

@@ -10,7 +10,7 @@ import { type Conn, useDomain } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { HeadIcon, TailIcon } from '../site/Workspace';
-import { Badge, Button, ErrorBanner, Toggle } from '../../components/ui';
+import { Badge, Button, ErrorBanner } from '../../components/ui';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
@@ -27,8 +27,6 @@ export default function SitePage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState<'all' | 'in' | 'out'>('all');
-  // Simulator: the real head ↔ tail wiring of the workspace drawn too (off: the app does not know it).
-  const [wiring, setWiring] = useState(false);
   const base = appBase(user, site);
 
   useEffect(() => {
@@ -54,14 +52,6 @@ export default function SitePage() {
   const missing = ends.filter((e) => !e.end).length;
   const headsIn = ends.filter((e) => e.end && e.side === 'head').length;
   const tailsIn = ends.filter((e) => e.end && e.side === 'tail').length;
-  // Heads and tails on the same line of the workspace: what a run should find.
-  const actual = useMemo(() => {
-    const t = siteRec?.terminals ?? [];
-    const lines = (x: (typeof t)[number]) => new Set(x.slots.map((s) => s.instance).filter(Boolean));
-    return t
-      .filter((h) => h.side === 'head')
-      .flatMap((h) => t.filter((x) => x.side === 'tail' && [...lines(x)].some((i) => lines(h).has(i))).map((x) => ({ head: h.id, tail: x.id })));
-  }, [siteRec]);
 
   const run = async () => {
     setBusy(true);
@@ -136,15 +126,9 @@ export default function SitePage() {
                 {l}
               </button>
             ))}
-            <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400" title="The real wiring of the site's workspace: the app does not know it">
-              <Badge tone="violet">Simulator</Badge>
-              Actual wiring
-              <Toggle on={wiring} onChange={setWiring} label="Actual wiring" />
-            </label>
           </div>
         <SiteBoard
           ends={ends.filter((e) => show === 'all' || (show === 'in' ? !!e.end : !e.end))}
-          actual={wiring ? actual : []}
           devices={state?.devices ?? []}
           warnings={state?.warnings ?? []}
           results={results}
@@ -196,7 +180,6 @@ function board(site: Site | null, cableEnds: CableEnd[]): BoardEnd[] {
 
 function SiteBoard({
   ends,
-  actual,
   devices,
   warnings,
   results,
@@ -204,8 +187,6 @@ function SiteBoard({
   onOpen,
 }: {
   ends: BoardEnd[];
-  /** Simulator: the real wiring, head → tail, drawn under the results. */
-  actual: { head: string; tail: string }[];
   devices: DeviceView[];
   warnings: Issue[];
   results: ResultRow[];
@@ -234,7 +215,7 @@ function SiteBoard({
     });
     setGeo({ w: r0.width, h: r0.height, at });
   }, []);
-  useLayoutEffect(measure, [measure, ends, results, devices, actual]);
+  useLayoutEffect(measure, [measure, ends, results, devices]);
   useEffect(() => {
     const b = boardRef.current;
     if (!b) return;
@@ -328,14 +309,6 @@ function SiteBoard({
               />
             );
           })}
-          {actual.map((l) => {
-            const h = geo.at.get(l.head);
-            const t = geo.at.get(l.tail);
-            if (!h || !t) return null;
-            const y1 = h.top + h.height / 2;
-            const y2 = t.top + t.height / 2;
-            return <path key={`a-${l.head}-${l.tail}`} d={`M${h.right},${y1} C${h.right + 30},${y1} ${t.left - 30},${y2} ${t.left},${y2}`} fill="none" stroke="#a48afb" strokeWidth={1.8} strokeDasharray="5 4" />;
-          })}
         </svg>
         <div>
           <div className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">Heads</div>
@@ -354,11 +327,6 @@ function SiteBoard({
         <span>
           <span className="text-warning-500">┅</span> to check
         </span>
-        {actual.length > 0 && (
-          <span>
-            <span style={{ color: '#a48afb' }}>╌</span> actual wiring (simulator)
-          </span>
-        )}
       </div>
     </div>
   );

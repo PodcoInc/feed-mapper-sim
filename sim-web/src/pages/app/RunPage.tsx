@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultDetail, type RunView } from '../../api/app';
 import { TailCard } from '../../app/TailCard';
-import { VerdictCard } from '../../app/Verdicts';
 import { appBase, who } from '../../app/results';
 import { RunRing } from '../../app/RunRing';
 import { useDomain } from '../../app/useDomain';
@@ -167,8 +166,6 @@ export default function RunPage() {
           {tails.length === 0 && <p className="text-sm text-gray-500">This run has no tails.</p>}
         </>
       )}
-
-      <VerdictCard domain={site} runId={runId} state={state} />
 
       {view && !going && owner && (
         <div className="fixed inset-x-0 bottom-10 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { appErrorText, type Assignment, type CtType, type DeviceListItem } from '../../api/app';
 import { errorText, sim } from '../../api/client';
-import type { SimDevice, Site, Terminal, Three } from '../../api/types';
-import { clampText, lineOf, sameClamp } from '../../app/clamps';
+import type { SimDevice, Site, Terminal } from '../../api/types';
+import { lineOf } from '../../app/clamps';
 import { chColor } from '../../app/channels';
 import { appBase } from '../../app/results';
 import { endBox } from '../../app/cableEnd';
@@ -28,7 +28,7 @@ export default function InstallPage() {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const d = useDomain(user, site);
-  const { devices: simDevices, me, putDevice } = useSim();
+  const { devices: simDevices, me } = useSim();
   const back = appBase(user, site);
 
   const [siteRec, setSiteRec] = useState<Site | null>(null);
@@ -224,8 +224,6 @@ export default function InstallPage() {
                 amps={last}
                 busy={busy}
                 onToggle={toggle}
-                onClamps={putDevice}
-                onError={setError}
               />
             )}
           </Card>
@@ -488,8 +486,7 @@ function CheckLine({ ports, amps, watching, ct }: { ports: boolean[]; amps: numb
  * The device's CT ports on the left, the cable end on the right drawn as on the site's workspace,
  * a wire from each port with a CT on the cable to its conductor, in the channel's colour, and the
  * CT as a ring there. A port without a CT is just not used. Tap a port to put a CT on (onto the
- * next conductor) or take it off. Simulator: drag a CT onto another conductor to clamp it where
- * the app does not say (a red dashed wire); Back to as assigned puts it back.
+ * next conductor) or take it off.
  */
 function CtBinding({
   term,
@@ -500,8 +497,6 @@ function CtBinding({
   amps,
   busy,
   onToggle,
-  onClamps,
-  onError,
 }: {
   term: Terminal;
   site: Site;
@@ -512,13 +507,9 @@ function CtBinding({
   amps: number[] | null;
   busy: boolean;
   onToggle: (i: number) => void;
-  /** The device as the simulator has it after its CTs were moved. */
-  onClamps: (d: SimDevice) => void;
-  onError: (e: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [geo, setGeo] = useState<{ ports: { x: number; y: number }[]; slots: DOMRect[] }>({ ports: [], slots: [] });
-  const [drag, setDrag] = useState<{ i: number; x: number; y: number } | null>(null);
   const measure = useCallback(() => {
     const b = box.current;
     if (!b) return;
@@ -535,7 +526,7 @@ function CtBinding({
       }),
     });
   }, []);
-  useLayoutEffect(measure, [measure, ports, dev, drag !== null]);
+  useLayoutEffect(measure, [measure, ports, dev]);
   useEffect(() => {
     const b = box.current;
     if (!b) return;
@@ -544,55 +535,15 @@ function CtBinding({
     return () => ro.disconnect();
   }, [measure]);
 
-  /** The conductor port i's CT is on (index), or null; as the app says when the device is not simulated. */
-  const at = (i: number): number | null => {
-    if (!ports[i]) return null;
-    if (!dev) return ports.slice(0, i).filter(Boolean).length;
-    const c = dev.clamps[i];
-    return c && c.site === site.external_id && c.terminal === term.id && c.slot <= term.channels ? c.slot - 1 : null;
-  };
-  const wrong = (i: number) => !!dev && ports[i] && !sameClamp(dev.clamps[i], dev.assigned[i]);
-  const anyWrong = [0, 1, 2].some(wrong);
-  const hit = (x: number, y: number, g = geo) => g.slots.findIndex((r) => y >= r.top && y <= r.bottom && x >= r.left - 30);
-
-  // The latest of what a drag needs, read when it ends (its listeners are set when it starts).
-  const now = useRef({ geo, dev });
-  now.current = { geo, dev };
-  const startDrag = (i: number, e: React.PointerEvent) => {
-    e.preventDefault();
-    const rel = (ev: { clientX: number; clientY: number }) => {
-      const r0 = box.current!.getBoundingClientRect();
-      return { x: ev.clientX - r0.left, y: ev.clientY - r0.top };
-    };
-    setDrag({ i, ...rel(e) });
-    const move = (ev: PointerEvent) => setDrag({ i, ...rel(ev) });
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      setDrag(null);
-      const { geo: g, dev: d } = now.current;
-      const { x, y } = rel(ev);
-      const k = hit(x, y, g);
-      if (!d || k < 0) return;
-      // Onto another conductor: a CT already there moves to where this one was.
-      const from = d.clamps[i];
-      const clamps = d.clamps.map((c, j) => {
-        if (j === i) return { terminal: term.id, slot: k + 1 };
-        if (c && c.terminal === term.id && c.slot === k + 1) return from ? { terminal: from.terminal, slot: from.slot } : null;
-        return c ? { terminal: c.terminal, slot: c.slot } : null;
-      }) as Three<{ terminal: string; slot: number } | null>;
-      sim.setClamps(d.mac, { clamps }).then(onClamps, (err) => onError(errorText(err)));
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
+  /** The conductor port i's CT goes on, as the app assigned it: the used ports in order, L1 up. */
+  const at = (i: number): number | null => (ports[i] ? ports.slice(0, i).filter(Boolean).length : null);
 
   const lineName = (k: number) => lineOf([site], { site: site.external_id, terminal: term.id, slot: k + 1 })?.name;
   const last = ports.filter(Boolean).length === 1;
   const head = term.side === 'head';
   return (
     <div>
-      <div ref={box} className="relative grid touch-none grid-cols-[116px_minmax(28px,1fr)_minmax(0,176px)] items-start select-none">
+      <div ref={box} className="relative grid grid-cols-[116px_minmax(28px,1fr)_minmax(0,176px)] items-start select-none">
         <div data-dev className="rounded-2xl bg-gradient-to-b from-gray-700 to-gray-900 px-2 py-2.5 text-white shadow-lg ring-1 ring-black/20">
           <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold">
             <span className={['h-2 w-2 shrink-0 rounded-full', dev?.state === 'online' ? 'bg-success-400 shadow-[0_0_6px] shadow-success-400' : 'bg-gray-500'].join(' ')} />
@@ -602,7 +553,7 @@ function CtBinding({
             const on = ports[i];
             const full = !on && ports.filter(Boolean).length >= term.channels && term.channels > 1;
             const a = amps?.[i];
-            const col = wrong(i) ? 'var(--color-error-500)' : chColor(i + 1);
+            const col = chColor(i + 1);
             return (
               <button
                 key={i}
@@ -648,7 +599,6 @@ function CtBinding({
           </div>
           <div className="flex flex-col gap-1.5 p-1.5">
             {Array.from({ length: term.channels }, (_, k) => {
-              const hot = drag && hit(drag.x, drag.y) === k;
               const ln = lineName(k);
               return (
                 <div
@@ -657,7 +607,7 @@ function CtBinding({
                   className={[
                     'flex h-9 items-center gap-1.5 border pr-1.5 pl-7',
                     head ? 'rounded-md' : 'rounded-xl',
-                    hot ? 'border-brand-500 bg-brand-500/10' : ln ? 'border-gray-300 dark:border-gray-600' : 'border-dashed border-gray-300 dark:border-gray-600',
+                    ln ? 'border-gray-300 dark:border-gray-600' : 'border-dashed border-gray-300 dark:border-gray-600',
                   ].join(' ')}
                 >
                   <span className="w-4 font-mono text-gray-500">L{k + 1}</span>
@@ -671,22 +621,16 @@ function CtBinding({
           {[0, 1, 2].map((i) => {
             const p = geo.ports[i];
             const k = at(i);
-            if (!p || (k === null && drag?.i !== i)) return null;
+            if (!p || k === null) return null;
             const s = k !== null ? geo.slots[k] : null;
             // The CT: a ring on the conductor, at the slot's start.
-            let end = s ? { x: s.left + 13, y: s.top + s.height / 2 } : { x: 0, y: 0 };
-            if (drag?.i === i) end = { x: drag.x, y: drag.y };
-            const bad = wrong(i) && drag?.i !== i;
-            const col = bad ? 'var(--color-error-500)' : chColor(i + 1);
+            if (!s) return null;
+            const end = { x: s.left + 13, y: s.top + s.height / 2 };
+            const col = chColor(i + 1);
             return (
               <g key={i}>
-                <path d={`M${p.x + 13},${p.y} C${p.x + 60},${p.y} ${end.x - 60},${end.y} ${end.x - 10},${end.y}`} fill="none" stroke={col} strokeWidth={3.5} strokeLinecap="round" strokeDasharray={bad ? '6 5' : undefined} />
+                <path d={`M${p.x + 13},${p.y} C${p.x + 60},${p.y} ${end.x - 60},${end.y} ${end.x - 10},${end.y}`} fill="none" stroke={col} strokeWidth={3.5} strokeLinecap="round" />
                 <circle cx={end.x} cy={end.y} r={9} fill="none" stroke={col} strokeWidth={4.5} />
-                {dev && (
-                  <circle cx={end.x} cy={end.y} r={13} fill="transparent" className="pointer-events-auto cursor-grab" onPointerDown={(e) => startDrag(i, e)}>
-                    <title>Simulator: drag onto another conductor to clamp it wrong</title>
-                  </circle>
-                )}
               </g>
             );
           })}
@@ -700,24 +644,6 @@ function CtBinding({
           </span>
         ))}
       </div>
-      {dev && anyWrong && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border-[1.5px] border-dashed border-violet-400 px-3 py-2 text-xs">
-          <Badge tone="violet">Simulator</Badge>
-          <span className="text-error-600 dark:text-error-400">
-            {[0, 1, 2]
-              .filter(wrong)
-              .map((i) => {
-                const c = dev.clamps[i];
-                return `ch${i + 1} is on ${c ? (c.terminal === term.id ? `L${c.slot}` : clampText(c)) : 'nothing'}`;
-              })
-              .join(', ')}
-            : the app does not know; a run will show it.
-          </span>
-          <Button size="xs" variant="secondary" onClick={() => void sim.setClamps(dev.mac, { auto: true }).then(onClamps, (e) => onError(errorText(e)))}>
-            Back to as assigned
-          </Button>
-        </div>
-      )}
     </div>
   );
 }
