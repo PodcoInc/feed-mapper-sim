@@ -264,13 +264,13 @@ function RunCard({
   const who_ = [...(missing?.missing ?? []), ...Object.keys(missing?.failed ?? {})].map(nameOf);
 
   let sum: { text: string; tone: string; stripe: string; faded?: boolean };
-  if (going) sum = { text: 'running', tone: 'text-brand-600 dark:text-brand-300', stripe: 'border-l-brand-500' };
-  else if (r.state === 'failed') sum = { text: 'failed', tone: TONE.no, stripe: 'border-l-error-500' };
-  else if (r.state === 'cancelled') sum = { text: 'cancelled', tone: TONE.gray, stripe: 'border-l-gray-300 dark:border-l-gray-600', faded: true };
-  else if (!view) sum = { text: '', tone: '', stripe: 'border-l-gray-300 dark:border-l-gray-600' };
-  else if (waiting) sum = { text: `${waiting} wait${waiting === 1 ? 's' : ''} for ${mine ? 'you' : who(r.user)}`, tone: TONE.wait, stripe: 'border-l-warning-500' };
-  else if (lines.length && n('outdated') === lines.length) sum = { text: 'replaced by a newer run', tone: TONE.gray, stripe: 'border-l-gray-300 dark:border-l-gray-600', faded: true };
-  else if (lines.length && settled === lines.length) sum = { text: '✓ all settled', tone: TONE.ok, stripe: 'border-l-success-500' };
+  if (going) sum = { text: 'running', tone: 'text-brand-600 dark:text-brand-300', stripe: 'border-l-brand-500 dark:border-l-brand-500' };
+  else if (r.state === 'failed') sum = { text: 'failed', tone: TONE.no, stripe: 'border-l-error-500 dark:border-l-error-500' };
+  else if (r.state === 'cancelled') sum = { text: 'cancelled', tone: TONE.gray, stripe: 'border-l-gray-300 dark:border-l-gray-500', faded: true };
+  else if (!view) sum = { text: '', tone: '', stripe: 'border-l-gray-300 dark:border-l-gray-500' };
+  else if (waiting) sum = { text: `${waiting} wait${waiting === 1 ? 's' : ''} for ${mine ? 'you' : who(r.user)}`, tone: TONE.wait, stripe: 'border-l-warning-500 dark:border-l-warning-500' };
+  else if (lines.length && n('outdated') === lines.length) sum = { text: 'replaced by a newer run', tone: TONE.gray, stripe: 'border-l-gray-300 dark:border-l-gray-500', faded: true };
+  else if (lines.length && settled === lines.length) sum = { text: '✓ all settled', tone: TONE.ok, stripe: 'border-l-success-500 dark:border-l-success-500' };
   else {
     const parts = [
       settled && `${settled} settled`,
@@ -278,7 +278,7 @@ function RunCard({
       n('outdated') && `${n('outdated')} taken over`,
       n('replaced') && `${n('replaced')} replaced`,
     ].filter(Boolean);
-    sum = { text: parts.join(' · '), tone: settled ? TONE.ok : TONE.gray, stripe: settled ? 'border-l-success-500' : 'border-l-gray-300 dark:border-l-gray-600' };
+    sum = { text: parts.join(' · '), tone: settled ? TONE.ok : TONE.gray, stripe: settled ? 'border-l-success-500 dark:border-l-success-500' : 'border-l-gray-300 dark:border-l-gray-500' };
   }
 
   return (
