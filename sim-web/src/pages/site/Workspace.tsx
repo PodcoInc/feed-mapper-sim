@@ -1610,51 +1610,73 @@ function InstanceEditor({
 
 /** What a run should find for each tail of the site (shown on its Summary). */
 export function AnswerKey({ site }: { site: Site }) {
-  const tone = (k: string) => (k === 'match' ? 'success' : k === 'inconclusive' ? 'warning' : 'gray');
-  const text = (e: NonNullable<Site['answers']>[number]['expected']) => {
-    if (e.kind === 'match') {
-      const p = e.pairs ?? [];
-      const show = p.length > 1 || p.some(([a, b]) => a !== b);
-      return `${e.head?.name ?? '?'}${show ? ` (${p.map(([a, b]) => `${a}→${b}`).join(', ')})` : ''}`;
-    }
-    if (e.kind === 'no_match') return 'no match';
-    if (e.kind === 'inconclusive') return e.why.includes('no current') ? 'no current' : 'cannot be told apart';
-    return 'cannot judge';
+  const [open, setOpen] = useState(false);
+  const [only, setOnly] = useState<string | null>(null);
+  const answers = site.answers ?? [];
+  type E = NonNullable<Site['answers']>[number]['expected'];
+  const group = (e: E) =>
+    e.kind === 'match' ? 'match' : e.kind === 'no_match' ? 'no match' : e.kind === 'inconclusive' ? (e.why.includes('no current') ? 'no current' : 'cannot be told apart') : 'cannot judge';
+  const tone = (g: string) => (g === 'match' ? 'success' : g === 'cannot be told apart' ? 'warning' : 'gray');
+  const text = (e: E) => {
+    if (e.kind !== 'match') return group(e);
+    const p = e.pairs ?? [];
+    const show = p.length > 1 || p.some(([a, b]) => a !== b);
+    return `${e.head?.name ?? '?'}${show ? ` (${p.map(([a, b]) => `${a}→${b}`).join(', ')})` : ''}`;
   };
+  const counts = new Map<string, number>();
+  for (const a of answers) counts.set(group(a.expected), (counts.get(group(a.expected)) ?? 0) + 1);
+  const shown = answers.filter((a) => !only || group(a.expected) === only);
   return (
-    <Card
-      header={
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">What a run should find</span>
-          <span className="text-xs text-gray-500 dark:text-gray-400">for each tail, in a run with every head and no other tail</span>
-        </div>
-      }
-    >
-      {(site.answers ?? []).length === 0 ? (
-        <p className="text-sm text-gray-500">No tail terminals yet.</p>
-      ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
-              <th className="pr-3 pb-1 font-medium">Tail</th>
-              <th className="pr-3 pb-1 font-medium">Expected</th>
-              <th className="pb-1 font-medium">Why</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(site.answers ?? []).map((a) => (
-              <tr key={a.terminal} className="border-t border-gray-100 align-top dark:border-gray-800">
-                <td className="py-1.5 pr-3 font-medium">{a.terminal}</td>
-                <td className="py-1.5 pr-3">
-                  <Badge tone={tone(a.expected.kind)}>{text(a.expected)}</Badge>
-                </td>
-                <td className="py-1.5 text-xs text-gray-600 dark:text-gray-300">{a.expected.why}</td>
-              </tr>
+    <div className="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
+      <div className="flex flex-wrap items-center gap-2 px-5 py-3">
+        <button type="button" className="flex cursor-pointer items-center gap-2 font-medium" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <span className="w-3 text-xs text-gray-500">{open ? '▾' : '▸'}</span>
+          What a run should find
+        </button>
+        {answers.length === 0 ? (
+          <span className="text-xs text-gray-500 dark:text-gray-400">no tails yet</span>
+        ) : (
+          <>
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              {answers.length} tail{answers.length === 1 ? '' : 's'}:
+            </span>
+            {[...counts.entries()].map(([g, n]) => (
+              <button
+                key={g}
+                type="button"
+                title={only === g ? 'Show every tail' : `Show only: ${g}`}
+                className={['cursor-pointer rounded-full', only === g ? 'ring-2 ring-brand-500' : ''].join(' ')}
+                onClick={() => {
+                  setOnly(only === g ? null : g);
+                  setOpen(true);
+                }}
+              >
+                <Badge tone={tone(g)}>
+                  {n} {g}
+                </Badge>
+              </button>
             ))}
-          </tbody>
-        </table>
+          </>
+        )}
+      </div>
+      {open && shown.length > 0 && (
+        <div className="border-t border-gray-100 px-5 py-2 dark:border-gray-800">
+          <table className="w-full text-sm">
+            <tbody>
+              {shown.map((a) => (
+                <tr key={a.terminal} className="border-t border-gray-100 align-top first:border-t-0 dark:border-gray-800">
+                  <td className="py-1.5 pr-3 font-medium whitespace-nowrap">{a.terminal}</td>
+                  <td className="py-1.5 pr-3 whitespace-nowrap">
+                    <Badge tone={tone(group(a.expected))}>{text(a.expected)}</Badge>
+                  </td>
+                  <td className="w-full py-1.5 text-xs text-gray-600 dark:text-gray-300">{a.expected.why}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-    </Card>
+    </div>
   );
 }
 

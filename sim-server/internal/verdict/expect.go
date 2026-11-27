@@ -182,7 +182,7 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 		}
 	}
 	if len(twinHeads) > 0 {
-		return one{kind: ExpectInconclusive, why: fmt.Sprintf("%s has the same current as %s, which is on %s: cannot be told apart%s", name, strings.Join(twinsOnHeads, ", "), strings.Join(twinHeads, ", "), mistake)}
+		return one{kind: ExpectInconclusive, why: fmt.Sprintf("same current as on %s%s", few(twinHeads), mistake)}
 	}
 	switch len(heads) {
 	case 0:
@@ -290,4 +290,12 @@ func joinWhy(list []one) string {
 		out = append([]string{"both on " + strings.Join(names, ", ")}, other...)
 	}
 	return strings.Join(out, "; ")
+}
+
+// few lists the first three names and how many more.
+func few(names []string) string {
+	if len(names) <= 3 {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s +%d", strings.Join(names[:3], ", "), len(names)-3)
 }

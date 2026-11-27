@@ -95,6 +95,10 @@ type Summary struct {
 // Domain lists the domain's newest runs that simulated devices recorded.
 func (s *Service) Domain(ctx context.Context, domain string, limit int) ([]Summary, error) {
 	runs, err := s.Mapper.Runs(ctx, domain, limit)
+	if mapper.IsNotFound(err) {
+		// No domain on mapper-server yet (made with the first device assigned): no runs.
+		return []Summary{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

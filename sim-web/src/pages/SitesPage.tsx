@@ -142,7 +142,7 @@ function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () =
       <div className="flex items-center gap-2">
         <span className={['truncate text-sm', on ? 'font-semibold text-brand-700 dark:text-white' : 'font-medium'].join(' ')}>{site.name || site.external_id}</span>
         <span className="ml-auto shrink-0">
-          {domain === null ? null : domain.exists ? <Badge tone="success">domain</Badge> : <Badge tone="warning">no domain yet</Badge>}
+          {domain === null ? null : domain.exists ? <Badge tone="success">domain</Badge> : <Badge tone="gray">no domain yet</Badge>}
         </span>
       </div>
       <div className="font-mono text-[11px] text-gray-500 dark:text-gray-400">{site.external_id}</div>

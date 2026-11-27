@@ -86,7 +86,7 @@ export function SiteDetail({
             domain on mapper-server · {domain.devices} device{domain.devices === 1 ? '' : 's'}
           </Badge>
         ) : (
-          <Badge tone="warning" title="mapper-server makes it when the first device is assigned">
+          <Badge tone="gray" title="mapper-server makes it when the first device is assigned">
             no domain on mapper-server yet
           </Badge>
         )}
