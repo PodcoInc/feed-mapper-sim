@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { DeviceProgress, RunProgress, RunSummary } from '../api/app';
 import type { TraceEntry } from '../api/types';
 import { PHASE_COLOR } from './phases';
+import { runShort } from './results';
 import { useNow } from './UserBar';
 import { useSim } from '../context/SimContext';
 import { time } from '../trace/TraceDrawer';
@@ -51,7 +52,7 @@ function RunProgressCard({ run, progress }: { run: RunSummary; progress: RunProg
         ) : (
           <span className="text-error-600 dark:text-error-400">✕</span>
         )}
-        <b>Run …{run.id.slice(-8)}</b>
+        <b>Run {runShort(run.id)}</b>
         <span className={run.state === 'failed' ? 'text-error-600 dark:text-error-400' : 'text-gray-500 dark:text-gray-400'}>
           {run.state}
           {run.failure_reason ? ` · ${run.failure_reason}` : ''}
@@ -120,7 +121,7 @@ function gist(e: TraceEntry): string {
     case 'run': {
       const devs = (m.progress?.devices ?? []) as DeviceProgress[];
       const steps = devs.length ? ` · ${devs.map((d) => `${d.name ?? d.device_id.slice(-5)} ${step(d)}`).join(', ')}` : '';
-      return `run …${String(m.run?.id ?? '').slice(-8)} ${m.run?.state ?? ''}${m.run?.failure_reason ? ` (${m.run.failure_reason})` : ''}${steps}`;
+      return `run ${runShort(String(m.run?.id ?? ''))} ${m.run?.state ?? ''}${m.run?.failure_reason ? ` (${m.run.failure_reason})` : ''}${steps}`;
     }
     case 'queue':
       return `${(m.queue ?? []).length} queued${m.active_run ? ` · running: ${m.active_run.user?.name ?? m.active_run.user?.id}` : ' · none running'}`;

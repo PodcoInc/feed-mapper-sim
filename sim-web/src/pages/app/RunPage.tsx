@@ -4,7 +4,7 @@ import { appErrorText, type EndResult, type ResultDetail, type RunView } from '.
 import { SiteHeader } from '../../app/SiteHeader';
 import { TailCard } from '../../app/TailCard';
 import { STATUS, type Status } from '../../app/StatusChip';
-import { appBase, when, who } from '../../app/results';
+import { appBase, runShort, when, who } from '../../app/results';
 import { RunRing } from '../../app/RunRing';
 import { deviceWords, Explain } from '../../app/ExplainBox';
 import { explainFailure } from '../../app/explain';
@@ -92,7 +92,7 @@ export default function RunPage() {
           <span className="truncate text-gray-500 dark:text-gray-400">
             {view ? `${when(view.queued_at)} · ${who(view.user)}` : ''}
           </span>
-          <span className="ml-auto font-mono text-xs text-gray-400">{runId.slice(-8)}</span>
+          <span className="ml-auto font-mono text-xs text-gray-400">{runShort(runId)}</span>
         </div>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}

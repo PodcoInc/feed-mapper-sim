@@ -263,12 +263,15 @@ function SiteBoard({
       >
         <div className="flex items-center gap-1.5 px-2.5 pt-1.5">
           {head ? <HeadIcon /> : <TailIcon />}
-          <b className="truncate text-sm">{e.name}</b>
+          <b className="shrink-0 text-sm">{e.name}</b>
           {issues.length > 0 && <span className="text-warning-500">⚠</span>}
           {/* A tail with no line to a head: its status (cannot tell, no head, not connected). */}
+          <span className="ml-auto" />
           {r && (r.status === 'inconclusive' || r.status === 'no_match') && (
-            <StatusChip status={statusOfEnd(r.status, r.how)} className="ml-auto !px-1.5 !py-0 text-[10px]" />
+            <StatusChip status={statusOfEnd(r.status, r.how)} className="!px-1.5 !py-0 text-[10px]" />
           )}
+          {/* Your own tail: you run its tests and settle its results. */}
+          {e.side === 'tail' && !other && e.end.user && <MineTag />}
         </div>
         <div className="px-2.5 pt-0.5 pb-1.5">
           {/* The device on it, and whether it is online; a tail also says whose it is. */}
@@ -280,7 +283,9 @@ function SiteBoard({
             <span className="truncate">
               {dev?.name ?? e.end.device_id.slice(-5)}
               {!dev?.online && ' · offline'}
-              {e.side === 'tail' && (other ? ` · ${e.end.user?.name ?? e.end.user?.id}` : ' · yours')}
+              {other && ` · ${e.end.user?.name ?? e.end.user?.id}`}
+              {/* The CT model chosen for its channels (one, as a rule). */}
+              {cts(e.end.channels) && <> · <span className="font-mono">{cts(e.end.channels)}</span></>}
             </span>
           </div>
           <Amps chans={e.end.channels.map((c) => ({ ch: c.channel, a: dev?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))} />
@@ -400,5 +405,26 @@ function ConnProblem({ conn, onReconnect }: { conn: Conn; onReconnect: () => voi
         </span>
       </ErrorBanner>
     </div>
+  );
+}
+
+/** The CT models of a cable end's channels, each once: "FR050", or "FR050, ECS10" when they differ. */
+function cts(chans: { ct: string }[]): string {
+  return [...new Set(chans.map((c) => c.ct).filter(Boolean))].join(', ');
+}
+
+/** A tag in a tail's corner: it is yours (on your device; you run its tests and settle its results). */
+function MineTag() {
+  return (
+    <span
+      title="Your tail: it is on your device, you run its tests and settle its results"
+      aria-label="Your tail"
+      className="inline-grid size-5 shrink-0 place-items-center rounded-full bg-brand-500/15 text-brand-600 dark:text-brand-300"
+    >
+      <svg viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
+        <circle cx="8" cy="5.5" r="2.5" />
+        <path d="M3 14c.6-2.6 2.6-4 5-4s4.4 1.4 5 4" />
+      </svg>
+    </span>
   );
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { appApi, appErrorText, type CableEnd, type EndResult, type EndStatus, type HistoryEntry, type ResultDetail, type ResultRow, type RunView } from '../../api/app';
 import { chColor } from '../../app/channels';
-import { appBase, when, who } from '../../app/results';
+import { appBase, runShort, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { StatusChip, statusOfEnd, statusOfOutcome } from '../../app/StatusChip';
 import { TailCard, Wiring } from '../../app/TailCard';
@@ -76,7 +76,7 @@ export default function TailPage() {
       : undefined;
   const linkRun = (rid: string) => (
     <Link to={`${base}/runs/${rid}`} className="text-brand-600 hover:underline dark:text-brand-400">
-      open ›
+      run {runShort(rid)} ›
     </Link>
   );
   const name = row?.cable_end.name ?? end?.cable_end.name ?? '';
@@ -87,7 +87,7 @@ export default function TailPage() {
         <div className="flex items-center gap-2 text-sm">
           {from ? (
             <Link to={runPage!} className="text-brand-600 hover:underline dark:text-brand-400">
-              ‹ Run {run ? when(run.queued_at) : ''}
+              ‹ Run {run ? `${when(run.queued_at)} · ${runShort(run.id)}` : ''}
             </Link>
           ) : (
             <Link to={`${base}/results`} className="text-brand-600 hover:underline dark:text-brand-400">

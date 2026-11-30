@@ -23,6 +23,12 @@ export function when(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+/**
+ * A run's id, short: its first 12 hex digits (to the millisecond it was made, so runs started close
+ * together still differ). The portal's run search takes it as it is.
+ */
+export const runShort = (id: string) => id.replace(/-/g, '').slice(0, 12);
+
 export const appBase = (user: string, site: string) => `/app/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site)}`;
 
 /** A score or margin: three decimals, or scientific when that would show 0.000. */
