@@ -9,8 +9,8 @@ import type { Conn } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
-import { STATUS, statusOfEnd } from '../../app/StatusChip';
-import { CableEndCard, LineLegend } from '../../app/CableEndCard';
+import { statusOfEnd } from '../../app/StatusChip';
+import { CableEndCard, CableLines, LineLegend, measureBoard } from '../../app/CableEndCard';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
@@ -204,7 +204,7 @@ function SiteBoard({
   const lines = tails.flatMap((t) => {
     const r = rowOf.get(t.id);
     if (!r?.matched_end || (r.status !== 'matched' && r.status !== 'suggested' && r.status !== 'conflict')) return [];
-    return [{ head: r.matched_end.external_id, tail: t.id, status: statusOfEnd(r.status, r.how) }];
+    return [{ head: r.matched_end.external_id, tail: t.id, status: statusOfEnd(r.status, r.how), pairs: r.channel_pairs }];
   });
   const boardRef = useRef<HTMLDivElement>(null);
   const [geo, setGeo] = useState<{ w: number; h: number; at: Map<string, DOMRect> }>({ w: 0, h: 0, at: new Map() });
@@ -212,12 +212,7 @@ function SiteBoard({
     const b = boardRef.current;
     if (!b) return;
     const r0 = b.getBoundingClientRect();
-    const at = new Map<string, DOMRect>();
-    b.querySelectorAll<HTMLElement>('[data-end]').forEach((el) => {
-      const r = el.getBoundingClientRect();
-      at.set(el.dataset.end!, new DOMRect(r.left - r0.left, r.top - r0.top, r.width, r.height));
-    });
-    setGeo({ w: r0.width, h: r0.height, at });
+    setGeo({ w: r0.width, h: r0.height, at: measureBoard(b) });
   }, []);
   useLayoutEffect(measure, [measure, ends, results, devices]);
   useEffect(() => {
@@ -253,25 +248,11 @@ function SiteBoard({
 
   return (
     <div>
-      <div ref={boardRef} className="relative grid grid-cols-[minmax(0,1fr)_28px_minmax(0,1fr)]">
+      <div ref={boardRef} className="relative grid grid-cols-[minmax(0,1fr)_48px_minmax(0,1fr)]">
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
-          {lines.map((l) => {
-            const h = geo.at.get(l.head);
-            const t = geo.at.get(l.tail);
-            if (!h || !t) return null;
-            const y1 = h.top + h.height / 2;
-            const y2 = t.top + t.height / 2;
-            return (
-              <path
-                key={`${l.head}-${l.tail}`}
-                d={`M${h.right},${y1} C${h.right + 30},${y1} ${t.left - 30},${y2} ${t.left},${y2}`}
-                fill="none"
-                stroke={STATUS[l.status].color}
-                strokeWidth={2.5}
-                strokeDasharray={l.status === 'to_confirm' ? '5 4' : undefined}
-              />
-            );
-          })}
+          {lines.map((l) => (
+            <CableLines key={`${l.head}-${l.tail}`} at={geo.at} head={l.head} tail={l.tail} pairs={l.pairs} status={l.status} />
+          ))}
         </svg>
         <div>
           <div className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">Heads</div>

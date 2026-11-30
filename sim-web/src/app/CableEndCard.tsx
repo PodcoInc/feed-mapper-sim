@@ -86,8 +86,8 @@ export function CableEndCard({
           <EndInfoLine end={end} device={device} />
           {status && <StatusChip status={status} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />}
         </div>
-        <div className="flex items-center gap-1.5">
-          <Amps chans={end.channels.map((c) => ({ ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))} />
+        <div className="flex items-start gap-1.5">
+          <Amps id={id} chans={end.channels.map((c) => ({ ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))} />
           {live && (
             <span
               title="Its current comes live now: a page is watching this device"
@@ -130,23 +130,20 @@ export function EndInfoLine({ end, device }: { end: CableEnd; device?: DeviceVie
   );
 }
 
-/** Each channel's current: "ch1 25.9 A", or one value a channel in its colour. */
-function Amps({ chans }: { chans: { ch: number; a: number | null }[] }) {
-  const v = (a: number | null) => (a === null ? '—' : a.toFixed(1));
-  if (chans.length === 1)
-    return (
-      <div className="mt-0.5 font-mono text-xs">
-        <span style={{ color: chColor(chans[0].ch) }}>ch{chans[0].ch}</span> <span className="text-gray-800 dark:text-gray-100">{v(chans[0].a)} A</span>
-      </div>
-    );
+/**
+ * Each channel on a row of its own, as the wiring draws them: a dot in its colour, its name and its
+ * current. As many rows as the cable end has wires.
+ */
+function Amps({ id, chans }: { id: string; chans: { ch: number; a: number | null }[] }) {
   return (
-    <div className="mt-0.5 truncate font-mono text-[11px]" title={chans.map((c) => `ch${c.ch} ${v(c.a)} A`).join(' · ')}>
+    <div className="mt-0.5 min-w-0 flex-1 font-mono text-[11px]">
       {chans.map((c) => (
-        <span key={c.ch} className="mr-1.5" style={{ color: chColor(c.ch) }}>
-          {v(c.a)}
-        </span>
+        <div key={c.ch} data-ch={`${id}|${c.ch}`} className="flex h-5 items-center gap-1.5">
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: chColor(c.ch) }} />
+          <span className="text-gray-700 dark:text-gray-200">ch{c.ch}</span>
+          <span className="ml-auto text-gray-800 dark:text-gray-100">{c.a === null ? '—' : `${c.a.toFixed(1)} A`}</span>
+        </div>
       ))}
-      <span className="text-gray-800 dark:text-gray-100">A</span>
     </div>
   );
 }
@@ -176,19 +173,16 @@ export function OwnerTag({ end, user }: { end?: CableEnd; user: string }) {
   );
 }
 
-/** What the lines between heads and tails mean, under the Map and the Results. */
+/** What the lines between heads and tails mean, under the Map and the Results: a line a channel pair, in its colour. */
 export function LineLegend({ extra }: { extra?: string }) {
   return (
     <div className="flex flex-wrap gap-x-4 text-xs text-gray-500 dark:text-gray-400">
-      <span>
-        <span style={{ color: STATUS.matched.color }}>━</span> matched
-      </span>
-      <span>
-        <span style={{ color: STATUS.to_confirm.color }}>╌</span> to confirm
-      </span>
+      <span>━ matched</span>
+      <span>╌ to confirm</span>
       <span>
         <span style={{ color: STATUS.conflict.color }}>━</span> conflict
       </span>
+      <span>a line a channel, in its colour</span>
       {extra && <span>{extra}</span>}
     </div>
   );
@@ -213,5 +207,46 @@ export function EndPill({ side, name, unsure = false }: { side: 'head' | 'tail';
       {side === 'head' ? <HeadIcon /> : <TailIcon />}
       <span className="truncate">{name}</span>
     </span>
+  );
+}
+
+/** Where the cards and their channel rows are on a board, measured: `end id` and `end id|channel`. */
+export function measureBoard(b: HTMLElement): Map<string, DOMRect> {
+  const r0 = b.getBoundingClientRect();
+  const at = new Map<string, DOMRect>();
+  b.querySelectorAll<HTMLElement>('[data-end], [data-ch]').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    at.set(el.dataset.end ?? el.dataset.ch!, new DOMRect(r.left - r0.left, r.top - r0.top, r.width, r.height));
+  });
+  return at;
+}
+
+/**
+ * The lines of one cable between a head card and a tail card: one a channel pair, from the head's
+ * channel row to the tail's, in the head channel's colour (red for a conflict); solid when settled,
+ * dashed while it waits. Without its channel pairs, one line card to card.
+ */
+export function CableLines({ at, head, tail, pairs, status }: { at: Map<string, DOMRect>; head: string; tail: string; pairs: number[][] | null; status: Status }) {
+  const h = at.get(head);
+  const t = at.get(tail);
+  if (!h || !t) return null;
+  const dash = status === 'to_confirm' ? '5 4' : undefined;
+  const path = (y1: number, y2: number) => `M${h.right},${y1} C${h.right + 30},${y1} ${t.left - 30},${y2} ${t.left},${y2}`;
+  const rows = (pairs ?? []).map(([hc, tc]) => ({ hc, a: at.get(`${head}|${hc}`), b: at.get(`${tail}|${tc}`) }));
+  if (!rows.length || rows.some((r) => !r.a || !r.b))
+    return <path d={path(h.top + h.height / 2, t.top + t.height / 2)} fill="none" stroke={STATUS[status].color} strokeWidth={2.5} strokeDasharray={dash} />;
+  return (
+    <>
+      {rows.map(({ hc, a, b }) => (
+        <path
+          key={hc}
+          d={path(a!.top + a!.height / 2, b!.top + b!.height / 2)}
+          fill="none"
+          stroke={status === 'conflict' ? STATUS.conflict.color : chColor(hc)}
+          strokeWidth={2.2}
+          strokeDasharray={dash}
+        />
+      ))}
+    </>
   );
 }

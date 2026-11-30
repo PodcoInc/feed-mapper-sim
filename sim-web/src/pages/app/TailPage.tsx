@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { appApi, AppError, appErrorText, type CableEnd, type EndResult, type EndRun, type EndStatus, type HistoryEntry, type ResultDetail, type ResultRow, type RunView } from '../../api/app';
+import { appApi, AppError, appErrorText, type CableEnd, type ChannelPair, type EndResult, type EndStatus, type ResultDetail, type ResultRow, type RunView } from '../../api/app';
 import { appBase, runShort, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { StatusChip, statusOfEnd, statusOfOutcome } from '../../app/StatusChip';
@@ -12,7 +12,8 @@ import { ErrorBanner, Spinner } from '../../components/ui';
 
 /**
  * One tail, on a page of its own (from a run's card, or the site's Results): what stands for it,
- * the run's card to settle it when that run waits for this user, and its history (the CT model is on the cards). `?run=`:
+ * the run's card to settle it when that run waits for this user. A tail's whole history (every run,
+ * every result) is the portal's, for whoever looks into it. `?run=`:
  * the run it was opened from; settling goes back to that run, and the next tail of it to settle
  * is a tap away.
  */
@@ -27,8 +28,6 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
   const base = appBase(user, site);
   const [row, setRow] = useState<ResultRow | null>(null);
   const [d, setD] = useState<ResultDetail | null>(null);
-  const [h, setH] = useState<HistoryEntry[] | null>(null);
-  const [endRuns, setEndRuns] = useState<EndRun[] | null>(null);
   const [run, setRun] = useState<RunView | null>(null);
   const [cableEnds, setCableEnds] = useState<CableEnd[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -36,17 +35,9 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
 
   const load = useCallback(async () => {
     try {
-      const [list, a, b, dom, er] = await Promise.all([
-        api.results(site),
-        api.result(site, tailId),
-        api.history(site, tailId),
-        api.domain(site),
-        api.endRuns(site, tailId, { limit: 50 }),
-      ]);
-      setEndRuns(er.runs);
+      const [list, a, dom] = await Promise.all([api.results(site), api.result(site, tailId), api.domain(site)]);
       setRow(list.ends.find((r) => r.cable_end.id === tailId) ?? null);
       setD(a);
-      setH(b.entries);
       setCableEnds(dom.cable_ends);
       const rid = from ?? a.run_id;
       setRun(rid ? await api.run(site, rid).catch(() => null) : null);
@@ -106,11 +97,6 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
     from && run && run.user.id === user
       ? (run.result?.ends ?? []).find((e) => e.cable_end.side === 'tail' && e.standing === 'waiting' && e.cable_end.id !== tailId)
       : undefined;
-  const linkRun = (rid: string) => (
-    <Link to={`${base}/runs/${rid}`} className="text-brand-600 hover:underline dark:text-brand-400">
-      run {runShort(rid)} ›
-    </Link>
-  );
   const name = row?.cable_end.name ?? end?.cable_end.name ?? '';
   return (
     <div className={embedded ? 'space-y-3' : 'mx-auto max-w-xl space-y-3 pb-16'}>
@@ -163,6 +149,8 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
             <>
               {/* Opened from a run: what that run found for this tail, before what stands now. */}
               {from && run && end && <ThisRun run={run} e={end} d={d} cableEnds={cableEnds} />}
+              {/* What stands now; not again when it was taken from this very run. */}
+              {!(from && run && end && d.confirmed?.from_run_id === run.id) && (
               <div>
                 <div className="mb-1 flex flex-wrap items-baseline gap-1.5">
                   <b className="text-[13px]">Now</b>
@@ -177,6 +165,7 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
                 </div>
                 <Pair row={row} d={d} cableEnds={cableEnds} />
               </div>
+              )}
             </>
           )}
           {!settle && end && end.standing === 'waiting' && run && (
@@ -197,10 +186,6 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
           {d.config_changed && <p className="text-xs text-warning-600 dark:text-warning-400">The devices or channels changed since that run.</p>}
 
 
-          <div>
-            <div className="mb-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400">History</div>
-            <History row={row} runs={endRuns ?? []} entries={h ?? []} here={from} linkRun={linkRun} />
-          </div>
         </div>
       )}
     </div>
@@ -211,6 +196,13 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
 function Pair({ row, d, cableEnds }: { row: ResultRow; d: ResultDetail; cableEnds: CableEnd[] }) {
   const head = d.confirmed ? d.confirmed.matched_end : row.matched_end;
   const pairs = d.confirmed?.channel_map?.map((p) => [p.head.channel, p.tail.channel]) ?? row.channel_pairs ?? null;
+  // The currents and scores of the run the result was taken from, carried by the result.
+  const map = (d.confirmed?.channel_map ?? []).filter((p) => typeof p.r === 'number');
+  const amps = { head: {} as Record<number, number>, tail: {} as Record<number, number> };
+  for (const p of map) {
+    amps.head[p.head.channel] = p.rms_head;
+    amps.tail[p.tail.channel] = p.rms_tail;
+  }
   const words: Record<EndStatus, string> = {
     matched: `${row.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(row.decided_by)}${row.decided_at ? `, ${when(row.decided_at)}` : ''}${d.confirmed?.note ? `: “${d.confirmed.note}”` : ''}.`,
     suggested: 'A run found this head; it waits to be confirmed.',
@@ -228,93 +220,18 @@ function Pair({ row, d, cableEnds }: { row: ResultRow; d: ResultDetail; cableEnd
           tail={cableEnds.find((c) => c.id === row.cable_end.id)}
           tailName={row.cable_end.name}
           pairs={head ? pairs : null}
-          amps={{ head: {}, tail: {} }}
+          amps={amps}
           dashed={!row.how}
           editable={false}
           onChange={() => undefined}
         />
       )}
+      <ScoreTable map={map} />
       <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{words[row.status]}</p>
     </div>
   );
 }
 
-/** A run's answer for a tail in a few words, and how it stands after. */
-const RUN_STANDING: Record<string, string> = {
-  waiting: 'to settle',
-  confirmed: 'confirmed from it',
-  decided: 'decided from it',
-  rejected: 'marked not right',
-  outdated: 'taken over',
-  replaced: 'replaced later',
-};
-
-/**
- * Everything that happened to a tail, newest first, in one line: each run that recorded it (a ring:
- * what it found and how that stands; the run opened here ringed in blue) and each result settled
- * for it (a dot: green while in force; struck through once replaced or cleared).
- */
-function History({ row, runs, entries, here, linkRun }: { row: ResultRow; runs: EndRun[]; entries: HistoryEntry[]; here: string | null; linkRun: (id: string) => React.ReactNode }) {
-  const dot = 'absolute top-1 -left-4 h-2.5 w-2.5 rounded-full border-2';
-  const items = [
-    ...runs.map((r) => ({ at: r.run.finished_at, run: r, entry: null as HistoryEntry | null })),
-    ...entries.map((x) => ({ at: x.decided_at, run: null as EndRun | null, entry: x })),
-  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  // The newest five; the rest a tap away.
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, 5);
-  if (!items.length) return <p className="text-xs text-gray-500 dark:text-gray-400">{row.status === 'untested' ? 'No run yet.' : 'Nothing yet.'}</p>;
-  return (
-    <div className="relative pl-4 before:absolute before:top-1.5 before:bottom-1.5 before:left-[4px] before:w-0.5 before:bg-gray-200 dark:before:bg-gray-700">
-      {shown.map(({ run: r, entry: x }) =>
-        r ? (
-          <div key={`r${r.run.id}`} className="relative mb-2.5 text-xs">
-            <span className={`${dot} bg-white dark:bg-gray-900 ${r.run.id === here ? 'border-brand-500' : 'border-gray-400'}`} />
-            <span className="font-semibold text-gray-700 dark:text-gray-200">
-              {r.outcome === 'matched' ? `Found ${r.matched_end?.name ?? ''}` : r.outcome === 'no_match' ? 'Found no head' : 'Could not tell'}
-            </span>
-            {r.channel_pairs && r.channel_pairs.length > 0 && (
-              <span className="ml-1 inline-block align-middle">
-                <ChannelPairs pairs={r.channel_pairs} />
-              </span>
-            )}
-            {r.standing && <span className={r.standing === 'waiting' ? 'text-brand-600 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400'}> · {RUN_STANDING[r.standing] ?? r.standing}</span>}
-            <div className="text-gray-500 dark:text-gray-400">
-              {when(r.run.finished_at)} · {who(r.run.user)}&apos;s run{r.run.id === here ? ' (this one)' : ''} · {linkRun(r.run.id)}
-            </div>
-          </div>
-        ) : (
-          // A settled result; struck through in grey once replaced or cleared (still readable on a dark page).
-          <div key={`e${x!.id}`} className="relative mb-2.5 text-xs">
-            <span className={`${dot} ${x!.cleared_at ? 'border-gray-400 bg-white dark:bg-gray-900' : 'border-success-500 bg-success-500'}`} />
-            <b className={x!.cleared_at ? 'text-gray-500 line-through dark:text-gray-400' : ''}>
-              {x!.how === 'decided' ? 'Decided' : 'Confirmed'} {x!.matched_end ? x!.matched_end.name : 'not connected'}
-            </b>
-            {x!.channel_map && x!.channel_map.length > 1 && (
-              <span className="text-gray-500 dark:text-gray-400"> · ch {x!.channel_map.map((p) => `${p.head.channel}→${p.tail.channel}`).join(', ')}</span>
-            )}
-            {x!.cleared_at && (
-              <span className="text-gray-500 dark:text-gray-400">
-                {' · '}
-                {x!.replaced_by_id ? 'replaced' : 'cleared'}
-                {x!.cleared_by ? ` by ${who(x!.cleared_by)}` : ''}
-              </span>
-            )}
-            <div className="text-gray-500 dark:text-gray-400">
-              {when(x!.decided_at)} · {who(x!.user)}
-              {x!.note ? ` · “${x!.note}”` : ''} · {linkRun(x!.from_run_id)}
-            </div>
-          </div>
-        ),
-      )}
-      {items.length > 5 && (
-        <button type="button" className="cursor-pointer text-xs text-brand-600 hover:underline dark:text-brand-400" onClick={() => setAll(!all)}>
-          {all ? 'Show the newest 5' : `Show all ${items.length}`}
-        </button>
-      )}
-    </div>
-  );
-}
 
 /** Head and tail currents more than 10 % apart: worth a look (the server's own limit is in the run). */
 const ratioOff = (p: { rms_head: number; rms_tail: number }) => p.rms_tail > 0 && Math.abs(p.rms_head / p.rms_tail - 1) > 0.1;
@@ -394,50 +311,7 @@ function ThisRun({ run, e, d, cableEnds }: { run: RunView; e: EndResult; d: Resu
       )}
 
       {/* The scores of each channel pair it chose. */}
-      {map.length > 0 && (
-        <table className="mt-1 w-full font-mono text-[11px] text-gray-700 dark:text-gray-200">
-          <thead>
-            <tr className="text-left text-gray-500 dark:text-gray-400">
-              <th className="py-0.5 font-normal">channels</th>
-              <th className="py-0.5 text-right font-normal" title="The head channel's current over the recording (RMS)">
-                head A
-              </th>
-              <th className="py-0.5 text-right font-normal" title="The tail channel's current over the recording (RMS)">
-                tail A
-              </th>
-              <th className="py-0.5 text-right font-normal" title="Head RMS ÷ tail RMS: about 1 on the same cable">
-                h/t
-              </th>
-              <th
-                className="py-0.5 text-right font-normal"
-                title="accuracy_pct: after aligning the two and scaling the tail to the head's size, how well they agree sample by sample (smaller ÷ larger, averaged); a pair needs 85 % unless r ≥ 0.99"
-              >
-                accuracy
-              </th>
-              <th className="py-0.5 text-right font-normal">r</th>
-              <th className="py-0.5 text-right font-normal">nrmse</th>
-            </tr>
-          </thead>
-          <tbody>
-            {map.map((p) => (
-              <tr key={p.head.channel}>
-                <td className="py-0.5">
-                  <ChannelPairs pairs={[[p.head.channel, p.tail.channel]]} />
-                </td>
-                <td className="py-0.5 text-right">{p.rms_head.toFixed(1)}</td>
-                <td className="py-0.5 text-right">{p.rms_tail.toFixed(1)}</td>
-                {/* Far from 1: the two ends do not carry the same current. */}
-                <td className={['py-0.5 text-right', ratioOff(p) ? 'text-warning-600 dark:text-warning-400' : ''].join(' ')}>
-                  {p.rms_tail > 0 ? (p.rms_head / p.rms_tail).toFixed(2) : '—'}
-                </td>
-                <td className="py-0.5 text-right">{p.accuracy_pct.toFixed(1)} %</td>
-                <td className="py-0.5 text-right">{p.r.toFixed(3)}</td>
-                <td className="py-0.5 text-right">{p.nrmse.toFixed(3)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <ScoreTable map={map} />
       {e.margin !== null && e.outcome === 'matched' && (
         <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
           {/* A margin of about 1: nothing else came near (it is 1 minus the next best's score). */}
@@ -458,9 +332,62 @@ function ThisRun({ run, e, d, cableEnds }: { run: RunView; e: EndResult; d: Resu
 
       {now && (
         <p className={['mt-2 text-xs', same ? 'text-success-600 dark:text-success-400' : 'text-warning-700 dark:text-warning-400'].join(' ')}>
-          {same ? '✓ The same as what stands now.' : '! Not what stands now (below).'}
+          {now.from_run_id === run.id
+            ? `✓ This is what stands now: ${now.how} by ${who(now.user)}, ${when(now.decided_at)}${now.note ? ` (“${now.note}”)` : ''}.`
+            : same
+              ? '✓ The same as what stands now.'
+              : '! Not what stands now (below).'}
         </p>
       )}
     </div>
+  );
+}
+
+/** Each channel pair's currents and scores: head and tail RMS, their ratio, accuracy, r, nrmse. */
+function ScoreTable({ map }: { map: ChannelPair[] }) {
+  if (!map.length) return null;
+  return (
+    <table className="mt-1 w-full font-mono text-[11px] text-gray-700 dark:text-gray-200">
+            <thead>
+              <tr className="text-left text-gray-500 dark:text-gray-400">
+                <th className="py-0.5 font-normal">channels</th>
+                <th className="py-0.5 text-right font-normal" title="The head channel's current over the recording (RMS)">
+                  head A
+                </th>
+                <th className="py-0.5 text-right font-normal" title="The tail channel's current over the recording (RMS)">
+                  tail A
+                </th>
+                <th className="py-0.5 text-right font-normal" title="Head RMS ÷ tail RMS: about 1 on the same cable">
+                  h/t
+                </th>
+                <th
+                  className="py-0.5 text-right font-normal"
+                  title="accuracy_pct: after aligning the two and scaling the tail to the head's size, how well they agree sample by sample (smaller ÷ larger, averaged); a pair needs 85 % unless r ≥ 0.99"
+                >
+                  accuracy
+                </th>
+                <th className="py-0.5 text-right font-normal">r</th>
+                <th className="py-0.5 text-right font-normal">nrmse</th>
+              </tr>
+            </thead>
+            <tbody>
+              {map.map((p) => (
+                <tr key={p.head.channel}>
+                  <td className="py-0.5">
+                    <ChannelPairs pairs={[[p.head.channel, p.tail.channel]]} />
+                  </td>
+                  <td className="py-0.5 text-right">{p.rms_head.toFixed(1)}</td>
+                  <td className="py-0.5 text-right">{p.rms_tail.toFixed(1)}</td>
+                  {/* Far from 1: the two ends do not carry the same current. */}
+                  <td className={['py-0.5 text-right', ratioOff(p) ? 'text-warning-600 dark:text-warning-400' : ''].join(' ')}>
+                    {p.rms_tail > 0 ? (p.rms_head / p.rms_tail).toFixed(2) : '—'}
+                  </td>
+                  <td className="py-0.5 text-right">{p.accuracy_pct.toFixed(1)} %</td>
+                  <td className="py-0.5 text-right">{p.r.toFixed(3)}</td>
+                  <td className="py-0.5 text-right">{p.nrmse.toFixed(3)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
   );
 }

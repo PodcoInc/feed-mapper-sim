@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { appApi, appErrorText, type CableEnd, type DeviceView, type EndStatus, type ResultRow } from '../../api/app';
-import { CableEndCard, LineLegend } from '../../app/CableEndCard';
+import { CableEndCard, CableLines, LineLegend, measureBoard } from '../../app/CableEndCard';
 import { useSite } from '../../app/SiteLayout';
-import { appBase, pairsText } from '../../app/results';
+import { appBase } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { STATUS, statusOfEnd } from '../../app/StatusChip';
 import { useTokenRenewed } from '../../app/UserBar';
@@ -124,8 +124,6 @@ export default function ResultsPage() {
   );
 }
 
-/** "1·2·3" when each head channel goes with the same tail channel, else "1→2, 2→1". */
-const pairsLabel = (p: number[][] | null) => (!p || p.length < 2 ? null : p.every(([h, t]) => h === t) ? p.map(([h]) => h).join('·') : pairsText(p));
 
 
 
@@ -153,12 +151,7 @@ function Board({
     const b = ref.current;
     if (!b) return;
     const r0 = b.getBoundingClientRect();
-    const at = new Map<string, DOMRect>();
-    b.querySelectorAll<HTMLElement>('[data-end]').forEach((el) => {
-      const r = el.getBoundingClientRect();
-      at.set(el.dataset.end!, new DOMRect(r.left - r0.left, r.top - r0.top, r.width, r.height));
-    });
-    setGeo({ w: r0.width, h: r0.height, at });
+    setGeo({ w: r0.width, h: r0.height, at: measureBoard(b) });
   }, []);
   useLayoutEffect(measure, [measure, heads, tails]);
   useEffect(() => {
@@ -177,29 +170,9 @@ function Board({
     <div>
       <div ref={ref} className="relative grid grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)]">
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
-          {lines.map(({ t, head }) => {
-            const h = geo.at.get(head);
-            const e = geo.at.get(t.cable_end.id);
-            if (!h || !e) return null;
-            const y1 = h.top + h.height / 2;
-            const y2 = e.top + e.height / 2;
-            const st = LINE[t.status]!;
-            const label = pairsLabel(t.channel_pairs);
-            const mx = (h.right + e.left) / 2;
-            return (
-              <g key={t.cable_end.id}>
-                <path d={`M${h.right},${y1} C${mx},${y1} ${mx},${y2} ${e.left},${y2}`} fill="none" stroke={st.color} strokeWidth={2.2} strokeDasharray={st.dash} />
-                {label && (
-                  <g>
-                    <rect x={mx - 20} y={(y1 + y2) / 2 - 8} width={40} height={16} rx={8} className="fill-gray-100 dark:fill-gray-950" stroke={st.color} />
-                    <text x={mx} y={(y1 + y2) / 2 + 3.5} textAnchor="middle" fontSize={9} fill={st.color}>
-                      {label}
-                    </text>
-                  </g>
-                )}
-              </g>
-            );
-          })}
+          {lines.map(({ t, head }) => (
+            <CableLines key={t.cable_end.id} at={geo.at} head={head} tail={t.cable_end.id} pairs={t.channel_pairs} status={statusOfEnd(t.status, t.how)} />
+          ))}
         </svg>
         <div>
           <div className={title}>Heads</div>
