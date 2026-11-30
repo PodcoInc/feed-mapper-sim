@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { appApi, appErrorText, type CableEnd, type DeviceView, type EndStatus, type ResultRow } from '../../api/app';
-import { CableEndCard, CableLines, EndPill, LineLegend, EndWire, measureBoard, OwnerTag } from '../../app/CableEndCard';
+import { CableEndCard, CableLines, ColumnTitle, EndPill, EndWire, LineLegend, measureBoard, OwnerTag } from '../../app/CableEndCard';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { useSite } from '../../app/SiteLayout';
 import { appBase, runShort, when, who } from '../../app/results';
@@ -182,7 +182,6 @@ function Board({
   const end = (id: string) => cableEnds.find((c) => c.id === id);
   const dev = (id: string) => devices.find((d) => d.device_id === end(id)?.device_id);
   const lines = tails.flatMap((t) => (t.matched_end && LINE[t.status] ? [{ t, head: t.matched_end.id }] : []));
-  const title = 'mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400';
   return (
     <div>
       <div ref={ref} className="relative grid grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)]">
@@ -192,7 +191,7 @@ function Board({
           ))}
         </svg>
         <div>
-          <div className={title}>Heads</div>
+          <ColumnTitle>Heads</ColumnTitle>
           {heads.map((r) => (
             <CableEndCard
               key={r.cable_end.id}
@@ -207,7 +206,7 @@ function Board({
         </div>
         <div />
         <div>
-          <div className={title}>Tails</div>
+          <ColumnTitle>Tails</ColumnTitle>
           {tails.map((r) => (
             <CableEndCard
               key={r.cable_end.id}
@@ -225,7 +224,7 @@ function Board({
           ))}
         </div>
       </div>
-      <LineLegend extra="tap a tail to find its numbers below" />
+      <LineLegend />
     </div>
   );
 }
@@ -240,7 +239,10 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
   return (
     <div className="mt-4 space-y-2">
       <div>
-        <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">What each result is based on</div>
+        <div className="flex items-baseline gap-2">
+          <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">What each result is based on</span>
+          <span className="text-[11px] text-gray-400 dark:text-gray-500">tap a tail above to find it</span>
+        </div>
         <div className="text-[11px] text-gray-500 dark:text-gray-400">Currents and scores measured by the run each result came from</div>
       </div>
       {tails.map((r) => {

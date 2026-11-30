@@ -173,17 +173,40 @@ export function OwnerTag({ end, user }: { end?: Pick<CableEnd, 'side' | 'user'>;
   );
 }
 
-/** What the lines between heads and tails mean, under the Map and the Results: a line a channel pair, in its colour. */
-export function LineLegend({ extra }: { extra?: string }) {
+/**
+ * What the lines between heads and tails mean, under the Map and the Results, in one line: drawn as
+ * the board draws them (solid when matched, dashed to confirm, red for a conflict), and their colour
+ * is the channel's.
+ */
+export function LineLegend() {
+  const line = (stroke: string, dash?: string) => (
+    <svg viewBox="0 0 18 6" className="h-1.5 w-[18px] shrink-0" aria-hidden>
+      <line x1="0" y1="3" x2="18" y2="3" stroke={stroke} strokeWidth={2.2} strokeDasharray={dash} />
+    </svg>
+  );
   return (
-    <div className="flex flex-wrap gap-x-4 text-xs text-gray-500 dark:text-gray-400">
-      <span>━ matched</span>
-      <span>╌ to confirm</span>
-      <span>
-        <span style={{ color: STATUS.conflict.color }}>━</span> conflict
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+      <span className="inline-flex items-center gap-1">{line('var(--color-gray-400)')} matched</span>
+      <span className="inline-flex items-center gap-1">{line('var(--color-gray-400)', '4 3')} to confirm</span>
+      <span className="inline-flex items-center gap-1">{line(STATUS.conflict.color)} conflict</span>
+      <span className="inline-flex items-center gap-1">
+        line colour:
+        {[1, 2, 3].map((c) => (
+          <span key={c} className="inline-flex items-center gap-0.5">
+            <span className="h-2 w-2 rounded-full" style={{ background: chColor(c) }} />
+            ch{c}
+          </span>
+        ))}
       </span>
-      <span>a line a channel, in its colour · cards: live current</span>
-      {extra && <span>{extra}</span>}
+    </div>
+  );
+}
+
+/** Above a board's column: "Heads" or "Tails", and that its cards show the current live. */
+export function ColumnTitle({ children }: { children: string }) {
+  return (
+    <div className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
+      {children} <span className="font-normal tracking-normal normal-case">· live current</span>
     </div>
   );
 }

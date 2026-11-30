@@ -10,7 +10,7 @@ import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
 import { statusOfEnd } from '../../app/StatusChip';
-import { CableEndCard, CableLines, LineLegend, measureBoard } from '../../app/CableEndCard';
+import { CableEndCard, CableLines, ColumnTitle, LineLegend, measureBoard } from '../../app/CableEndCard';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
@@ -255,12 +255,12 @@ function SiteBoard({
           ))}
         </svg>
         <div>
-          <div className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">Heads</div>
+          <ColumnTitle>Heads</ColumnTitle>
           {heads.map(block)}
         </div>
         <div />
         <div>
-          <div className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">Tails</div>
+          <ColumnTitle>Tails</ColumnTitle>
           {tails.map(block)}
         </div>
       </div>
