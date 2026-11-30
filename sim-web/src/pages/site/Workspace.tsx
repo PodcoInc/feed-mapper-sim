@@ -163,7 +163,7 @@ export const TailIcon = () => (
 
 /** What a run should find for a tail, in a word or two: the groups the answer key is counted by. */
 export const expectedGroup = (e: Expected) =>
-  e.kind === 'match' ? 'match' : e.kind === 'no_match' ? 'no match' : e.kind === 'inconclusive' ? (e.why.includes('no current') ? 'no current' : 'cannot tell') : 'cannot judge';
+  e.kind === 'match' ? 'match' : e.kind === 'no_match' ? 'no head' : e.kind === 'inconclusive' ? (e.why.includes('no current') ? 'no current' : 'cannot tell') : 'cannot judge';
 export const expectedTone = (g: string): 'success' | 'warning' | 'gray' => (g === 'match' ? 'success' : g === 'cannot tell' ? 'warning' : 'gray');
 const expectedText = (e: Expected) => {
   if (e.kind !== 'match') return expectedGroup(e);

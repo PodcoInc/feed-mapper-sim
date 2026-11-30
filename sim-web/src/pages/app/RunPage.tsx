@@ -125,9 +125,9 @@ export default function RunPage() {
       {view?.result && (
         <>
           <div className="grid grid-cols-3 gap-2">
-            <Count n={n('matched')} label="matched" tone="text-success-600 dark:text-success-400" />
+            <Count n={n('matched')} label="found a head" tone="text-brand-600 dark:text-brand-300" />
             <Count n={n('inconclusive')} label="cannot tell" tone="text-warning-600 dark:text-warning-400" />
-            <Count n={n('no_match')} label="no match" tone="" />
+            <Count n={n('no_match')} label="no head" tone="" />
           </div>
           {!owner && <p className="text-center text-xs text-gray-500">Only {who(view.user)}, who ran it, can settle these.</p>}
           {open.length === 0 && tails.length > 0 && (

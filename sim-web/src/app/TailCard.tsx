@@ -6,6 +6,7 @@ import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox } from './cableEnd';
 import { chColor } from './channels';
 import { who } from './results';
+import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
 
 /**
  * One tail of a run, to settle (design v18): the head and the tail drawn as cable ends, a channel a
@@ -89,20 +90,18 @@ export function TailCard({
     });
   const headName = (hid: string) => cands.find((c) => c.cable_end.id === hid)?.cable_end.name ?? hid;
 
-  // The chip and the words beside it.
-  const chip = settled
-    ? { t: kept!.matched_end ? `✓ ${e.standing}` : '✓ not connected', c: 'bg-success-500/15 text-success-700 dark:text-success-400' }
+  // The status and the words beside it; a run's match is to confirm until someone settles it.
+  const chip: { status: Status; detail?: string } | string = settled
+    ? kept!.matched_end
+      ? { status: 'matched', detail: e.standing ?? undefined }
+      : { status: 'not_connected' }
     : e.standing === 'rejected'
-      ? { t: '✕ not right', c: 'bg-error-500/15 text-error-600 dark:text-error-400' }
+      ? 'Not right'
       : e.standing === 'outdated'
-        ? { t: 'taken over', c: 'bg-gray-500/15 text-gray-500 dark:text-gray-300' }
+        ? 'Taken over'
         : e.standing === 'replaced'
-          ? { t: 'replaced', c: 'bg-gray-500/15 text-gray-500 dark:text-gray-300' }
-          : e.outcome === 'matched'
-            ? { t: 'matched', c: 'bg-success-500/15 text-success-700 dark:text-success-400' }
-            : e.outcome === 'no_match'
-              ? { t: 'no head', c: 'bg-gray-500/15 text-gray-600 dark:text-gray-300' }
-              : { t: 'cannot tell', c: 'bg-warning-500/15 text-warning-700 dark:text-warning-400' };
+          ? 'Replaced'
+          : { status: statusOfOutcome(e.outcome, e.reason) };
   const words = settled
     ? `by ${who(kept!.user)}`
     : e.standing === 'outdated'
@@ -118,17 +117,24 @@ export function TailCard({
             : !decidable
               ? (e.reason ?? '')
               : channelsUnclear
-                ? 'channels not clear'
+                ? 'match the phases below'
                 : cands.length > 1
                   ? `same current on ${cands.length} heads`
                   : 'not sure enough';
-  const stripe = settled ? 'border-l-success-500 dark:border-l-success-500' : waiting ? 'border-l-warning-500 dark:border-l-warning-500' : 'border-l-gray-300 dark:border-l-gray-500';
+  const stripe = typeof chip === 'string' ? 'var(--color-gray-400)' : STATUS[chip.status].color;
 
   return (
-    <div className={['rounded-2xl border border-l-4 border-gray-200 bg-white p-3 shadow-sm dark:border-gray-700 dark:bg-gray-800', stripe, settled || gone ? 'opacity-80' : ''].join(' ')}>
+    <div
+      className={['rounded-2xl border border-l-4 border-gray-200 bg-white p-3 shadow-sm dark:border-gray-700 dark:bg-gray-800', settled || gone ? 'opacity-80' : ''].join(' ')}
+      style={{ borderLeftColor: stripe }}
+    >
       <div className="flex items-center gap-2 text-xs">
         <b className="text-[15px]">{e.cable_end.name}</b>
-        <span className={['rounded-full px-2 font-semibold', chip.c].join(' ')}>{chip.t}</span>
+        {typeof chip === 'string' ? (
+          <span className="rounded-full bg-gray-500/15 px-2 py-0.5 font-medium text-gray-600 dark:text-gray-300">{chip}</span>
+        ) : (
+          <StatusChip status={chip.status} detail={chip.detail} />
+        )}
         <span className="truncate text-gray-500 dark:text-gray-400">{words}</span>
         {e.standing === 'outdated' && detail?.run_id && detail.run_id !== runId && (
           <Link className="ml-auto shrink-0 text-brand-600 hover:underline dark:text-brand-400" to={`${base}/runs/${detail.run_id}`}>

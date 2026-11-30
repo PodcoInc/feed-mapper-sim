@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { appBase, who } from '../../app/results';
+import { StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
 import { SiteHeader } from '../../app/SiteHeader';
 import { useDomain } from '../../app/useDomain';
 import { useNow, useTokenRenewed } from '../../app/UserBar';
@@ -167,7 +168,8 @@ interface Line {
   /** What the run found: the head, or the heads it could not tell apart. */
   found: { kind: 'head' | 'pick' | 'none'; text: string; settled: boolean; pairs?: number[][] };
   /** What became of it. */
-  now: { text: string; tone: 'ok' | 'wait' | 'no' | 'gray' };
+  /** Where the tail stands: a status (with who), or words for a run's answer that no longer counts. */
+  now: { status: Status; detail?: string } | { text: string; tone: 'no' | 'gray' };
 }
 
 function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, runs: RunSummary[], user: string): Line {
@@ -190,26 +192,29 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, runs:
   let now: Line['now'];
   switch (e.standing) {
     case 'waiting': {
-      const what = e.outcome === 'inconclusive' ? (cands.length ? 'pick one' : 'cannot tell') : 'to confirm';
-      now = mine ? { text: what, tone: 'wait' } : { text: `waits for ${who(run.user)}`, tone: 'wait' };
+      // To confirm, cannot tell, phases unclear or no head; someone else's run waits for them.
+      now = { status: statusOfOutcome(e.outcome, e.reason), detail: mine ? undefined : `for ${who(run.user)}` };
       break;
     }
     case 'confirmed':
     case 'decided': {
-      // "✓ confirmed", "✓ Ken decided", "✓ not connected", "✓ Ken confirmed not connected".
+      // "Matched · confirmed", "Matched · Ken decided", "Not connected", "Not connected · Ken confirmed".
       const name = by(row?.decided_by ?? null);
-      now = { text: row && !row.matched_end ? `✓ ${name ? `${name}confirmed ` : ''}not connected` : `✓ ${name}${e.standing}`, tone: 'ok' };
+      now =
+        row && !row.matched_end
+          ? { status: 'not_connected', detail: name ? `${name}confirmed` : undefined }
+          : { status: 'matched', detail: `${name}${e.standing}` };
       break;
     }
     case 'rejected':
-      now = { text: `✕ ${mine ? '' : `${who(run.user)}: `}not right`, tone: 'no' };
+      now = { text: `${mine ? 'Not right' : `${who(run.user)}: not right`}`, tone: 'no' };
       break;
     case 'replaced':
-      now = { text: 'replaced later', tone: 'gray' };
+      now = { text: 'Replaced later', tone: 'gray' };
       break;
     case 'outdated': {
       const newer = row?.run_id ? runs.find((x) => x.id === row.run_id) : undefined;
-      now = { text: `not settled · ${newer ? `${hhmm(newer.queued_at)} took over` : 'a newer run took over'}`, tone: 'gray' };
+      now = { text: `Not settled · ${newer ? `${hhmm(newer.queued_at)} took over` : 'a newer run took over'}`, tone: 'gray' };
       break;
     }
     default:
@@ -330,7 +335,11 @@ function RunCard({
                 <span className={['truncate', l.found.kind === 'none' ? '' : 'font-semibold text-gray-800 dark:text-gray-100'].join(' ')}>{l.found.text}</span>
                 {l.found.pairs && <ChannelPairs pairs={l.found.pairs} />}
               </span>
-              <span className={['text-right text-[11px] font-semibold whitespace-nowrap', TONE[l.now.tone]].join(' ')}>{l.now.text}</span>
+              {'status' in l.now ? (
+                <StatusChip status={l.now.status} detail={l.now.detail} className="justify-self-end !px-2 !py-0 text-[11px]" />
+              ) : (
+                <span className={['text-right text-[11px] font-semibold whitespace-nowrap', TONE[l.now.tone]].join(' ')}>{l.now.text}</span>
+              )}
             </div>
           ))}
         </div>

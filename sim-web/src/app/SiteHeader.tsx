@@ -9,7 +9,7 @@ export type SiteTab = 'map' | 'runs' | 'results';
 
 /**
  * The top of a site's pages in the app: back to the sites, the site's name, and Map · Runs ·
- * Results. Results carries how many tails wait for someone (to check, cannot tell, conflict).
+ * Results. Results carries how many tails wait for someone (to confirm, cannot tell, conflict).
  */
 export function SiteHeader({ user, site, tab, badge, refresh }: { user: string; site: string; tab: SiteTab; badge?: ReactNode; refresh?: unknown }) {
   const api = useMemo(() => appApi(user), [user]);

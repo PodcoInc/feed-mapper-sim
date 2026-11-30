@@ -5,24 +5,27 @@ import { endBox } from '../../app/cableEnd';
 import { chColor } from '../../app/channels';
 import { appBase, pairsText, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
+import { STATUS, StatusChip, StatusIcon, statusOfEnd } from '../../app/StatusChip';
 import { TailCard, Wiring } from '../../app/TailCard';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner, Toggle } from '../../components/ui';
 import { HeadIcon, TailIcon } from '../site/Workspace';
 
-/** The kinds of result a tail can have, in the summary's order, with their colours. */
-const GROUPS: { status: EndStatus; label: string; bar: string; text: string }[] = [
-  { status: 'matched', label: 'Matched', bar: 'bg-success-500', text: 'text-success-600 dark:text-success-400' },
-  { status: 'suggested', label: 'To check', bar: 'bg-brand-400', text: 'text-brand-600 dark:text-brand-300' },
-  { status: 'inconclusive', label: 'Cannot tell', bar: 'bg-warning-500', text: 'text-warning-600 dark:text-warning-400' },
-  { status: 'conflict', label: 'Conflict', bar: 'bg-error-500', text: 'text-error-600 dark:text-error-400' },
-  { status: 'no_match', label: 'No head', bar: 'bg-gray-400', text: 'text-gray-500 dark:text-gray-400' },
-  { status: 'untested', label: 'Not tested', bar: 'bg-gray-200 dark:bg-gray-700', text: 'text-gray-400' },
-];
+/** The kinds of result a tail can have, in the summary's order (the words and colours of StatusChip). */
+const GROUPS: { status: EndStatus; label: string; color: string }[] = (
+  [
+    ['matched', 'matched'],
+    ['suggested', 'to_confirm'],
+    ['inconclusive', 'cannot_tell'],
+    ['conflict', 'conflict'],
+    ['no_match', 'no_head'],
+    ['untested', 'not_tested'],
+  ] as const
+).map(([status, st]) => ({ status, label: STATUS[st].label, color: STATUS[st].color }));
 const LINE: Partial<Record<EndStatus, { color: string; dash?: string }>> = {
-  matched: { color: 'var(--color-success-500)' },
-  suggested: { color: 'var(--color-brand-400)', dash: '5 4' },
-  conflict: { color: 'var(--color-error-500)' },
+  matched: { color: STATUS.matched.color },
+  suggested: { color: STATUS.to_confirm.color, dash: '5 4' },
+  conflict: { color: STATUS.conflict.color },
 };
 
 /**
@@ -87,7 +90,7 @@ export default function ResultsPage() {
             {allTails.length > 0 && (
               <div className="my-2 flex h-2 gap-0.5 overflow-hidden rounded-full">
                 {GROUPS.filter((g) => count(g.status) > 0).map((g) => (
-                  <span key={g.status} className={[g.bar, only && only !== g.status ? 'opacity-25' : ''].join(' ')} style={{ flex: count(g.status) }} />
+                  <span key={g.status} className={only && only !== g.status ? 'opacity-25' : ''} style={{ flex: count(g.status), background: g.color }} />
                 ))}
               </div>
             )}
@@ -100,7 +103,7 @@ export default function ResultsPage() {
                   className={['flex cursor-pointer items-center gap-1', only === g.status ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'].join(' ')}
                   title={only === g.status ? 'Show every tail' : `Only ${g.label.toLowerCase()}`}
                 >
-                  <span className={['h-2 w-2 rounded-sm', g.bar].join(' ')} />
+                  <span className="h-2 w-2 rounded-sm" style={{ background: g.color }} />
                   {g.label} {count(g.status)}
                 </button>
               ))}
@@ -141,7 +144,7 @@ function tailLine(r: ResultRow, user: string): string {
   const owner = r.cable_end.user ? (r.cable_end.user.id === user ? 'yours' : who(r.cable_end.user)) : '';
   const what: Record<EndStatus, string> = {
     matched: r.how ?? 'matched',
-    suggested: `${r.matched_end?.name ?? ''} ?`,
+    suggested: `${r.matched_end?.name ?? ''} · to confirm`,
     conflict: `${r.matched_end?.name ?? ''} · conflict`,
     inconclusive: 'cannot tell',
     no_match: r.how ? 'not connected' : 'no head found',
@@ -150,16 +153,14 @@ function tailLine(r: ResultRow, user: string): string {
   return [owner, what[r.status]].filter(Boolean).join(' · ');
 }
 
-function Mark({ s }: { s: EndStatus }) {
-  const m: Record<EndStatus, [string, string]> = {
-    matched: ['✓', 'bg-success-500/20 text-success-600 dark:text-success-400'],
-    suggested: ['to check', 'bg-brand-500/20 text-brand-600 dark:text-brand-300'],
-    conflict: ['conflict', 'bg-error-500/20 text-error-600 dark:text-error-400'],
-    inconclusive: ['cannot tell', 'bg-warning-500/20 text-warning-600 dark:text-warning-400'],
-    no_match: ['✕', 'bg-gray-500/20 text-gray-500 dark:text-gray-400'],
-    untested: ['–', 'bg-gray-500/10 text-gray-400'],
-  };
-  return <span className={['ml-auto shrink-0 rounded-full px-1.5 text-[10px] font-semibold', m[s][1]].join(' ')}>{m[s][0]}</span>;
+/** A tail's status as its icon in the status's colours; the word is in the line below. */
+function Mark({ r }: { r: ResultRow }) {
+  const st = statusOfEnd(r.status, r.how);
+  return (
+    <span title={STATUS[st].label} className={['ml-auto grid size-5 shrink-0 place-items-center rounded-full', STATUS[st].chip].join(' ')}>
+      <StatusIcon status={st} />
+    </span>
+  );
 }
 
 /** The heads and the tails, and a line per tail joined to a head (measured from the cards). */
@@ -262,7 +263,7 @@ function Board({
               <div className="flex items-center gap-1.5">
                 <TailIcon />
                 <b className="truncate text-sm">{r.cable_end.name}</b>
-                <Mark s={r.status} />
+                <Mark r={r} />
               </div>
               <div className="truncate text-[11px] text-gray-600 dark:text-gray-300">{tailLine(r, user)}</div>
             </button>
@@ -271,13 +272,13 @@ function Board({
       </div>
       <div className="flex flex-wrap gap-x-4 text-xs text-gray-500 dark:text-gray-400">
         <span>
-          <span className="text-success-500">━</span> matched
+          <span style={{ color: STATUS.matched.color }}>━</span> matched
         </span>
         <span>
-          <span className="text-brand-400">╌</span> to check
+          <span style={{ color: STATUS.to_confirm.color }}>╌</span> to confirm
         </span>
         <span>
-          <span className="text-error-500">━</span> conflict
+          <span style={{ color: STATUS.conflict.color }}>━</span> conflict
         </span>
         <span>tap a tail for more</span>
       </div>
@@ -353,7 +354,6 @@ function Sheet({
   const end: EndResult | undefined = run?.result?.ends.find((e) => e.cable_end.id === id);
   // The run's card, to settle it, when the run waits for this user.
   const settle = end && end.standing === 'waiting' && run && run.user.id === user;
-  const g = GROUPS.find((x) => x.status === row.status)!;
   const linkRun = (rid: string) => (
     <Link to={`${base}/runs/${rid}`} className="text-brand-600 hover:underline dark:text-brand-400">
       open ›
@@ -367,7 +367,7 @@ function Sheet({
         <div className="mb-2 flex items-center gap-2">
           <b className="text-lg">{row.cable_end.name}</b>
           <span className="text-xs text-gray-500">{row.cable_end.user ? (row.cable_end.user.id === user ? 'your tail' : `${who(row.cable_end.user)}'s tail`) : 'tail'}</span>
-          <span className={['ml-auto text-xs font-semibold', g.text].join(' ')}>{g.label}</span>
+          <StatusChip status={statusOfEnd(row.status, row.how)} className="ml-auto" />
           <button type="button" className="cursor-pointer px-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200" onClick={onClose} aria-label="Close">
             ✕
           </button>
