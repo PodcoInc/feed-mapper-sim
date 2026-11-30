@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultDetail, type RunView } from '../../api/app';
 import { SiteHeader } from '../../app/SiteHeader';
 import { TailCard } from '../../app/TailCard';
+import TailPage from './TailPage';
 import { STATUS, type Status } from '../../app/StatusChip';
 import { appBase, runShort, when, who } from '../../app/results';
 import { RunRing } from '../../app/RunRing';
@@ -112,7 +113,10 @@ export default function RunPage() {
         </div>
       )}
 
-      {view?.result && (
+      {/* A run of one tail: that tail's page right here (what it found, settling it, its history). */}
+      {view?.result && tails.length === 1 && <TailPage embedded={{ tailId: tails[0].cable_end.id, runId, onChanged: () => void load() }} />}
+
+      {view?.result && tails.length !== 1 && (
         <>
           <Summary parts={[
             { status: 'to_confirm', label: 'found a head', n: n('matched') },

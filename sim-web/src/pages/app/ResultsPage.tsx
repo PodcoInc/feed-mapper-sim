@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { appApi, appErrorText, type CableEnd, type EndStatus, type ResultRow } from '../../api/app';
-import { endBox } from '../../app/cableEnd';
-import { appBase, pairsText, who } from '../../app/results';
+import { appApi, appErrorText, type CableEnd, type DeviceView, type EndStatus, type ResultRow } from '../../api/app';
+import { CableEndCard, LineLegend } from '../../app/CableEndCard';
+import { useSite } from '../../app/SiteLayout';
+import { appBase, pairsText } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
-import { STATUS, StatusIcon, statusOfEnd } from '../../app/StatusChip';
+import { STATUS, statusOfEnd } from '../../app/StatusChip';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner, Toggle } from '../../components/ui';
-import { HeadIcon, TailIcon } from '../site/Workspace';
 
 /** The kinds of result a tail can have, in the summary's order (the words and colours of StatusChip). */
 const GROUPS: { status: EndStatus; label: string; color: string }[] = (
@@ -40,6 +40,8 @@ export default function ResultsPage() {
   const [error, setError] = useState<string | null>(null);
   const [only, setOnly] = useState<EndStatus | null>(null);
   const navigate = useNavigate();
+  // The site's live state (devices online, their currents), from its layout.
+  const site_ = useSite();
 
   const load = useCallback(async () => {
     try {
@@ -114,7 +116,7 @@ export default function ResultsPage() {
           {heads.length + allTails.length === 0 ? (
             <p className="py-6 text-center text-sm text-gray-500">No cable ends have a device yet.</p>
           ) : (
-            <Board heads={heads} tails={tails} cableEnds={cableEnds} user={user} selected={null} onOpen={(id) => navigate(`${appBase(user, site)}/tails/${id}`)} />
+            <Board heads={heads} tails={tails} cableEnds={site_.state?.cable_ends ?? cableEnds} devices={site_.state?.devices ?? []} user={user} selected={null} onOpen={(id) => navigate(`${appBase(user, site)}/tails/${id}`)} />
           )}
         </>
       )}
@@ -125,34 +127,14 @@ export default function ResultsPage() {
 /** "1·2·3" when each head channel goes with the same tail channel, else "1→2, 2→1". */
 const pairsLabel = (p: number[][] | null) => (!p || p.length < 2 ? null : p.every(([h, t]) => h === t) ? p.map(([h]) => h).join('·') : pairsText(p));
 
-function tailLine(r: ResultRow, user: string): string {
-  const owner = r.cable_end.user ? (r.cable_end.user.id === user ? 'yours' : who(r.cable_end.user)) : '';
-  const what: Record<EndStatus, string> = {
-    matched: r.how ?? 'matched',
-    suggested: `${r.matched_end?.name ?? ''} · to confirm`,
-    conflict: `${r.matched_end?.name ?? ''} · conflict`,
-    inconclusive: 'cannot tell',
-    no_match: r.how ? 'not connected' : 'no head found',
-    untested: 'not tested',
-  };
-  return [owner, what[r.status]].filter(Boolean).join(' · ');
-}
 
-/** A tail's status as its icon in the status's colours; the word is in the line below. */
-function Mark({ r }: { r: ResultRow }) {
-  const st = statusOfEnd(r.status, r.how);
-  return (
-    <span title={STATUS[st].label} className={['ml-auto grid size-5 shrink-0 place-items-center rounded-full', STATUS[st].chip].join(' ')}>
-      <StatusIcon status={st} />
-    </span>
-  );
-}
 
 /** The heads and the tails, and a line per tail joined to a head (measured from the cards). */
 function Board({
   heads,
   tails,
   cableEnds,
+  devices,
   user,
   selected,
   onOpen,
@@ -160,6 +142,7 @@ function Board({
   heads: ResultRow[];
   tails: ResultRow[];
   cableEnds: CableEnd[];
+  devices: DeviceView[];
   user: string;
   selected: string | null;
   onOpen: (id: string) => void;
@@ -186,7 +169,8 @@ function Board({
     return () => ro.disconnect();
   }, [measure]);
 
-  const chans = (id: string) => cableEnds.find((c) => c.id === id)?.channels.length;
+  const end = (id: string) => cableEnds.find((c) => c.id === id);
+  const dev = (id: string) => devices.find((d) => d.device_id === end(id)?.device_id);
   const lines = tails.flatMap((t) => (t.matched_end && LINE[t.status] ? [{ t, head: t.matched_end.id }] : []));
   const title = 'mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400';
   return (
@@ -220,53 +204,38 @@ function Board({
         <div>
           <div className={title}>Heads</div>
           {heads.map((r) => (
-            <div key={r.cable_end.id} data-end={r.cable_end.id} className={`mb-2.5 px-2.5 py-1.5 ${endBox('head')}`}>
-              <div className="flex items-center gap-1.5">
-                <HeadIcon />
-                <b className="truncate text-sm">{r.cable_end.name}</b>
-              </div>
-              <div className="text-[11px] text-gray-500 dark:text-gray-400">{chans(r.cable_end.id) ? `${chans(r.cable_end.id)} ch` : 'head'}</div>
-            </div>
+            <CableEndCard
+              key={r.cable_end.id}
+              id={r.cable_end.id}
+              side="head"
+              name={r.cable_end.name}
+              end={end(r.cable_end.id)}
+              device={dev(r.cable_end.id)}
+              user={user}
+            />
           ))}
         </div>
         <div />
         <div>
           <div className={title}>Tails</div>
           {tails.map((r) => (
-            <button
+            <CableEndCard
               key={r.cable_end.id}
-              type="button"
-              data-end={r.cable_end.id}
+              id={r.cable_end.id}
+              side="tail"
+              name={r.cable_end.name}
+              end={end(r.cable_end.id)}
+              device={dev(r.cable_end.id)}
+              user={user}
+              status={statusOfEnd(r.status, r.how)}
+              selected={selected === r.cable_end.id}
+              faded={r.status === 'untested'}
               onClick={() => onOpen(r.cable_end.id)}
-              className={[
-                'mb-2.5 block w-full cursor-pointer px-2.5 py-1.5 text-left shadow-sm hover:shadow-md',
-                endBox('tail'),
-                r.status === 'untested' ? 'opacity-50' : '',
-                selected === r.cable_end.id ? 'ring-2 ring-brand-400' : '',
-              ].join(' ')}
-            >
-              <div className="flex items-center gap-1.5">
-                <TailIcon />
-                <b className="truncate text-sm">{r.cable_end.name}</b>
-                <Mark r={r} />
-              </div>
-              <div className="truncate text-[11px] text-gray-600 dark:text-gray-300">{tailLine(r, user)}</div>
-            </button>
+            />
           ))}
         </div>
       </div>
-      <div className="flex flex-wrap gap-x-4 text-xs text-gray-500 dark:text-gray-400">
-        <span>
-          <span style={{ color: STATUS.matched.color }}>━</span> matched
-        </span>
-        <span>
-          <span style={{ color: STATUS.to_confirm.color }}>╌</span> to confirm
-        </span>
-        <span>
-          <span style={{ color: STATUS.conflict.color }}>━</span> conflict
-        </span>
-        <span>tap a tail for more</span>
-      </div>
+      <LineLegend extra="tap a tail for more" />
     </div>
   );
 }

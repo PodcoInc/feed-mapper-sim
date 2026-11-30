@@ -3,16 +3,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { appErrorText, type CableEnd, type DeviceView, type Issue, type ResultRow } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
-import { chColor } from '../../app/channels';
 import { appBase } from '../../app/results';
-import { endBox, idleBox } from '../../app/cableEnd';
 import { useSite } from '../../app/SiteLayout';
 import type { Conn } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
-import { HeadIcon, TailIcon } from '../site/Workspace';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
-import { STATUS, StatusChip, statusOfEnd } from '../../app/StatusChip';
+import { STATUS, statusOfEnd } from '../../app/StatusChip';
+import { CableEndCard, LineLegend } from '../../app/CableEndCard';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
@@ -227,70 +225,24 @@ function SiteBoard({
   }, [measure]);
 
   const block = (e: BoardEnd) => {
-    const dev = e.end ? devices.find((x) => x.device_id === e.end!.device_id) : undefined;
-    const issues = warnings.filter((w) => w.device_id && w.device_id === e.end?.device_id);
     const r = e.side === 'tail' ? rowOf.get(e.id) : undefined;
-    const head = e.side === 'head';
-    if (!e.end)
-      return (
-        <button
-          key={e.id}
-          type="button"
-          data-end={e.id}
-          onClick={() => onOpen(e)}
-          className={`mb-2.5 block w-full cursor-pointer px-3 py-2 text-left shadow-sm hover:shadow-md ${idleBox(e.side)}`}
-        >
-          <div className="flex items-center gap-1.5">
-            <span className="text-sm font-semibold text-gray-500 dark:text-gray-400">{e.name}</span>
-            <span className="ml-auto shrink-0 rounded-full border-[1.5px] border-brand-500 px-2 text-[11px] font-semibold text-brand-600 dark:text-brand-400">+ Install</span>
-          </div>
-          <div className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">no device yet</div>
-        </button>
-      );
-    const other = e.side === 'tail' && e.end.user && e.end.user.id !== user;
-    // As the site's workspace draws a terminal: a coloured title bar, then the device and its readings.
     return (
-      <button
+      <CableEndCard
         key={e.id}
-        type="button"
-        data-end={e.id}
+        id={e.id}
+        side={e.side}
+        name={e.name}
+        end={e.end ?? undefined}
+        device={e.end ? devices.find((x) => x.device_id === e.end!.device_id) : undefined}
+        user={user}
+        // A tail with no line to a head: its status (cannot tell, no head, not connected).
+        status={r && (r.status === 'inconclusive' || r.status === 'no_match') ? statusOfEnd(r.status, r.how) : null}
+        issues={warnings.filter((w) => w.device_id && w.device_id === e.end?.device_id)}
+        action={
+          <span className="rounded-full border-[1.5px] border-brand-500 px-2 text-[11px] font-semibold text-brand-600 dark:text-brand-400">+ Install</span>
+        }
         onClick={() => onOpen(e)}
-        title={issues.map((w) => `${w.kind}${w.channels ? ` ch${w.channels.join(',')}` : ''}`).join('\n') || undefined}
-        className={[
-          'mb-2.5 block w-full cursor-pointer overflow-hidden text-left shadow-sm hover:shadow-md',
-          endBox(e.side),
-        ].join(' ')}
-      >
-        <div className="flex items-center gap-1.5 px-2.5 pt-1.5">
-          {head ? <HeadIcon /> : <TailIcon />}
-          <b className="shrink-0 text-sm">{e.name}</b>
-          {issues.length > 0 && <span className="text-warning-500">⚠</span>}
-          {/* A tail with no line to a head: its status (cannot tell, no head, not connected). */}
-          <span className="ml-auto" />
-          {r && (r.status === 'inconclusive' || r.status === 'no_match') && (
-            <StatusChip status={statusOfEnd(r.status, r.how)} className="!px-1.5 !py-0 text-[10px]" />
-          )}
-          {/* Your own tail: you run its tests and settle its results. */}
-          {e.side === 'tail' && !other && e.end.user && <MineTag />}
-        </div>
-        <div className="px-2.5 pt-0.5 pb-1.5">
-          {/* The device on it, and whether it is online; a tail also says whose it is. */}
-          <div
-            className="flex items-center gap-1 truncate text-[11px] text-gray-600 dark:text-gray-300"
-            title={`Device ${dev?.name ?? ''} ${e.end.device_id}: ${dev?.online ? 'online' : 'offline'}`}
-          >
-            <span className={['h-1.5 w-1.5 shrink-0 rounded-full', dev?.online ? 'bg-success-500' : 'border border-gray-400'].join(' ')} />
-            <span className="truncate">
-              {dev?.name ?? e.end.device_id.slice(-5)}
-              {!dev?.online && ' · offline'}
-              {other && ` · ${e.end.user?.name ?? e.end.user?.id}`}
-              {/* The CT model chosen for its channels (one, as a rule). */}
-              {cts(e.end.channels) && <> · <span className="font-mono">{cts(e.end.channels)}</span></>}
-            </span>
-          </div>
-          <Amps chans={e.end.channels.map((c) => ({ ch: c.channel, a: dev?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))} />
-        </div>
-      </button>
+      />
     );
   };
 
@@ -326,41 +278,11 @@ function SiteBoard({
           {tails.map(block)}
         </div>
       </div>
-      <div className="flex flex-wrap gap-x-4 text-xs text-gray-500 dark:text-gray-400">
-        <span>
-          <span style={{ color: STATUS.matched.color }}>━</span> matched
-        </span>
-        <span>
-          <span style={{ color: STATUS.to_confirm.color }}>╌</span> to confirm
-        </span>
-        <span>
-          <span style={{ color: STATUS.conflict.color }}>━</span> conflict
-        </span>
-      </div>
+      <LineLegend />
     </div>
   );
 }
 
-/** A cable end's currents: "ch1 23.8 A" for one channel; for more, the values in their channel colours on one line. */
-function Amps({ chans }: { chans: { ch: number; a: number | null }[] }) {
-  const v = (a: number | null) => (a === null ? '—' : a.toFixed(1));
-  if (chans.length === 1)
-    return (
-      <div className="mt-0.5 font-mono text-xs">
-        <span style={{ color: chColor(chans[0].ch) }}>ch{chans[0].ch}</span> <span className="text-gray-800 dark:text-gray-100">{v(chans[0].a)} A</span>
-      </div>
-    );
-  return (
-    <div className="mt-0.5 truncate font-mono text-[11px]" title={chans.map((c) => `ch${c.ch} ${v(c.a)} A`).join(' · ')}>
-      {chans.map((c) => (
-        <span key={c.ch} className="mr-1.5" style={{ color: chColor(c.ch) }}>
-          {v(c.a)}
-        </span>
-      ))}
-      <span className="text-gray-800 dark:text-gray-100">A</span>
-    </div>
-  );
-}
 
 /** Warnings not about one device (no heads, no tails…). */
 function GeneralWarnings({ warnings }: { warnings: Issue[] }) {
@@ -408,23 +330,4 @@ function ConnProblem({ conn, onReconnect }: { conn: Conn; onReconnect: () => voi
   );
 }
 
-/** The CT models of a cable end's channels, each once: "FR050", or "FR050, ECS10" when they differ. */
-function cts(chans: { ct: string }[]): string {
-  return [...new Set(chans.map((c) => c.ct).filter(Boolean))].join(', ');
-}
 
-/** A tag in a tail's corner: it is yours (on your device; you run its tests and settle its results). */
-function MineTag() {
-  return (
-    <span
-      title="Your tail: it is on your device, you run its tests and settle its results"
-      aria-label="Your tail"
-      className="inline-grid size-5 shrink-0 place-items-center rounded-full bg-brand-500/15 text-brand-600 dark:text-brand-300"
-    >
-      <svg viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
-        <circle cx="8" cy="5.5" r="2.5" />
-        <path d="M3 14c.6-2.6 2.6-4 5-4s4.4 1.4 5 4" />
-      </svg>
-    </span>
-  );
-}

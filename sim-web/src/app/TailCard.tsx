@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { EndInfoLine, isMine, MineTag } from './CableEndCard';
+import { useSite } from './SiteLayout';
 import { type AppApi, AppError, type CableEnd, type ChannelPair, type EndInfo, type EndResult, type PriorResult, type ResultDetail } from '../api/app';
 import { Button, inputClass } from '../components/ui';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
@@ -162,7 +164,7 @@ export function TailCard({
         : e.standing === 'rejected'
           ? 'Marked not right.'
           : e.outcome === 'matched' && e.channel_map?.length
-            ? `${Math.round(Math.min(...e.channel_map.map((p) => p.accuracy_pct)) * 10) / 10} % alike`
+            ? `accuracy ${Math.round(Math.min(...e.channel_map.map((p) => p.accuracy_pct)) * 10) / 10} %`
             : '';
   // Why the run left it without a head, and what to do: while it waits to be settled.
   const why =
@@ -202,7 +204,8 @@ export function TailCard({
       : decidable && cands.length
         ? `${cands.map((c) => c.cable_end.name).join(' / ')} ?`
         : null;
-  const miniChs = (tail?.channels.map((c) => c.channel) ?? [1]).length;
+  // The tail's own channel numbers, so each dot and line is in its channel's colour (ch2 is pink).
+  const miniChs = tail?.channels.map((c) => c.channel) ?? [1];
   const card = (
     <div
       role="button"
@@ -285,7 +288,8 @@ export function TailCard({
               ].join(' ')}
             >
               <b className="text-[13px]">{c.cable_end.name}</b>
-              <span className="block text-[10.5px] text-gray-500">{Math.round(c.score * 1000) / 10} % alike</span>
+              {/* Its score is the mean r of its channel pairs. */}
+              <span className="block text-[10.5px] text-gray-500">r {c.score.toFixed(3)}</span>
               {c.matched_to && <span className="block text-[10.5px] text-warning-600">also on {c.matched_to.name}</span>}
             </button>
           ))}
@@ -457,8 +461,8 @@ function PhasePicker({ pairs, guess, onChange }: { pairs: number[][]; guess: num
  * The list's small drawing: the head (or "no head") and the tail as cable ends, a dot per channel,
  * and a line per channel between them: solid when settled, dashed while it waits, dotted for no head.
  */
-function MiniWiring({ head, tail, channels, kind }: { head: string | null; tail: string; channels: number; kind: 'solid' | 'dash' | 'dot' }) {
-  const chs = Array.from({ length: Math.max(1, channels) }, (_, i) => i + 1);
+function MiniWiring({ head, tail, channels, kind }: { head: string | null; tail: string; channels: number[]; kind: 'solid' | 'dash' | 'dot' }) {
+  const chs = channels.length ? channels : [1];
   const dots = (right = false) => (
     <div className={['flex gap-1 px-2 pb-0.5', right ? 'justify-end' : ''].join(' ')}>
       {chs.map((c) => (
@@ -531,6 +535,11 @@ export function Wiring({
   flags?: number[];
 }) {
   const box = useRef<HTMLDivElement>(null);
+  // The devices' live state and who is looking, from the site the page is in: the same second line
+  // as the Map's and the Results' cards.
+  const site = useSite();
+  const { user = '' } = useParams();
+  const devOf = (ce: CableEnd) => site?.state?.devices.find((d) => d.device_id === ce.device_id);
   const [sel, setSel] = useState<number | null>(null);
   const [geo, setGeo] = useState<{ w: number; h: number; at: Map<string, DOMRect> }>({ w: 0, h: 0, at: new Map() });
   const measure = useCallback(() => {
@@ -567,15 +576,15 @@ export function Wiring({
       data-ch={`${side}${ch}`}
       onClick={onClick}
       className={[
+        // Laid out the same on both sides (dot, name, current), as the cards on the Map.
         'flex h-6 items-center gap-1.5 rounded-md px-2 font-mono text-[11px]',
-        side === 't' ? 'flex-row-reverse' : '',
         onClick ? 'cursor-pointer hover:bg-brand-500/10' : '',
         on ? 'bg-brand-500/25' : '',
       ].join(' ')}
     >
       <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: chColor(ch) }} />
       ch{ch}
-      {a !== undefined && <span className={['text-gray-500 dark:text-gray-400', side === 't' ? 'mr-auto' : 'ml-auto'].join(' ')}>{a.toFixed(1)} A</span>}
+      {a !== undefined && <span className="ml-auto text-gray-500 dark:text-gray-400">{a.toFixed(1)} A</span>}
     </div>
   );
   return (
@@ -619,6 +628,11 @@ export function Wiring({
             <HeadIcon />
             <span className="truncate">{headName}</span>
           </div>
+          {head && (
+            <div className="px-2 pb-0.5">
+              <EndInfoLine end={head} device={devOf(head)} user={user} />
+            </div>
+          )}
           {headChs.map((h) => row('h', h, amps.head[h], editable ? () => setSel(sel === h ? null : h) : undefined, sel === h))}
         </div>
       ) : (
@@ -628,10 +642,20 @@ export function Wiring({
       )}
       <div />
       <div className={`min-w-0 py-1 ${endBox('tail')}`}>
-        <div className="flex flex-row-reverse items-center gap-1 px-2 pb-0.5 text-[13px] font-bold">
+        <div className="flex items-center gap-1 px-2 pb-0.5 text-[13px] font-bold">
           <TailIcon />
           <span className="truncate">{tailName}</span>
+          {isMine(tail, user) && (
+            <span className="ml-auto">
+              <MineTag />
+            </span>
+          )}
         </div>
+        {tail && (
+          <div className="px-2 pb-0.5">
+            <EndInfoLine end={tail} device={devOf(tail)} user={user} />
+          </div>
+        )}
         {tailChs.map((t) => row('t', t, amps.tail[t], editable && sel !== null ? () => tapTail(t) : undefined))}
       </div>
     </div>

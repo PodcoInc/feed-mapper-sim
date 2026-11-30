@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
 import { ChannelPairs } from '../../app/ChannelPairs';
-import { appBase, when, who } from '../../app/results';
-import { StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
+import { appBase, runShort, when, who } from '../../app/results';
+import { STATUS, StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
+import { EndPill } from '../../app/CableEndCard';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
@@ -169,7 +170,7 @@ interface Line {
   now: { status: Status; detail?: string } | { text: string; tone: 'no' | 'gray' };
 }
 
-function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, runs: RunSummary[], user: string): Line {
+function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user: string): Line {
   const settled = e.standing === 'confirmed' || e.standing === 'decided';
   const cands = e.reason_detail?.candidates ?? [];
   const head = settled && row?.matched_end ? row.matched_end.name : e.matched_end?.name;
@@ -183,7 +184,9 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, runs:
         ? { kind: 'head', text: head, settled, pairs }
         : e.outcome === 'no_match'
           ? { kind: 'none', text: 'no head', settled }
-          : { kind: 'pick', text: cands.length ? `${cands.map((c) => c.cable_end.name).join(' or ')} ?` : (e.reason ?? 'cannot tell'), settled };
+          : cands.length
+            ? { kind: 'pick', text: `${cands.map((c) => c.cable_end.name).join(' / ')} ?`, settled }
+            : { kind: 'none', text: 'cannot tell', settled };
   const mine = run.user.id === user;
   const by = (u: ResultRow['decided_by']) => (u && u.id !== user ? `${who(u)} ` : '');
   let now: Line['now'];
@@ -210,8 +213,8 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, runs:
       now = { text: 'Replaced later', tone: 'gray' };
       break;
     case 'outdated': {
-      const newer = row?.run_id ? runs.find((x) => x.id === row.run_id) : undefined;
-      now = { text: `Not settled · ${newer ? `${when(newer.queued_at)} took over` : 'a newer run took over'}`, tone: 'gray' };
+      // Which run took over is said once, on the card.
+      now = { text: 'Not settled', tone: 'gray' };
       break;
     }
     default:
@@ -257,21 +260,34 @@ function RunCard({
   /** A device as words for a sentence ("the device on DB-1"). */
   deviceOf: (mac: string) => string;
 }) {
+  const navigate = useNavigate();
   const going = !['done', 'failed', 'cancelled'].includes(r.state);
   const lines = (view?.result?.ends ?? [])
     .filter((e) => e.cable_end.side === 'tail')
-    .map((e) => lineOf(e, r, results.find((x) => x.cable_end.id === e.cable_end.id), runs, user));
+    .map((e) => lineOf(e, r, results.find((x) => x.cable_end.id === e.cable_end.id), user));
   const n = (s: EndResult['standing']) => lines.filter((l) => l.e.standing === s).length;
   const waiting = n('waiting');
   const settled = n('confirmed') + n('decided');
 
-  let sum: { text: string; tone: string; stripe: string; faded?: boolean };
+  let sum: { text: string; tone: string; stripe: string; faded?: boolean; title?: string };
   if (going) sum = { text: 'running', tone: 'text-brand-600 dark:text-brand-300', stripe: 'border-l-brand-500 dark:border-l-brand-500' };
   else if (r.state === 'failed') sum = { text: 'failed', tone: TONE.no, stripe: 'border-l-error-500 dark:border-l-error-500' };
   else if (r.state === 'cancelled') sum = { text: 'cancelled', tone: TONE.gray, stripe: 'border-l-gray-300 dark:border-l-gray-500', faded: true };
   else if (!view) sum = { text: '', tone: '', stripe: 'border-l-gray-300 dark:border-l-gray-500' };
   else if (waiting) sum = { text: `${waiting} wait${waiting === 1 ? 's' : ''} for ${mine ? 'you' : who(r.user)}`, tone: TONE.wait, stripe: 'border-l-warning-500 dark:border-l-warning-500' };
-  else if (lines.length && n('outdated') === lines.length) sum = { text: 'replaced by a newer run', tone: TONE.gray, stripe: 'border-l-gray-300 dark:border-l-gray-500', faded: true };
+  else if (lines.length && n('outdated') === lines.length) {
+    // The run that took over: the newest of this user's runs that recorded these tails.
+    const ids = new Set(lines.map((l) => l.e.cable_end.id));
+    const newer = results.find((x) => ids.has(x.cable_end.id) && x.run_id && x.run_id !== r.id)?.run_id;
+    const nr = newer ? runs.find((x) => x.id === newer) : undefined;
+    sum = {
+      text: 'replaced by a newer run',
+      tone: TONE.gray,
+      stripe: 'border-l-gray-300 dark:border-l-gray-500',
+      faded: true,
+      title: nr ? `By the run of ${when(nr.queued_at)} (${runShort(nr.id)})` : undefined,
+    };
+  }
   else if (lines.length && settled === lines.length) sum = { text: '✓ all settled', tone: TONE.ok, stripe: 'border-l-success-500 dark:border-l-success-500' };
   else {
     const parts = [
@@ -296,12 +312,13 @@ function RunCard({
         {going && <MiniRing r={r} progress={progress} />}
         <div className="min-w-0">
           <b>{when(r.queued_at)}</b> <span className="text-gray-500">· {who(r.user)}</span>
+          <span className="ml-1.5 font-mono text-[11px] text-gray-400">{runShort(r.id)}</span>
           {going && <div className="text-xs text-brand-600 dark:text-brand-400">{PHASE[r.state] ?? r.state}</div>}
         </div>
         {mine && waiting > 0 ? (
           <span className="ml-auto shrink-0 rounded-full bg-warning-500 px-3 py-1 text-xs font-semibold text-white">Settle {waiting} ›</span>
         ) : (
-          <span className={['ml-auto flex shrink-0 items-center gap-1.5 text-xs font-semibold', sum.tone].join(' ')}>
+          <span title={sum.title} className={['ml-auto flex shrink-0 items-center gap-1.5 text-xs font-semibold', sum.tone].join(' ')}>
             {sum.text}
             <span className="text-base leading-none font-normal text-gray-400">›</span>
           </span>
@@ -324,11 +341,24 @@ function RunCard({
       {lines.length > 0 && (
         <div className="mt-2 divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-700 dark:border-gray-700">
           {lines.map((l) => (
-            <div key={l.e.cable_end.id} className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-2 py-1.5 text-xs">
-              <b className="truncate text-[13px]">{l.e.cable_end.name}</b>
-              <span className="flex min-w-0 items-center gap-1.5 text-gray-500 dark:text-gray-400">
+            // A tail's row opens that tail in this run (its history too); the rest of the card opens the run.
+            <div
+              key={l.e.cable_end.id}
+              role="link"
+              tabIndex={0}
+              title={`Open ${l.e.cable_end.name} in this run`}
+              onClick={(ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                navigate(`${base}/tails/${l.e.cable_end.id}?run=${r.id}`);
+              }}
+              className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md py-1.5 text-xs hover:bg-gray-50 dark:hover:bg-white/5"
+            >
+              {/* The tail, a line, and the head it goes to (or the heads it could not choose between). */}
+              <EndPill side="tail" name={l.e.cable_end.name} />
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-gray-500 dark:text-gray-400">
                 <Wire kind={l.found.kind} settled={l.found.settled} />
-                <span className={['truncate', l.found.kind === 'none' ? '' : 'font-semibold text-gray-800 dark:text-gray-100'].join(' ')}>{l.found.text}</span>
+                {l.found.kind === 'none' ? <span>{l.found.text}</span> : <EndPill side="head" name={l.found.text} unsure={l.found.kind === 'pick'} />}
                 {l.found.pairs && <ChannelPairs pairs={l.found.pairs} />}
               </span>
               {'status' in l.now ? (
@@ -346,15 +376,9 @@ function RunCard({
 
 /** The short line between a tail and what the run found: solid once settled, dashed while it waits, dotted for no head. */
 function Wire({ kind, settled }: { kind: Line['found']['kind']; settled: boolean }) {
-  const cls =
-    kind === 'none'
-      ? 'border-dotted border-gray-400'
-      : settled
-        ? 'border-solid border-success-500'
-        : kind === 'pick'
-          ? 'border-dashed border-warning-500'
-          : 'border-dashed border-brand-400';
-  return <span className={['w-5 shrink-0 border-t-2', cls].join(' ')} />;
+  // In the status colours: settled (matched), to confirm, to pick (cannot tell), no head.
+  const st = kind === 'none' ? STATUS.no_head : settled ? STATUS.matched : kind === 'pick' ? STATUS.cannot_tell : STATUS.to_confirm;
+  return <span className="w-5 shrink-0 border-t-2" style={{ borderColor: st.color, borderStyle: kind === 'none' ? 'dotted' : settled ? 'solid' : 'dashed' }} />;
 }
 
 /** A small ring: the capture counting down, or how far the run is through its steps. */
