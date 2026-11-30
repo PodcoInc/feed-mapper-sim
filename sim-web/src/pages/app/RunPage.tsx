@@ -2,8 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultDetail, type RunView } from '../../api/app';
 import { TailCard } from '../../app/TailCard';
+import { STATUS, type Status } from '../../app/StatusChip';
 import { appBase, who } from '../../app/results';
 import { RunRing } from '../../app/RunRing';
+import { deviceWords, Explain } from '../../app/ExplainBox';
+import { explainFailure } from '../../app/explain';
 import { useDomain } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { Button, ErrorBanner, Spinner } from '../../components/ui';
@@ -117,20 +120,19 @@ export default function RunPage() {
 
       {view?.state === 'failed' && (
         <div className="rounded-2xl border border-error-300 bg-error-50 p-4 text-sm dark:border-error-500/40 dark:bg-error-500/10">
-          <b className="text-error-700 dark:text-error-400">The run failed: {view.failure_reason}</b>
-          <pre className="mt-2 overflow-x-auto text-xs text-gray-600 dark:text-gray-300">{JSON.stringify(view.failure_detail, null, 2)}</pre>
+          <Explain x={explainFailure(view.failure_reason, view.failure_detail as Record<string, unknown> | null, deviceWords(d.state))} code={view.failure_reason} detail={view.failure_detail} />
         </div>
       )}
 
       {view?.result && (
         <>
-          <div className="grid grid-cols-3 gap-2">
-            <Count n={n('matched')} label="found a head" tone="text-brand-600 dark:text-brand-300" />
-            <Count n={n('inconclusive')} label="cannot tell" tone="text-warning-600 dark:text-warning-400" />
-            <Count n={n('no_match')} label="no head" tone="" />
-          </div>
+          <Summary parts={[
+            { status: 'to_confirm', label: 'found a head', n: n('matched') },
+            { status: 'cannot_tell', label: 'cannot tell', n: n('inconclusive') },
+            { status: 'no_head', label: 'no head', n: n('no_match') },
+          ]} />
           {!owner && <p className="text-center text-xs text-gray-500">Only {who(view.user)}, who ran it, can settle these.</p>}
-          {open.length === 0 && tails.length > 0 && (
+          {tails.length > 0 && tails.every((e) => e.standing === 'confirmed' || e.standing === 'decided') && (
             <div className="rounded-xl bg-success-50 px-3 py-2 text-sm font-medium text-success-700 dark:bg-success-500/10 dark:text-success-400">
               ✓ All settled: the site shows the cables.
             </div>
@@ -158,7 +160,7 @@ export default function RunPage() {
         <div className="fixed inset-x-0 bottom-10 z-20 border-t border-gray-200 bg-white/95 px-4 py-2.5 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
           <div className="mx-auto flex max-w-xl items-center gap-2">
             <span className="flex-1 text-xs text-gray-500 dark:text-gray-400">
-              {open.length ? `${open.length} to settle${matchedOpen.length ? ` · ${matchedOpen.length} matched` : ''}` : 'All settled'}
+              {view.state !== 'done' ? '' : open.length ? `${open.length} to settle${matchedOpen.length ? ` · ${matchedOpen.length} to confirm` : ''}` : 'All settled'}
             </span>
             {/* Every matched tail at once: only worth a button when there are two or more. */}
             {matchedOpen.length >= 2 && (
@@ -176,11 +178,24 @@ export default function RunPage() {
   );
 }
 
-function Count({ n, label, tone }: { n: number; label: string; tone: string }) {
+/** What the run found, as one bar in the status colours and a line of counts. */
+function Summary({ parts }: { parts: { status: Status; label: string; n: number }[] }) {
+  const shown = parts.filter((p) => p.n > 0);
   return (
-    <div className="rounded-xl border border-gray-200 bg-white py-2 text-center dark:border-gray-800 dark:bg-gray-900">
-      <b className={`block text-2xl ${tone}`}>{n}</b>
-      <span className="text-xs text-gray-500">{label}</span>
+    <div>
+      <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-full">
+        {shown.map((p) => (
+          <span key={p.status} style={{ flex: p.n, background: STATUS[p.status].color }} />
+        ))}
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-gray-500 dark:text-gray-400">
+        {shown.map((p) => (
+          <span key={p.status} className="flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full" style={{ background: STATUS[p.status].color }} />
+            {p.n} {p.label}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }

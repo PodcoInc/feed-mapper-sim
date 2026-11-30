@@ -380,7 +380,7 @@ function Sheet({
             {settle && (
               <>
                 {row.how && <p className="text-xs font-semibold text-gray-600 dark:text-gray-300">Your newer run waits:</p>}
-                <TailCard e={end} detail={details} owner site={site} runId={run.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} />
+                <TailCard e={end} detail={details} owner site={site} runId={run.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline />
               </>
             )}
             {!settle && end && end.standing === 'waiting' && run && (

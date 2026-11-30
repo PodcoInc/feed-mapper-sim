@@ -147,6 +147,8 @@ export interface Candidate {
   score: number;
   matched_to?: EndInfo;
   channel_margin?: number | null;
+  /** When the channels are unclear: the run's best guess of which channel goes with which. */
+  channel_map?: ChannelPair[];
 }
 
 export type Standing = 'waiting' | 'confirmed' | 'decided' | 'rejected' | 'outdated' | 'replaced';

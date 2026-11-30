@@ -4,6 +4,8 @@ import { appErrorText, type EndResult, type ResultRow, type RunProgress, type Ru
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { appBase, who } from '../../app/results';
 import { StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
+import { deviceWords } from '../../app/ExplainBox';
+import { explainFailure } from '../../app/explain';
 import { SiteHeader } from '../../app/SiteHeader';
 import { useDomain } from '../../app/useDomain';
 import { useNow, useTokenRenewed } from '../../app/UserBar';
@@ -71,6 +73,7 @@ export default function RunsPage() {
   const base = appBase(user, site);
 
   const nameOf = (mac: string) => d.state?.cable_ends.find((c) => c.device_id === mac)?.name ?? d.state?.devices.find((x) => x.device_id === mac)?.name ?? mac.slice(-5);
+  const deviceOf = deviceWords(d.state);
   const days: [string, RunSummary[]][] = [];
   for (const r of runs ?? []) {
     const k = dayLabel(r.queued_at);
@@ -121,6 +124,7 @@ export default function RunsPage() {
               mine={r.user.id === user}
               base={base}
               nameOf={nameOf}
+              deviceOf={deviceOf}
             />
           ))}
         </div>
@@ -152,15 +156,6 @@ const PHASE: Partial<Record<RunSummary['state'], string>> = {
   matching: 'Compare',
 };
 const STEPS: RunSummary['state'][] = ['queued', 'preparing', 'capturing', 'uploading', 'matching', 'done'];
-
-const FAILURE: Record<string, string> = {
-  missing_start: 'A device did not start',
-  device_failed: 'A device failed',
-  device_offline: 'A device is offline',
-  prepare_failed: 'A device could not get ready',
-  upload_timeout: 'An upload did not come',
-  start_spread: 'The devices did not start together',
-};
 
 /** Where a run's tail stands now, as one line of its card. */
 interface Line {
@@ -247,6 +242,7 @@ function RunCard({
   mine,
   base,
   nameOf,
+  deviceOf,
 }: {
   r: RunSummary;
   progress: RunProgress | null;
@@ -257,6 +253,8 @@ function RunCard({
   mine: boolean;
   base: string;
   nameOf: (mac: string) => string;
+  /** A device as words for a sentence ("the device on DB-1"). */
+  deviceOf: (mac: string) => string;
 }) {
   const going = !['done', 'failed', 'cancelled'].includes(r.state);
   const lines = (view?.result?.ends ?? [])
@@ -265,8 +263,6 @@ function RunCard({
   const n = (s: EndResult['standing']) => lines.filter((l) => l.e.standing === s).length;
   const waiting = n('waiting');
   const settled = n('confirmed') + n('decided');
-  const missing = (r.failure_detail as { missing?: string[]; failed?: Record<string, string> } | null) ?? null;
-  const who_ = [...(missing?.missing ?? []), ...Object.keys(missing?.failed ?? {})].map(nameOf);
 
   let sum: { text: string; tone: string; stripe: string; faded?: boolean };
   if (going) sum = { text: 'running', tone: 'text-brand-600 dark:text-brand-300', stripe: 'border-l-brand-500 dark:border-l-brand-500' };
@@ -312,8 +308,7 @@ function RunCard({
       </div>
       {r.state === 'failed' && (
         <div className="mt-1 text-xs text-error-600 dark:text-error-400">
-          {FAILURE[r.failure_reason ?? ''] ?? r.failure_reason}
-          {who_.length > 0 && `: ${who_.join(', ')}`}
+          {explainFailure(r.failure_reason, r.failure_detail as Record<string, unknown> | null, deviceOf).title}
         </div>
       )}
       {going && (

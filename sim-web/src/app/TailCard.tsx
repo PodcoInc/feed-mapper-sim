@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { type AppApi, AppError, type CableEnd, type ChannelPair, type EndInfo, type EndResult, type PriorResult, type ResultDetail } from '../api/app';
 import { Button, inputClass } from '../components/ui';
@@ -6,14 +6,21 @@ import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox } from './cableEnd';
 import { chColor } from './channels';
 import { who } from './results';
+import { Explain } from './ExplainBox';
+import { explainReason } from './explain';
 import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
 
+/** What a person can give as how they know, when they decide or replace (the server keeps it as the note). */
+const BASES = { heads: ['Seen on site', 'CT labels', 'Asked the electrician'], phases: ['Phase marks', 'Seen on site'] };
+const OTHER = 'Other…';
+
 /**
- * One tail of a run, to settle (design v18): the head and the tail drawn as cable ends, a channel a
- * row, and a line in the channel's colour from each head channel to its tail channel (solid: what
- * the run found or what was settled; dashed: for you to decide). When the run cannot tell, pick a
- * head above the drawing; when the channels are unclear, tap a head channel then the tail channel
- * it goes to. Small buttons at the bottom right; settled cards fade and have none.
+ * One tail of a run, to settle (design v19). In the list: its name, status and one button on a
+ * line (Confirm, Not connected, Choose, Match phases), and a small drawing of head and tail below.
+ * Tapping the card opens it in a sheet from the bottom: what happened and what to do, the heads it
+ * could not tell apart, the channels drawn (tap a head channel, then its tail channel), how you know
+ * (kept as the note), and the details. `inline`: the sheet's content only, for a page that is a
+ * sheet already.
  */
 export function TailCard({
   e,
@@ -26,6 +33,7 @@ export function TailCard({
   act,
   api,
   base,
+  inline = false,
 }: {
   e: EndResult;
   detail?: ResultDetail;
@@ -37,6 +45,7 @@ export function TailCard({
   act: (key: string, fn: () => Promise<unknown>) => Promise<void>;
   api: AppApi;
   base: string;
+  inline?: boolean;
 }) {
   const id = e.cable_end.id;
   const cands = e.reason_detail?.candidates ?? [];
@@ -49,8 +58,11 @@ export function TailCard({
   useEffect(() => {
     if (pick && channelsUnclear) setPairs(defaultPairs(cableEnds, pick, id));
   }, [cableEnds, pick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [note, setNote] = useState('Seen on site');
-  const [editNote, setEditNote] = useState(false);
+  const bases = channelsUnclear ? BASES.phases : BASES.heads;
+  const [basis, setBasis] = useState(bases[0]);
+  const [other, setOther] = useState('');
+  const note = basis === OTHER ? other.trim() : basis;
+  const [open, setOpen] = useState(false);
   // A confirm that would clear what someone confirmed earlier: replace it, with a note.
   const [replaces, setReplaces] = useState<PriorResult[] | null>(null);
   const waiting = e.standing === 'waiting' && owner;
@@ -86,11 +98,42 @@ export function TailCard({
   const try_ = (key: string, fn: () => Promise<unknown>) =>
     act(key, fn).catch((err) => {
       const b = err instanceof AppError ? err.body : null;
-      if (b && (b.code === 'confirmed_elsewhere' || b.code === 'conflicts_changed') && b.conflicts) setReplaces(b.conflicts);
+      if (b && (b.code === 'confirmed_elsewhere' || b.code === 'conflicts_changed') && b.conflicts) {
+        setReplaces(b.conflicts);
+        setOpen(true);
+      }
     });
+  // The run's best guess of the phases on the picked head, to compare with yours.
+  const guess = channelsUnclear && pick ? toPairs(cands.find((c) => c.cable_end.id === pick)?.channel_map) : null;
+  const differ = guess && pairs ? pairs.filter(([h, t]) => !guess.some(([gh, gt]) => gh === h && gt === t)).map(([h]) => h) : [];
+  // The result in force from an earlier run: shown to compare with, and replaced by what is settled here.
+  const now = waiting && detail?.confirmed && detail.confirmed.from_run_id !== runId ? detail.confirmed : null;
+  const others = (replaces ?? []).filter((r) => r.id !== now?.id);
+  const replaceIds = [...(now ? [now.id] : []), ...others.map((r) => r.id)];
+  const nowPairs = toPairs(now?.channel_map);
+  const newHead = decidable ? pick : e.outcome === 'matched' ? (e.matched_end?.id ?? null) : null;
+  const newPairs = channelsUnclear ? pairs : toPairs(e.channel_map);
+  const same =
+    !!now &&
+    (now.matched_end?.id ?? null) === newHead &&
+    JSON.stringify([...(nowPairs ?? [])].sort()) === JSON.stringify([...(newPairs ?? [])].sort());
+  const when = (t: string) => new Date(t).toLocaleDateString([], { month: 'numeric', day: 'numeric' });
   const headName = (hid: string) => cands.find((c) => c.cable_end.id === hid)?.cable_end.name ?? hid;
+  const confirm = () => void try_(id, () => api.confirm(site, id, { run_id: runId }));
+  const decide = () =>
+    void try_(id, () => api.decide(site, id, { run_id: runId, matched_end_id: pick!, ...(pairs && channelsUnclear ? { channel_pairs: pairs } : {}), note }));
+  const replace = () =>
+    void try_(id, () =>
+      api.replace(site, id, {
+        run_id: runId,
+        matched_end_id: pick ?? e.matched_end?.id ?? null,
+        ...(pairs && channelsUnclear ? { channel_pairs: pairs } : {}),
+        replaces: replaceIds,
+        note,
+      }),
+    );
 
-  // The status and the words beside it; a run's match is to confirm until someone settles it.
+  // The status; a run's match is to confirm until someone settles it.
   const chip: { status: Status; detail?: string } | string = settled
     ? kept!.matched_end
       ? { status: 'matched', detail: e.standing ?? undefined }
@@ -102,78 +145,182 @@ export function TailCard({
         : e.standing === 'replaced'
           ? 'Replaced'
           : { status: statusOfOutcome(e.outcome, e.reason) };
+  const chipEl =
+    typeof chip === 'string' ? (
+      <span className="rounded-full bg-gray-500/15 px-2 py-0.5 text-xs font-medium text-gray-600 dark:text-gray-300">{chip}</span>
+    ) : (
+      <StatusChip status={chip.status} detail={chip.detail} />
+    );
+  // The words under it in the sheet.
   const words = settled
-    ? `by ${who(kept!.user)}`
+    ? `${kept!.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(kept!.user)}${kept!.note ? `: “${kept!.note}”` : ''}`
     : e.standing === 'outdated'
-      ? 'a newer run decides this'
+      ? 'A newer run decides this.'
       : e.standing === 'replaced'
-        ? `by ${who(detail?.replaced_by?.user)}`
-        : e.outcome === 'matched'
-          ? e.channel_map?.length
+        ? `Replaced by ${who(detail?.replaced_by?.user)}.`
+        : e.standing === 'rejected'
+          ? 'Marked not right.'
+          : e.outcome === 'matched' && e.channel_map?.length
             ? `${Math.round(Math.min(...e.channel_map.map((p) => p.accuracy_pct)) * 10) / 10} % alike`
-            : ''
-          : e.outcome === 'no_match'
-            ? 'no head has the same current'
-            : !decidable
-              ? (e.reason ?? '')
-              : channelsUnclear
-                ? 'match the phases below'
-                : cands.length > 1
-                  ? `same current on ${cands.length} heads`
-                  : 'not sure enough';
+            : '';
+  // Why the run left it without a head, and what to do: while it waits to be settled.
+  const why =
+    !settled && e.standing === 'waiting' && e.outcome !== 'matched'
+      ? explainReason(e.reason, { candidates: cands.map((c) => c.cable_end.name), head: cands[0]?.cable_end.name })
+      : null;
   const stripe = typeof chip === 'string' ? 'var(--color-gray-400)' : STATUS[chip.status].color;
 
-  return (
+  // The list's one button: confirm what the run found, or open the sheet to choose.
+  const stop = (f: () => void) => (ev: React.MouseEvent) => {
+    ev.stopPropagation();
+    f();
+  };
+  const quick = !waiting ? null : now && !decidable ? (
+    <Button size="xs" variant="secondary" onClick={stop(() => setOpen(true))}>
+      Review ›
+    </Button>
+  ) : e.outcome === 'matched' ? (
+    <Button size="xs" loading={busy === id} onClick={stop(confirm)}>
+      ✓ Confirm
+    </Button>
+  ) : e.outcome === 'no_match' ? (
+    <Button size="xs" variant="secondary" loading={busy === id} onClick={stop(confirm)}>
+      Not connected ✓
+    </Button>
+  ) : decidable ? (
+    <Button size="xs" variant="secondary" onClick={stop(() => setOpen(true))}>
+      {channelsUnclear ? 'Match phases ›' : 'Choose ›'}
+    </Button>
+  ) : null;
+
+  // The small drawing: the head, or the heads it could not tell apart, and the tail.
+  const miniHead = settled
+    ? (kept!.matched_end?.name ?? null)
+    : e.outcome === 'matched'
+      ? (e.matched_end?.name ?? null)
+      : decidable && cands.length
+        ? `${cands.map((c) => c.cable_end.name).join(' / ')} ?`
+        : null;
+  const miniChs = (tail?.channels.map((c) => c.channel) ?? [1]).length;
+  const card = (
     <div
-      className={['rounded-2xl border border-l-4 border-gray-200 bg-white p-3 shadow-sm dark:border-gray-700 dark:bg-gray-800', settled || gone ? 'opacity-80' : ''].join(' ')}
+      role="button"
+      tabIndex={0}
+      onClick={() => setOpen(true)}
+      onKeyDown={(ev) => ev.key === 'Enter' && setOpen(true)}
+      className={[
+        'cursor-pointer rounded-2xl border border-l-4 border-gray-200 bg-white px-3 py-2.5 shadow-sm hover:shadow-md dark:border-gray-700 dark:bg-gray-800',
+        settled || gone ? 'opacity-75' : '',
+      ].join(' ')}
       style={{ borderLeftColor: stripe }}
     >
-      <div className="flex items-center gap-2 text-xs">
+      <div className="flex min-h-7 items-center gap-2">
         <b className="text-[15px]">{e.cable_end.name}</b>
-        {typeof chip === 'string' ? (
-          <span className="rounded-full bg-gray-500/15 px-2 py-0.5 font-medium text-gray-600 dark:text-gray-300">{chip}</span>
-        ) : (
-          <StatusChip status={chip.status} detail={chip.detail} />
-        )}
-        <span className="truncate text-gray-500 dark:text-gray-400">{words}</span>
-        {e.standing === 'outdated' && detail?.run_id && detail.run_id !== runId && (
-          <Link className="ml-auto shrink-0 text-brand-600 hover:underline dark:text-brand-400" to={`${base}/runs/${detail.run_id}`}>
-            open it ›
-          </Link>
-        )}
+        {chipEl}
+        <span className="ml-auto shrink-0">{quick}</span>
       </div>
+      <MiniWiring head={miniHead} tail={e.cable_end.name} channels={miniChs} kind={settled ? (miniHead ? 'solid' : 'dot') : miniHead ? 'dash' : 'dot'} />
+      {now && (
+        <div className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+          Now: {now.matched_end?.name ?? 'not connected'} ({who(now.user)}, {when(now.decided_at)})
+        </div>
+      )}
+    </div>
+  );
 
-      {decidable && !settled && (
+  const body = (
+    <>
+      {words && <p className="text-xs text-gray-500 dark:text-gray-400">{words}</p>}
+      {e.standing === 'outdated' && detail?.run_id && detail.run_id !== runId && (
+        <Link className="text-xs text-brand-600 hover:underline dark:text-brand-400" to={`${base}/runs/${detail.run_id}`}>
+          Open the newer run ›
+        </Link>
+      )}
+
+      {why && (
+        <div className="mt-2 rounded-lg bg-gray-50 px-2.5 py-2 dark:bg-white/5">
+          <Explain x={why} code={e.reason} tone="plain" />
+        </div>
+      )}
+
+      {now && (
         <>
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            {cands.length > 1 ? 'Which head is it on' : 'Is it this head'}
-            {channelsUnclear ? ', and which phase goes where?' : '?'}
-          </p>
-          {waiting && cands.length > 0 && (
-            <div className="mt-2 flex gap-1.5">
-              {cands.map((c) => (
-                <button
-                  key={c.cable_end.id}
-                  type="button"
-                  onClick={() => setPick(c.cable_end.id)}
-                  className={[
-                    'flex-1 cursor-pointer rounded-lg border-[1.5px] px-2 py-1 text-center text-xs',
-                    pick === c.cable_end.id ? 'border-warning-500 bg-warning-500/10' : 'border-dashed border-warning-400',
-                  ].join(' ')}
-                >
-                  <b className="text-[13px]">{c.cable_end.name}</b>
-                  <span className="block text-[10.5px] text-gray-500">{Math.round(c.score * 1000) / 10} % alike</span>
-                  {c.matched_to && <span className="block text-[10.5px] text-warning-600">also on {c.matched_to.name}</span>}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <b className="text-[13px]">Now</b>
+            <StatusChip status={now.matched_end ? 'matched' : 'not_connected'} detail={now.how} />
+            <span className="text-[11px] text-gray-500 dark:text-gray-400">
+              {who(now.user)} · {when(now.decided_at)}
+              {now.note ? ` · “${now.note}”` : ''}
+            </span>
+          </div>
+          {/* The result in force: drawn as a settled cable (solid, in the channels' colours). */}
+          <div>
+            <Wiring
+              head={end(now.matched_end)}
+              headName={now.matched_end?.name ?? null}
+              tail={tail}
+              tailName={e.cable_end.name}
+              pairs={now.matched_end ? nowPairs : null}
+              amps={{ head: {}, tail: {} }}
+              dashed={false}
+              editable={false}
+              onChange={() => undefined}
+            />
+          </div>
         </>
       )}
 
-      {e.outcome === 'inconclusive' && !decidable && !settled ? (
-        <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">Nothing to choose from ({e.reason}). Fix the cause and run the test again from the site.</p>
-      ) : (
+      {decidable && !settled && waiting && cands.length > 1 && (
+        <div className="mt-2 flex gap-1.5">
+          {cands.map((c) => (
+            <button
+              key={c.cable_end.id}
+              type="button"
+              onClick={() => setPick(c.cable_end.id)}
+              className={[
+                'flex-1 cursor-pointer rounded-lg border-[1.5px] px-2 py-1.5 text-center text-xs',
+                pick === c.cable_end.id ? 'border-warning-500 bg-warning-500/10' : 'border-dashed border-warning-400',
+              ].join(' ')}
+            >
+              <b className="text-[13px]">{c.cable_end.name}</b>
+              <span className="block text-[10.5px] text-gray-500">{Math.round(c.score * 1000) / 10} % alike</span>
+              {c.matched_to && <span className="block text-[10.5px] text-warning-600">also on {c.matched_to.name}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {waiting && channelsUnclear && pick && pairs ? (
+        <>
+          {guess && (
+            <>
+              <div className="mt-3 flex items-baseline gap-1.5">
+                <b className="text-[13px]">Run's guess</b>
+                <span className="text-[11px] text-gray-500 dark:text-gray-400">not sure: the phases look alike</span>
+              </div>
+              <div className="opacity-60">
+                <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={guess} amps={amps} dashed editable={false} onChange={() => undefined} />
+              </div>
+            </>
+          )}
+          <div className="mt-3 flex items-baseline gap-1.5">
+            <b className="text-[13px]">Yours</b>
+            <span className="text-[11px] text-gray-500 dark:text-gray-400">set each head channel's tail channel</span>
+            {guess && (
+              <button type="button" className="ml-auto cursor-pointer text-xs text-brand-600 hover:underline dark:text-brand-400" onClick={() => setPairs(guess)}>
+                Use the guess
+              </button>
+            )}
+          </div>
+          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={pairs} amps={amps} dashed={false} editable={false} onChange={setPairs} flags={differ} />
+          <PhasePicker pairs={pairs} guess={guess} onChange={setPairs} />
+          {differ.length > 0 && (
+            <p className="mt-1 text-xs text-warning-600 dark:text-warning-400">
+              ! {differ.length} channel{differ.length === 1 ? '' : 's'} differ from the run's guess
+            </p>
+          )}
+        </>
+      ) : e.outcome === 'inconclusive' && !decidable && !settled ? null : (
         <Wiring
           head={head.ce}
           headName={head.info?.name ?? null}
@@ -182,88 +329,193 @@ export function TailCard({
           pairs={drawn}
           amps={amps}
           dashed={!settled && e.outcome !== 'matched'}
-          editable={waiting && channelsUnclear && !!pick && !!pairs}
+          editable={false}
           onChange={setPairs}
         />
       )}
-      {waiting && channelsUnclear && pick && pairs && <p className="text-center text-[11px] text-gray-500 dark:text-gray-400">Tap a head channel, then the tail channel it goes to.</p>}
 
-      {replaces && waiting && (
-        <div className="mt-2 space-y-1 rounded-lg bg-error-50 p-2 text-xs dark:bg-error-500/10">
-          <div className="font-medium text-error-700 dark:text-error-400">This clears what was confirmed earlier:</div>
-          {replaces.map((r) => (
-            <div key={r.id}>
-              {who(r.user)}: {r.cable_end.name} ↔ {r.matched_end?.name ?? 'not connected'}
-            </div>
-          ))}
+      {waiting && replaceIds.length > 0 && (
+        <p className="mt-2 text-xs text-warning-700 dark:text-warning-400">
+          {same
+            ? 'Same as now: confirming keeps it, from this run.'
+            : `Confirming replaces ${[...(now ? [`${who(now.user)}'s result of ${when(now.decided_at)}`] : []), ...others.map((r) => `${who(r.user)}'s ${r.cable_end.name} ↔ ${r.matched_end?.name ?? 'not connected'}`)].join(' and ')}.`}
+        </p>
+      )}
+
+      {/* How you know: kept with what you decide or replace, for whoever checks it later. */}
+      {waiting && (decidable || replaceIds.length > 0) && (
+        <div className="mt-3">
+          <div className="mb-1 text-[11px] text-gray-500 dark:text-gray-400">How do you know? (kept with the result)</div>
+          <div className="flex flex-wrap gap-1.5">
+            {[...bases, OTHER].map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => setBasis(b)}
+                className={[
+                  'cursor-pointer rounded-full border px-2.5 py-1 text-xs',
+                  basis === b ? 'border-brand-500 bg-brand-500/15 text-brand-700 dark:text-brand-300' : 'border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-300',
+                ].join(' ')}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+          {basis === OTHER && (
+            <input
+              autoFocus
+              className={`${inputClass} mt-2 py-1.5 text-sm`}
+              value={other}
+              maxLength={1000}
+              onChange={(ev) => setOther(ev.target.value)}
+              placeholder="What you saw"
+            />
+          )}
         </div>
       )}
 
       {waiting && (
-        <div className="mt-2 flex items-center gap-2">
-          {(decidable || replaces) &&
-            (editNote ? (
-              <input
-                autoFocus
-                className={`${inputClass} min-w-0 flex-1 py-1 text-xs`}
-                value={note}
-                maxLength={1000}
-                onChange={(ev) => setNote(ev.target.value)}
-                onBlur={() => setEditNote(false)}
-                placeholder="Note (required): what you saw"
-              />
-            ) : (
-              <button
-                type="button"
-                className="min-w-0 flex-1 cursor-pointer truncate border-b border-dashed border-gray-300 py-0.5 text-left text-[11.5px] text-gray-500 dark:border-gray-600 dark:text-gray-400"
-                onClick={() => setEditNote(true)}
-                title="Edit the note"
-              >
-                Note: <span className="text-gray-800 dark:text-gray-100">{note || '—'}</span> ✎
-              </button>
-            ))}
-          {!(decidable || replaces) && <span className="flex-1" />}
-          {replaces ? (
-            <Button
-              size="sm"
-              variant="warning"
-              loading={busy === id}
-              disabled={!note.trim()}
-              onClick={() =>
-                void try_(id, () =>
-                  api.replace(site, id, { run_id: runId, matched_end_id: pick ?? e.matched_end?.id ?? null, ...(pairs && channelsUnclear ? { channel_pairs: pairs } : {}), replaces: replaces.map((r) => r.id), note: note.trim() }),
-                )
-              }
-            >
-              Replace
-            </Button>
+        <div className="mt-4 flex gap-2">
+          {replaceIds.length > 0 ? (
+            <>
+              {e.outcome === 'matched' && (
+                <Button className="flex-1" variant="secondary" loading={busy === `${id}-r`} onClick={() => void try_(`${id}-r`, () => api.reject(site, id, { run_id: runId }))}>
+                  Not right
+                </Button>
+              )}
+              <Button className="flex-1" loading={busy === id} disabled={!note || (decidable && !pick)} onClick={replace}>
+                {same ? '✓ Keep it' : '✓ Replace with this'}
+              </Button>
+            </>
           ) : e.outcome === 'matched' ? (
             <>
-              <Button size="sm" variant="secondary" loading={busy === `${id}-r`} onClick={() => void try_(`${id}-r`, () => api.reject(site, id, { run_id: runId }))}>
+              <Button className="flex-1" variant="secondary" loading={busy === `${id}-r`} onClick={() => void try_(`${id}-r`, () => api.reject(site, id, { run_id: runId }))}>
                 Not right
               </Button>
-              <Button size="sm" loading={busy === id} onClick={() => void try_(id, () => api.confirm(site, id, { run_id: runId }))}>
-                ✓ Confirm
+              <Button className="flex-1" loading={busy === id} onClick={confirm}>
+                ✓ Confirm {e.matched_end?.name}
               </Button>
             </>
           ) : e.outcome === 'no_match' ? (
-            <Button size="sm" variant="secondary" loading={busy === id} onClick={() => void try_(id, () => api.confirm(site, id, { run_id: runId }))}>
+            <Button className="flex-1" variant="secondary" loading={busy === id} onClick={confirm}>
               ✓ Not connected
             </Button>
           ) : decidable ? (
-            <Button
-              size="sm"
-              disabled={!pick || !note.trim()}
-              loading={busy === id}
-              onClick={() =>
-                void try_(id, () => api.decide(site, id, { run_id: runId, matched_end_id: pick!, ...(pairs && channelsUnclear ? { channel_pairs: pairs } : {}), note: note.trim() }))
-              }
-            >
-              {pick ? `✓ Confirm ${headName(pick)}` : 'Pick a head'}
+            <Button className="flex-1" disabled={!pick || !note} loading={busy === id} onClick={decide}>
+              {pick ? `✓ It is ${headName(pick)}${channelsUnclear ? ', as set' : ''}` : 'Pick a head'}
             </Button>
           ) : null}
         </div>
       )}
+    </>
+  );
+
+  if (inline) return <div>{body}</div>;
+  return (
+    <>
+      {card}
+      {open && (
+        <BottomSheet onClose={() => setOpen(false)} title={<><b className="text-lg">{e.cable_end.name}</b>{chipEl}</>}>
+          {body}
+        </BottomSheet>
+      )}
+    </>
+  );
+}
+
+/** A sheet from the bottom over a dimmed page; tap outside or ✕ to close. */
+export function BottomSheet({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
+  return (
+    <>
+      <div className="fixed inset-0 z-40 bg-black/50" onClick={onClose} />
+      {/* Above the simulator's Messages bar, as the page's other bottom bars. */}
+      <div className="fixed inset-x-0 bottom-10 z-50 mx-auto max-h-[80vh] max-w-xl overflow-y-auto rounded-t-2xl border-t border-gray-200 bg-white px-4 pt-2 pb-6 shadow-2xl dark:border-gray-700 dark:bg-gray-900">
+        <button type="button" className="mx-auto mb-2 block h-1 w-10 cursor-pointer rounded-full bg-gray-300 dark:bg-gray-600" onClick={onClose} aria-label="Close" />
+        <div className="mb-1 flex items-center gap-2">
+          {title}
+          <button type="button" className="ml-auto cursor-pointer px-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200" onClick={onClose} aria-label="Close">
+            ✕
+          </button>
+        </div>
+        {children}
+      </div>
+    </>
+  );
+}
+
+/** Swaps: head channel `h` takes tail channel `t`, and the head channel that had `t` takes h's old one. */
+function setPair(pairs: number[][], h: number, t: number): number[][] {
+  const from = pairs.find(([x]) => x === h)?.[1];
+  return pairs.map(([x, y]) => (x === h ? [x, t] : y === t && from !== undefined ? [x, from] : [x, y]));
+}
+
+/** A row per head channel with a button per tail channel: tap the one it goes to (the run's guess marked). */
+function PhasePicker({ pairs, guess, onChange }: { pairs: number[][]; guess: number[][] | null; onChange: (p: number[][]) => void }) {
+  const tails = [...pairs.map(([, t]) => t)].sort((a, b) => a - b);
+  return (
+    <div className="mt-1 space-y-1.5">
+      {pairs.map(([h, cur]) => (
+        <div key={h} className="flex items-center gap-1.5 text-xs">
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: chColor(h) }} />
+          <span className="w-[74px] shrink-0 font-mono whitespace-nowrap">head ch{h} →</span>
+          {tails.map((t) => {
+            const on = t === cur;
+            const guessed = guess?.some(([gh, gt]) => gh === h && gt === t);
+            return (
+              <button
+                key={t}
+                type="button"
+                onClick={() => onChange(setPair(pairs, h, t))}
+                className={['min-h-9 flex-1 cursor-pointer rounded-lg border-[1.5px] font-mono', on ? 'font-bold' : 'border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-300'].join(' ')}
+                style={on ? { borderColor: chColor(h), background: `color-mix(in srgb, ${chColor(h)} 20%, transparent)` } : undefined}
+              >
+                ch{t}
+                {guessed && <span className="ml-1 text-[10px] font-normal opacity-70">guess</span>}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The list's small drawing: the head (or "no head") and the tail as cable ends, a dot per channel,
+ * and a line per channel between them: solid when settled, dashed while it waits, dotted for no head.
+ */
+function MiniWiring({ head, tail, channels, kind }: { head: string | null; tail: string; channels: number; kind: 'solid' | 'dash' | 'dot' }) {
+  const chs = Array.from({ length: Math.max(1, channels) }, (_, i) => i + 1);
+  const dots = (right = false) => (
+    <div className={['flex gap-1 px-2 pb-0.5', right ? 'justify-end' : ''].join(' ')}>
+      {chs.map((c) => (
+        <span key={c} className="h-1.5 w-1.5 rounded-full" style={{ background: chColor(c) }} />
+      ))}
+    </div>
+  );
+  return (
+    <div className="mt-1.5 flex items-stretch">
+      {head ? (
+        <div className={`max-w-[45%] min-w-16 py-0.5 ${endBox('head')}`}>
+          <div className="truncate px-2 text-xs font-bold">{head}</div>
+          {dots()}
+        </div>
+      ) : (
+        <div className="min-w-16 rounded-md border-[1.5px] border-dashed border-gray-300 px-2 py-1 text-xs font-bold text-gray-400 dark:border-gray-600">no head</div>
+      )}
+      <div className="flex min-w-6 flex-1 flex-col justify-center gap-1 px-0.5">
+        {chs.map((c) => (
+          <span
+            key={c}
+            className="block border-t-2"
+            style={{ borderColor: kind === 'dot' ? 'var(--color-gray-400)' : chColor(c), borderStyle: kind === 'solid' ? 'solid' : kind === 'dash' ? 'dashed' : 'dotted' }}
+          />
+        ))}
+      </div>
+      <div className={`min-w-16 py-0.5 ${endBox('tail')}`}>
+        <div className="truncate px-2 text-right text-xs font-bold">{tail}</div>
+        {dots(true)}
+      </div>
     </div>
   );
 }
@@ -291,6 +543,7 @@ export function Wiring({
   dashed,
   editable,
   onChange,
+  flags = [],
 }: {
   head?: CableEnd;
   headName: string | null;
@@ -301,6 +554,8 @@ export function Wiring({
   dashed: boolean;
   editable: boolean;
   onChange: (p: number[][]) => void;
+  /** Head channels whose line differs from what it is compared with: a "!" on the line. */
+  flags?: number[];
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [sel, setSel] = useState<number | null>(null);
@@ -363,7 +618,19 @@ export function Wiring({
               const x1 = a.right + 1;
               const x2 = b.left - 1;
               const mx = (x1 + x2) / 2;
-              return <path key={h} d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} fill="none" stroke={chColor(h)} strokeWidth={2.5} strokeDasharray={dashed ? '5 4' : undefined} />;
+              return (
+                <g key={h}>
+                  <path d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} fill="none" stroke={chColor(h)} strokeWidth={2.5} strokeDasharray={dashed ? '5 4' : undefined} />
+                  {flags.includes(h) && (
+                    <>
+                      <circle cx={x2 - 12} cy={y2} r={7} className="fill-white dark:fill-gray-900" stroke="var(--color-warning-500)" strokeWidth={1.5} />
+                      <text x={x2 - 12} y={y2 + 3.5} textAnchor="middle" fontSize={10} fontWeight={700} fill="var(--color-warning-500)">
+                        !
+                      </text>
+                    </>
+                  )}
+                </g>
+              );
             })
           : tailChs.map((t) => {
               const b = geo.at.get(`t${t}`);
