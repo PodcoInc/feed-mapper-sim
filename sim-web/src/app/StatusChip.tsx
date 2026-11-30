@@ -76,6 +76,9 @@ export const STATUS: Record<Status, { label: string; icon: Icon; chip: string; c
   },
 };
 
+/** The statuses in the order they are counted and listed (charts, filters). */
+export const STATUS_ORDER: Status[] = ['matched', 'to_confirm', 'cannot_tell', 'phases_unclear', 'conflict', 'not_connected', 'no_head', 'not_tested'];
+
 /** An end's status as the results say it (`how`: set once a person settled it). */
 export function statusOfEnd(status: string, how?: string | null, reason?: string | null): Status {
   switch (status) {
