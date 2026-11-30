@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
 import { ChannelPairs } from '../../app/ChannelPairs';
-import { appBase, who } from '../../app/results';
+import { appBase, when, who } from '../../app/results';
 import { StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
 import { deviceWords } from '../../app/ExplainBox';
 import { explainFailure } from '../../app/explain';
@@ -138,6 +138,7 @@ export default function RunsPage() {
   );
 }
 
+/** The day a run is listed under: today, yesterday, else its date as the times are written (YYYY-MM-DD). */
 function dayLabel(t: string): string {
   const d = new Date(t);
   const today = new Date();
@@ -145,7 +146,7 @@ function dayLabel(t: string): string {
   y.setDate(today.getDate() - 1);
   if (d.toDateString() === today.toDateString()) return 'Today';
   if (d.toDateString() === y.toDateString()) return 'Yesterday';
-  return d.toLocaleDateString();
+  return when(t).slice(0, 10);
 }
 
 const PHASE: Partial<Record<RunSummary['state'], string>> = {
@@ -209,7 +210,7 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, runs:
       break;
     case 'outdated': {
       const newer = row?.run_id ? runs.find((x) => x.id === row.run_id) : undefined;
-      now = { text: `Not settled · ${newer ? `${hhmm(newer.queued_at)} took over` : 'a newer run took over'}`, tone: 'gray' };
+      now = { text: `Not settled · ${newer ? `${when(newer.queued_at)} took over` : 'a newer run took over'}`, tone: 'gray' };
       break;
     }
     default:
@@ -218,7 +219,6 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, runs:
   return { e, found, now };
 }
 
-const hhmm = (t: string) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 const TONE = {
   ok: 'text-success-600 dark:text-success-400',
@@ -294,7 +294,7 @@ function RunCard({
       <div className="flex items-center gap-2 text-sm">
         {going && <MiniRing r={r} progress={progress} />}
         <div className="min-w-0">
-          <b>{hhmm(r.queued_at)}</b> <span className="text-gray-500">· {who(r.user)}</span>
+          <b>{when(r.queued_at)}</b> <span className="text-gray-500">· {who(r.user)}</span>
           {going && <div className="text-xs text-brand-600 dark:text-brand-400">{PHASE[r.state] ?? r.state}</div>}
         </div>
         {mine && waiting > 0 ? (

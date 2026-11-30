@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { appApi, appErrorText, type CableEnd, type EndResult, type EndStatus, type HistoryEntry, type ResultDetail, type ResultRow, type RunView } from '../../api/app';
 import { chColor } from '../../app/channels';
-import { appBase, who } from '../../app/results';
+import { appBase, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { StatusChip, statusOfEnd, statusOfOutcome } from '../../app/StatusChip';
 import { TailCard, Wiring } from '../../app/TailCard';
@@ -74,7 +74,6 @@ export default function TailPage() {
     from && run && run.user.id === user
       ? (run.result?.ends ?? []).find((e) => e.cable_end.side === 'tail' && e.standing === 'waiting' && e.cable_end.id !== tailId)
       : undefined;
-  const hhmm = (t: string) => new Date(t).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const linkRun = (rid: string) => (
     <Link to={`${base}/runs/${rid}`} className="text-brand-600 hover:underline dark:text-brand-400">
       open ›
@@ -88,7 +87,7 @@ export default function TailPage() {
         <div className="flex items-center gap-2 text-sm">
           {from ? (
             <Link to={runPage!} className="text-brand-600 hover:underline dark:text-brand-400">
-              ‹ Run {run ? hhmm(run.queued_at) : ''}
+              ‹ Run {run ? when(run.queued_at) : ''}
             </Link>
           ) : (
             <Link to={`${base}/results`} className="text-brand-600 hover:underline dark:text-brand-400">
@@ -161,7 +160,7 @@ function Pair({ row, d, cableEnds }: { row: ResultRow; d: ResultDetail; cableEnd
   const head = d.confirmed ? d.confirmed.matched_end : row.matched_end;
   const pairs = d.confirmed?.channel_map?.map((p) => [p.head.channel, p.tail.channel]) ?? row.channel_pairs ?? null;
   const words: Record<EndStatus, string> = {
-    matched: `${row.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(row.decided_by)}${row.decided_at ? `, ${new Date(row.decided_at).toLocaleString()}` : ''}${d.confirmed?.note ? `: “${d.confirmed.note}”` : ''}.`,
+    matched: `${row.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(row.decided_by)}${row.decided_at ? `, ${when(row.decided_at)}` : ''}${d.confirmed?.note ? `: “${d.confirmed.note}”` : ''}.`,
     suggested: 'A run found this head; it waits to be confirmed.',
     conflict: 'Another tail is on the same head channel.',
     inconclusive: 'The run could not tell which head: settle it from the run, or run the test again from the site.',
@@ -191,7 +190,7 @@ function Pair({ row, d, cableEnds }: { row: ResultRow; d: ResultDetail; cableEnd
 /** A timeline: what the latest run found while it waits, then every result kept for this tail. */
 function History({ row, run, end, entries, linkRun }: { row: ResultRow; run: RunView | null; end?: EndResult; entries: HistoryEntry[]; linkRun: (id: string) => React.ReactNode }) {
   const dot = 'absolute top-1 -left-4 h-2.5 w-2.5 rounded-full border-2';
-  const at = (t: string) => new Date(t).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const at = when;
   const found = (e: EndResult) =>
     e.outcome === 'matched' ? `Found ${e.matched_end?.name}` : e.outcome === 'no_match' ? 'Found no head' : `Cannot tell${(e.reason_detail?.candidates ?? []).length ? `: ${e.reason_detail!.candidates.map((c) => c.cable_end.name).join(' or ')}` : ''}`;
   if (!entries.length && !(end && end.standing === 'waiting')) return <p className="text-xs text-gray-500">Nothing yet.</p>;

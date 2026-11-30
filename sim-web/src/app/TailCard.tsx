@@ -5,7 +5,7 @@ import { Button, inputClass } from '../components/ui';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox } from './cableEnd';
 import { chColor } from './channels';
-import { who } from './results';
+import { when, who } from './results';
 import { Explain } from './ExplainBox';
 import { explainReason } from './explain';
 import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
@@ -119,7 +119,6 @@ export function TailCard({
     !!now &&
     (now.matched_end?.id ?? null) === newHead &&
     JSON.stringify([...(nowPairs ?? [])].sort()) === JSON.stringify([...(newPairs ?? [])].sort());
-  const when = (t: string) => new Date(t).toLocaleDateString([], { month: 'numeric', day: 'numeric' });
   const headName = (hid: string) => cands.find((c) => c.cable_end.id === hid)?.cable_end.name ?? hid;
   const confirm = () => void try_(id, () => api.confirm(site, id, { run_id: runId }));
   const decide = () =>

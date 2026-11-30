@@ -5,6 +5,7 @@ import type { AppUser, Site, SiteDomain, VerdictSummary } from '../api/types';
 import { left, useNow } from '../app/UserBar';
 import { Badge, Button, ErrorBanner, inputClass, Spinner, Toggle } from '../components/ui';
 import { useConfirm } from '../components/ui/Confirm';
+import { when } from '../app/results';
 
 /**
  * App users, like Devices and Sites: the users on the left (their token at a glance), the chosen
@@ -498,7 +499,7 @@ function UserDetail({
                       </Link>
                     </td>
                     <td className="py-2 pr-3">{siteName(r.site)}</td>
-                    <td className="py-2 pr-3 text-gray-500 dark:text-gray-400">{new Date(r.queued_at).toLocaleString()}</td>
+                    <td className="py-2 pr-3 text-gray-500 dark:text-gray-400">{when(r.queued_at)}</td>
                     <td className="py-2">
                       <Badge tone={w.tone}>{w.text}</Badge>
                     </td>

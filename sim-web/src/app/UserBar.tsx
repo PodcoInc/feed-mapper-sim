@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { AppUser } from '../api/types';
 import { Badge, Button } from '../components/ui';
+import { when } from './results';
 
 /** The user as the sim-server holds them, read again every 10 s (auto renew changes the token). */
 export function useAppUser(user: string) {
@@ -122,7 +123,7 @@ export function UserMenu({ user }: { user: string }) {
             {error && <Badge tone="error">{error}</Badge>}
             {appUser && !t && <Badge tone="error">no token</Badge>}
             {t && (
-              <Badge tone={ms <= 0 ? 'error' : ms < 120000 ? 'warning' : 'success'} title={`Expires at ${new Date(t.expires_at).toLocaleString()}`}>
+              <Badge tone={ms <= 0 ? 'error' : ms < 120000 ? 'warning' : 'success'} title={`Expires at ${when(t.expires_at)}`}>
                 token {ms <= 0 ? 'expired' : `${left(ms)} left`}
               </Badge>
             )}

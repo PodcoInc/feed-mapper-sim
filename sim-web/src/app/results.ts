@@ -12,8 +12,15 @@ export function pairsText(p: number[][] | null | undefined): string {
   return p && p.length ? p.map(([h, t]) => `${h}→${t}`).join(', ') : '';
 }
 
-export function when(t: string | null | undefined): string {
-  return t ? new Date(t).toLocaleString() : '';
+/**
+ * A time, the same everywhere (app and portal): local, in full, 24-hour, e.g. 2026-11-29 13:46:50.
+ */
+export function when(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
 export const appBase = (user: string, site: string) => `/app/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site)}`;
