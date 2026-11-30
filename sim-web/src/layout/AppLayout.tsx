@@ -1,8 +1,9 @@
+import { useEffect, useState } from 'react';
 import { Link, Outlet, useParams, useSearchParams } from 'react-router-dom';
 import { UserMenu } from '../app/UserBar';
 import { useSim } from '../context/SimContext';
 import { LoginPage } from '../pages/LoginPage';
-import { TraceDrawer } from '../trace/TraceDrawer';
+import { AppMessages } from '../app/AppMessages';
 import { ThemeButton } from './ThemeButton';
 
 /**
@@ -11,9 +12,16 @@ import { ThemeButton } from './ThemeButton';
  * verdicts) are in violet "Simulator" boxes.
  */
 export function AppLayout() {
-  const { me, drawer, reloadMe } = useSim();
+  const { me, reloadMe } = useSim();
+  // The messages dock on the right: the app moves left to stay in view.
+  const [dock, setDock] = useState(false);
+  // The pages' bottom bars (.app-bar) make the same room, so they stay under the page they belong to.
+  useEffect(() => {
+    document.body.classList.toggle('app-dock-open', dock);
+    return () => document.body.classList.remove('app-dock-open');
+  }, [dock]);
   const signedOut = me?.auth === 'on' && !me.name;
-  const { user, runId } = useParams();
+  const { user, site, runId } = useParams();
   const [params] = useSearchParams();
   // On a run's page or a tail's page opened from a run: that run in the portal, to check the
   // server's mapping (waveforms, scores). A simulator tool: on this bar, not in the app's pages.
@@ -44,8 +52,8 @@ export function AppLayout() {
           <ThemeButton />
         </div>
       </header>
-      <main className={['mx-auto max-w-5xl p-4 md:p-6', drawer.open ? 'pb-[46vh]' : 'pb-16'].join(' ')}>{signedOut ? <LoginPage onDone={reloadMe} /> : <Outlet />}</main>
-      {!signedOut && <TraceDrawer />}
+      <main className={['mx-auto max-w-5xl p-4 pb-24 md:p-6 md:pb-24', dock ? 'lg:max-w-none lg:pr-[460px]' : ''].join(' ')}>{signedOut ? <LoginPage onDone={reloadMe} /> : <Outlet />}</main>
+      {!signedOut && user && <AppMessages user={user} site={site} open={dock} setOpen={setDock} />}
     </div>
   );
 }

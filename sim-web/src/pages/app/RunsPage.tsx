@@ -5,9 +5,10 @@ import { ChannelPairs } from '../../app/ChannelPairs';
 import { appBase, when, who } from '../../app/results';
 import { StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
 import { deviceWords } from '../../app/ExplainBox';
+import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
 import { SiteHeader } from '../../app/SiteHeader';
-import { useDomain } from '../../app/useDomain';
+import { useSite } from '../../app/SiteLayout';
 import { useNow, useTokenRenewed } from '../../app/UserBar';
 import { Button, ErrorBanner, Spinner } from '../../components/ui';
 
@@ -19,7 +20,7 @@ const PAGE = 50;
  */
 export default function RunsPage() {
   const { user = '', site = '' } = useParams();
-  const d = useDomain(user, site);
+  const d = useSite();
   const api = d.api;
   const [views, setViews] = useState<Record<string, RunView>>({});
   const [mine, setMine] = useState(false);
@@ -151,7 +152,7 @@ function dayLabel(t: string): string {
 
 const PHASE: Partial<Record<RunSummary['state'], string>> = {
   queued: 'In the queue',
-  preparing: 'Sync · getting ready',
+  preparing: 'Prepare · getting ready',
   capturing: 'Sample · recording',
   uploading: 'Upload',
   matching: 'Compare',
@@ -367,7 +368,7 @@ function MiniRing({ r, progress }: { r: RunSummary; progress: RunProgress | null
   return (
     <svg viewBox="0 0 36 36" className="h-9 w-9 shrink-0 -rotate-90">
       <circle cx="18" cy="18" r="14" fill="none" strokeWidth="4" className="stroke-gray-200 dark:stroke-gray-700" />
-      <circle cx="18" cy="18" r="14" fill="none" strokeWidth="4" strokeLinecap="round" className="stroke-brand-500" strokeDasharray={L} strokeDashoffset={L * (1 - frac)} />
+      <circle cx="18" cy="18" r="14" fill="none" strokeWidth="4" strokeLinecap="round" style={{ stroke: PHASE_COLOR[r.state] }} strokeDasharray={L} strokeDashoffset={L * (1 - frac)} />
       {left !== null && (
         <text x="18" y="22" textAnchor="middle" fontSize="10" className="rotate-90 fill-gray-800 dark:fill-white" style={{ transformOrigin: '18px 18px' }}>
           {left}s

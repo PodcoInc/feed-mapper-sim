@@ -1,0 +1,262 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { DeviceProgress, RunProgress, RunSummary } from '../api/app';
+import type { TraceEntry } from '../api/types';
+import { PHASE_COLOR } from './phases';
+import { useNow } from './UserBar';
+import { useSim } from '../context/SimContext';
+import { time } from '../trace/TraceDrawer';
+
+/** Sent every second or so: hidden unless asked for. */
+const FREQUENT = new Set(['live']);
+const SHOWN = 300;
+
+/** Where a device is in a run, in a word: its latest step that began. */
+function step(d: DeviceProgress): string {
+  if (d.problem) return d.problem;
+  if (d.upload !== 'pending') return d.upload === 'done' ? 'uploaded' : `upload ${d.upload_pct}%`;
+  if (d.capture !== 'pending') return d.capture === 'done' ? 'recorded' : 'recording';
+  return d.prepare === 'done' ? 'ready' : 'preparing';
+}
+
+const PHASES: { state: RunSummary['state']; label: string }[] = [
+  { state: 'queued', label: 'Queue' },
+  { state: 'preparing', label: 'Prepare' },
+  { state: 'capturing', label: 'Sample' },
+  { state: 'uploading', label: 'Upload' },
+  { state: 'matching', label: 'Compare' },
+  { state: 'done', label: 'Done' },
+];
+
+/**
+ * The newest run as the messages tell it: a spinner while it goes, its phase among the six, how much
+ * of the capture is recorded, and each device's step.
+ */
+function RunProgressCard({ run, progress }: { run: RunSummary; progress: RunProgress | null }) {
+  const now = useNow(250);
+  const going = !['done', 'failed', 'cancelled'].includes(run.state);
+  const at = PHASES.findIndex((p) => p.state === run.state);
+  const cap = progress?.capture;
+  const capPct = cap ? Math.min(100, Math.max(0, ((now - Date.parse(cap.started_at)) / cap.duration_ms) * 100)) : 0;
+  return (
+    <div className="border-b border-gray-100 px-4 py-3 text-xs dark:border-gray-800">
+      <div className="flex items-center gap-2 text-sm">
+        {going ? (
+          <span
+            className="size-4 animate-spin rounded-full border-2 border-gray-200 dark:border-gray-700"
+            style={{ borderTopColor: PHASE_COLOR[run.state] }}
+            aria-label="Running"
+          />
+        ) : run.state === 'done' ? (
+          <span className="text-success-600 dark:text-success-400">✓</span>
+        ) : (
+          <span className="text-error-600 dark:text-error-400">✕</span>
+        )}
+        <b>Run …{run.id.slice(-8)}</b>
+        <span className={run.state === 'failed' ? 'text-error-600 dark:text-error-400' : 'text-gray-500 dark:text-gray-400'}>
+          {run.state}
+          {run.failure_reason ? ` · ${run.failure_reason}` : ''}
+        </span>
+      </div>
+      <div className="mt-2 flex gap-1">
+        {PHASES.map((p, i) => (
+          <div key={p.state} className="flex-1">
+            {/* Each phase in its colour once reached; the one going now pulses. */}
+            <div
+              className={['h-1.5 rounded-full', i === at && run.state !== 'done' ? 'animate-pulse' : '', i > at && run.state !== 'done' ? 'bg-gray-200 dark:bg-gray-700' : ''].join(' ')}
+              style={i <= at || run.state === 'done' ? { background: PHASE_COLOR[p.state] } : undefined}
+            />
+            <div className={['mt-0.5 text-center text-[10px]', i === at ? 'font-semibold' : 'text-gray-400'].join(' ')} style={i === at ? { color: PHASE_COLOR[p.state] } : undefined}>
+              {p.label}
+            </div>
+          </div>
+        ))}
+      </div>
+      {run.state === 'capturing' && cap && (
+        <div className="mt-2">
+          <div className="flex justify-between text-[10.5px] text-gray-500">
+            <span>Recording</span>
+            <span>{Math.max(0, (cap.duration_ms - (now - Date.parse(cap.started_at))) / 1000).toFixed(1)} s left</span>
+          </div>
+          <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+            <div className="h-full" style={{ width: `${capPct}%`, background: PHASE_COLOR.capturing }} />
+          </div>
+        </div>
+      )}
+      {(progress?.devices ?? []).length > 0 && (
+        <div className="mt-2 space-y-0.5">
+          {progress!.devices.map((d) => (
+            <div key={d.device_id} className="flex items-center gap-2">
+              <span className={['w-9 shrink-0 text-[10px] uppercase', d.side === 'head' ? 'text-brand-500' : 'text-warning-500'].join(' ')}>
+                {d.side}
+              </span>
+              <span className="truncate">{d.name ?? d.device_id}</span>
+              <span className={['ml-auto shrink-0', d.problem ? 'text-error-600 dark:text-error-400' : 'text-gray-500 dark:text-gray-400'].join(' ')}>
+                {step(d)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One line for a message of the app's WebSocket (`/domains/{id}/events`): what changed. */
+function gist(e: TraceEntry): string {
+  const m = (e.msg ?? {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  switch (e.kind) {
+    case 'ws_open':
+      return `connected ${e.path ?? ''}`;
+    case 'ws_closed': {
+      // The note is {by, code, reason}: who closed it, and why.
+      let n: { by?: string; code?: number; reason?: string } = {};
+      try {
+        n = JSON.parse(e.note ?? '{}');
+      } catch {
+        return `closed ${e.note ?? ''}`;
+      }
+      return `closed by ${n.by ?? '?'}${n.code ? ` (${n.code}${n.reason ? ` ${n.reason}` : ''})` : ''}`;
+    }
+    case 'run': {
+      const devs = (m.progress?.devices ?? []) as DeviceProgress[];
+      const steps = devs.length ? ` · ${devs.map((d) => `${d.name ?? d.device_id.slice(-5)} ${step(d)}`).join(', ')}` : '';
+      return `run …${String(m.run?.id ?? '').slice(-8)} ${m.run?.state ?? ''}${m.run?.failure_reason ? ` (${m.run.failure_reason})` : ''}${steps}`;
+    }
+    case 'queue':
+      return `${(m.queue ?? []).length} queued${m.active_run ? ` · running: ${m.active_run.user?.name ?? m.active_run.user?.id}` : ' · none running'}`;
+    case 'device':
+      return `${m.device?.name ?? m.device?.device_id ?? ''} ${m.change ?? ''}`;
+    case 'warnings':
+      return `${(m.warnings ?? []).length} warning${(m.warnings ?? []).length === 1 ? '' : 's'}${(m.warnings ?? []).length ? `: ${(m.warnings as { kind: string }[]).map((w) => w.kind).join(', ')}` : ''}`;
+    case 'watch_status':
+      return `${m.device_id} ${m.state}${m.reason ? ` (${m.reason})` : ''}`;
+    case 'watch':
+      return `${m.device_id} ${m.on ? 'on' : 'off'}`;
+    case 'live':
+      return `${m.device_id} · ${m.count} samples`;
+    default: {
+      const rest = Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'type'));
+      const s = JSON.stringify(rest);
+      return s === '{}' ? '' : s;
+    }
+  }
+}
+
+/**
+ * The app's WebSocket messages with the server, for checking what the app was told and when (a run's
+ * states, devices, the queue): a small round button at the bottom right of the app, opening a dock
+ * on the right, the newest run's progress on top. The simulator's own pages keep the whole message
+ * log (HTTP and devices too).
+ */
+export function AppMessages({ user, site, open, setOpen }: { user: string; site?: string; open: boolean; setOpen: (open: boolean) => void }) {
+  const { entries, traceConnected } = useSim();
+  const [frequent, setFrequent] = useState(false);
+  const [openSeq, setOpenSeq] = useState<number | null>(null);
+  const ws = useMemo(() => entries.filter((e) => e.source === 'app' && e.kind !== 'http' && (!e.user || e.user === user)), [entries, user]);
+  // A socket closing is logged from both ends at once: one row for it.
+  const shown = useMemo(
+    () =>
+      ws
+        .filter((e) => frequent || !FREQUENT.has(e.kind))
+        .filter((e, i, all) => !(e.kind === 'ws_closed' && all[i - 1]?.kind === 'ws_closed' && Date.parse(e.t) - Date.parse(all[i - 1].t) < 1000))
+        .slice(-SHOWN),
+    [ws, frequent],
+  );
+  // Whether the app's socket is open now: its last open or close.
+  const last = [...ws].reverse().find((e) => e.kind === 'ws_open' || e.kind === 'ws_closed');
+  const connected = traceConnected && last?.kind === 'ws_open';
+  // New since the panel was last open.
+  const [seen, setSeen] = useState(0);
+  const unseen = shown.filter((e) => e.seq > seen).length;
+  useEffect(() => {
+    if (open && shown.length) setSeen(shown[shown.length - 1].seq);
+  }, [open, shown]);
+  // The newest run the server told this app about, with its progress.
+  const lastRun = useMemo(() => {
+    // Of the site open in the app, when one is.
+    const e = [...ws].reverse().find((x) => x.kind === 'run' && x.msg && (!site || (x.msg as { run?: { domain?: string } }).run?.domain === site));
+    return e ? (e.msg as unknown as { run: RunSummary; progress: RunProgress | null }) : null;
+  }, [ws, site]);
+  return (
+    <>
+      {!open && (
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          title={`Messages with the server (WebSocket): ${connected ? 'connected' : 'not connected'}`}
+          aria-expanded={open}
+          className="fixed right-3 bottom-20 z-40 grid size-11 cursor-pointer place-items-center rounded-full border border-violet-300 bg-white text-violet-700 shadow-lg hover:bg-violet-50 dark:border-violet-500/50 dark:bg-gray-900 dark:text-violet-300 dark:hover:bg-violet-500/10"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="size-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M4 12h3l2-5 4 10 2-5h5" />
+          </svg>
+          <span
+            className={[
+              'absolute top-1 right-1 size-2.5 rounded-full ring-2 ring-white dark:ring-gray-900',
+              connected ? 'bg-success-500' : 'bg-error-500',
+            ].join(' ')}
+          />
+          {!open && unseen > 0 && (
+            <span className="absolute -top-1 -left-1 min-w-5 rounded-full bg-violet-600 px-1 text-center text-[10px] leading-5 font-semibold text-white">
+              {unseen > 99 ? '99+' : unseen}
+            </span>
+          )}
+        </button>
+      )}
+      {open && (
+        <aside className="fixed top-14 right-0 bottom-0 z-30 flex w-[420px] max-w-full flex-col border-l border-violet-300 bg-white shadow-[-4px_0_12px_rgba(0,0,0,0.08)] dark:border-violet-500/40 dark:bg-gray-900">
+          <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-2.5 text-sm dark:border-gray-800">
+            <b className="text-violet-700 dark:text-violet-300">Messages</b>
+            <span className="truncate text-xs text-gray-500 dark:text-gray-400">app ↔ server · WebSocket · {user}</span>
+            <button
+              type="button"
+              className="ml-auto cursor-pointer px-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+              onClick={() => setOpen(false)}
+              aria-label="Close"
+            >
+              ✕
+            </button>
+          </div>
+          {lastRun && <RunProgressCard run={lastRun.run} progress={lastRun.progress} />}
+          <div className="flex items-center gap-2 px-4 pt-2 text-xs text-gray-500 dark:text-gray-400">
+            <span>{shown.length} messages · newest first</span>
+            <label className="ml-auto flex cursor-pointer items-center gap-1">
+              <input type="checkbox" checked={frequent} onChange={(e) => setFrequent(e.target.checked)} />
+              live readings
+            </label>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-20 font-mono text-[11.5px]">
+            {shown.length === 0 && <p className="py-4 text-center font-sans text-xs text-gray-500">No message yet: open a site to connect.</p>}
+            {/* Newest first: what just happened is on top. */}
+            {[...shown].reverse().map((e) => (
+              <div key={e.seq} className="border-b border-gray-100 py-1.5 dark:border-gray-800">
+                <button type="button" className="w-full cursor-pointer text-left" onClick={() => setOpenSeq(openSeq === e.seq ? null : e.seq)}>
+                  <div className="flex items-baseline gap-2">
+                    <span className="shrink-0 text-gray-400">{time(e.t)}</span>
+                    <span className="shrink-0 text-gray-500 dark:text-gray-400">{e.dir === 'in' ? '↓ server' : e.dir === 'out' ? '↑ app' : '·'}</span>
+                    <span className="shrink-0 font-semibold text-violet-700 dark:text-violet-300">{e.kind}</span>
+                  </div>
+                  <div className="break-words text-gray-700 dark:text-gray-200">{gist(e)}</div>
+                </button>
+                {openSeq === e.seq && e.msg && (
+                  <pre className="mt-1 overflow-x-auto rounded bg-gray-50 p-2 text-[11px] whitespace-pre-wrap text-gray-700 dark:bg-white/5 dark:text-gray-200">
+                    {JSON.stringify(e.msg, null, 2)}
+                  </pre>
+                )}
+              </div>
+            ))}
+          </div>
+        </aside>
+      )}
+    </>
+  );
+}

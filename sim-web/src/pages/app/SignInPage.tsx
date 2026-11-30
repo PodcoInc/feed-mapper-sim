@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import type { AppUser } from '../../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../../components/ui';
@@ -94,21 +94,6 @@ export default function SignInPage() {
             </Button>
           </div>
         )}
-      </Card>
-      <Card className="border-dashed border-violet-400">
-        <div className="space-y-1 text-xs text-gray-600 dark:text-gray-300">
-          <div>
-            <Badge tone="violet">Simulator</Badge> Signing in has the sim-server, as the app&apos;s backend, get a user token from mapper-server (POST /auth/token
-            with the mapping key) for the sites the user is a member of. The token never reaches the browser.
-          </div>
-          <div>
-            Which sites a user may enter is set on each site (Settings); the token&apos;s lifetime and scope under{' '}
-            <Link to="/users" className="text-brand-600 hover:underline dark:text-brand-400">
-              App users
-            </Link>
-            .
-          </div>
-        </div>
       </Card>
     </div>
   );

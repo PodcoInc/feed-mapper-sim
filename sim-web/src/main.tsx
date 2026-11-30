@@ -13,6 +13,7 @@ import RunPage from './pages/app/RunPage';
 import RunsPage from './pages/app/RunsPage';
 import ResultsPage from './pages/app/ResultsPage';
 import TailPage from './pages/app/TailPage';
+import { SiteLayout } from './app/SiteLayout';
 import SitePage from './pages/app/SitePage';
 import SignInPage from './pages/app/SignInPage';
 import SitesListPage from './pages/app/SitesListPage';
@@ -42,12 +43,19 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <SignInPage /> },
       { path: 'u/:user/sites', element: <SitesListPage /> },
-      { path: 'u/:user/sites/:site', element: <SitePage /> },
-      { path: 'u/:user/sites/:site/install', element: <InstallPage /> },
-      { path: 'u/:user/sites/:site/runs', element: <RunsPage /> },
-      { path: 'u/:user/sites/:site/runs/:runId', element: <RunPage /> },
-      { path: 'u/:user/sites/:site/results', element: <ResultsPage /> },
-      { path: 'u/:user/sites/:site/tails/:tailId', element: <TailPage /> },
+      {
+        // One WebSocket for the whole site, however its pages are changed.
+        path: 'u/:user/sites/:site',
+        element: <SiteLayout />,
+        children: [
+          { index: true, element: <SitePage /> },
+          { path: 'install', element: <InstallPage /> },
+          { path: 'runs', element: <RunsPage /> },
+          { path: 'runs/:runId', element: <RunPage /> },
+          { path: 'results', element: <ResultsPage /> },
+          { path: 'tails/:tailId', element: <TailPage /> },
+        ],
+      },
     ],
   },
   { path: '*', element: <Navigate to="/sites" replace /> },

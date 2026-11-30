@@ -8,7 +8,7 @@ import { appBase, when, who } from '../../app/results';
 import { RunRing } from '../../app/RunRing';
 import { deviceWords, Explain } from '../../app/ExplainBox';
 import { explainFailure } from '../../app/explain';
-import { useDomain } from '../../app/useDomain';
+import { useSite } from '../../app/SiteLayout';
 import { useTokenRenewed } from '../../app/UserBar';
 import { Button, ErrorBanner, Spinner } from '../../components/ui';
 
@@ -20,7 +20,7 @@ import { Button, ErrorBanner, Spinner } from '../../components/ui';
  */
 export default function RunPage() {
   const { user = '', site = '', runId = '' } = useParams();
-  const d = useDomain(user, site);
+  const d = useSite();
   const [view, setView] = useState<RunView | null>(null);
   const [details, setDetails] = useState<Record<string, ResultDetail>>({});
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +146,7 @@ export default function RunPage() {
 
       {/* Every tail the run found a head for, at once: only when there are two or more. */}
       {view?.state === 'done' && owner && matchedOpen.length >= 2 && (
-        <div className="fixed inset-x-0 bottom-10 z-20 border-t border-gray-200 bg-white/95 px-4 py-2.5 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
+        <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2.5 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
           <div className="mx-auto max-w-xl">
             <Button className="w-full" loading={busy === 'all'} onClick={() => void confirmAll()}>
               ✓ Confirm {matchedOpen.length} found heads

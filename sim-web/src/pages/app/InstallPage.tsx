@@ -7,7 +7,7 @@ import { lineOf } from '../../app/clamps';
 import { chColor } from '../../app/channels';
 import { appBase } from '../../app/results';
 import { endBox } from '../../app/cableEnd';
-import { useDomain } from '../../app/useDomain';
+import { useSite } from '../../app/SiteLayout';
 import { HeadIcon, TailIcon } from '../site/Workspace';
 import { useTokenRenewed } from '../../app/UserBar';
 import { Badge, Button, Card, ErrorBanner, inputClass } from '../../components/ui';
@@ -27,7 +27,26 @@ export default function InstallPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const confirm = useConfirm();
-  const d = useDomain(user, site);
+  const site_ = useSite();
+  // Devices watched from here: off again when the page is left (the site's socket stays open).
+  const watched = useRef(new Set<string>());
+  const d = useMemo(
+    () => ({
+      ...site_,
+      watch: (mac: string, on: boolean) => {
+        if (on) watched.current.add(mac);
+        else watched.current.delete(mac);
+        site_.watch(mac, on);
+      },
+    }),
+    [site_],
+  );
+  useEffect(
+    () => () => {
+      for (const m of watched.current) site_.watch(m, false);
+    },
+    [], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const { devices: simDevices, me } = useSim();
   const back = appBase(user, site);
 
@@ -256,7 +275,7 @@ export default function InstallPage() {
 
           <CheckLine ports={used} amps={last} watching={d.watches.get(mac)?.state} ct={cts.find((c) => c.model === ct)} />
 
-          <div className="fixed inset-x-0 bottom-10 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
+          <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
             <div className="mx-auto flex max-w-xl gap-2">
               <Button className="flex-1 py-3 text-base" disabled={busy} onClick={done}>
                 Done

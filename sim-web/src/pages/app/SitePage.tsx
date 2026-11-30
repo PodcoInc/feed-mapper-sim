@@ -6,11 +6,13 @@ import type { Site } from '../../api/types';
 import { chColor } from '../../app/channels';
 import { appBase } from '../../app/results';
 import { endBox, idleBox } from '../../app/cableEnd';
-import { type Conn, useDomain } from '../../app/useDomain';
+import { useSite } from '../../app/SiteLayout';
+import type { Conn } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { HeadIcon, TailIcon } from '../site/Workspace';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
+import { STATUS, StatusChip, statusOfEnd } from '../../app/StatusChip';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
@@ -21,7 +23,7 @@ import { Badge, Button, ErrorBanner } from '../../components/ui';
 export default function SitePage() {
   const { user = '', site = '' } = useParams();
   const navigate = useNavigate();
-  const d = useDomain(user, site);
+  const d = useSite();
   const [siteRec, setSiteRec] = useState<Site | null>(null);
   const [results, setResults] = useState<ResultRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +143,7 @@ export default function SitePage() {
       )}
       <GeneralWarnings warnings={state?.warnings ?? []} />
 
-      <div className="fixed inset-x-0 bottom-10 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
+      <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
         <div className="mx-auto max-w-xl">
           <Button className="w-full py-3 text-base" disabled={!state || mine.length === 0 || runGoing} loading={busy} onClick={() => void run()}>
             ▶ Run mapping{mine.length ? ` · ${mine.length} tail${mine.length === 1 ? '' : 's'}` : ''}
@@ -200,7 +202,7 @@ function SiteBoard({
   const lines = tails.flatMap((t) => {
     const r = rowOf.get(t.id);
     if (!r?.matched_end || (r.status !== 'matched' && r.status !== 'suggested' && r.status !== 'conflict')) return [];
-    return [{ head: r.matched_end.external_id, tail: t.id, ok: r.status === 'matched' }];
+    return [{ head: r.matched_end.external_id, tail: t.id, status: statusOfEnd(r.status, r.how) }];
   });
   const boardRef = useRef<HTMLDivElement>(null);
   const [geo, setGeo] = useState<{ w: number; h: number; at: Map<string, DOMRect> }>({ w: 0, h: 0, at: new Map() });
@@ -263,10 +265,9 @@ function SiteBoard({
           {head ? <HeadIcon /> : <TailIcon />}
           <b className="truncate text-sm">{e.name}</b>
           {issues.length > 0 && <span className="text-warning-500">⚠</span>}
+          {/* A tail with no line to a head: its status (cannot tell, no head, not connected). */}
           {r && (r.status === 'inconclusive' || r.status === 'no_match') && (
-            <span className={['ml-auto shrink-0 rounded-full px-1.5 text-[10px] font-semibold', r.status === 'inconclusive' ? 'bg-warning-500/20 text-warning-600 dark:text-warning-400' : 'bg-gray-500/20'].join(' ')}>
-              {r.status === 'inconclusive' ? 'cannot tell' : r.how ? 'not connected' : 'no match'}
-            </span>
+            <StatusChip status={statusOfEnd(r.status, r.how)} className="ml-auto !px-1.5 !py-0 text-[10px]" />
           )}
         </div>
         <div className="px-2.5 pt-0.5 pb-1.5">
@@ -303,9 +304,9 @@ function SiteBoard({
                 key={`${l.head}-${l.tail}`}
                 d={`M${h.right},${y1} C${h.right + 30},${y1} ${t.left - 30},${y2} ${t.left},${y2}`}
                 fill="none"
-                stroke={l.ok ? 'var(--color-success-500)' : 'var(--color-warning-500)'}
+                stroke={STATUS[l.status].color}
                 strokeWidth={2.5}
-                strokeDasharray={l.ok ? undefined : '4 4'}
+                strokeDasharray={l.status === 'to_confirm' ? '5 4' : undefined}
               />
             );
           })}
@@ -322,10 +323,13 @@ function SiteBoard({
       </div>
       <div className="flex flex-wrap gap-x-4 text-xs text-gray-500 dark:text-gray-400">
         <span>
-          <span className="text-success-500">━</span> confirmed
+          <span style={{ color: STATUS.matched.color }}>━</span> matched
         </span>
         <span>
-          <span className="text-warning-500">┅</span> to check
+          <span style={{ color: STATUS.to_confirm.color }}>╌</span> to confirm
+        </span>
+        <span>
+          <span style={{ color: STATUS.conflict.color }}>━</span> conflict
         </span>
       </div>
     </div>

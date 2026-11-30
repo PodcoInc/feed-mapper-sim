@@ -89,3 +89,10 @@
 @utility menu-item-inactive {
   @apply text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800;
 }
+
+/* The app's messages dock is open (AppLayout): the pages' bottom bars leave it room, as the page does. */
+@media (min-width: 64rem) {
+  body.app-dock-open .app-bar {
+    right: 436px;
+  }
+}
