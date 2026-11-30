@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { appApi, appErrorText, type CableEnd, type EndResult, type EndStatus, type HistoryEntry, type ResultDetail, type ResultRow, type RunView } from '../../api/app';
+import { appApi, AppError, appErrorText, type CableEnd, type EndResult, type EndRun, type EndStatus, type HistoryEntry, type ResultDetail, type ResultRow, type RunView } from '../../api/app';
 import { appBase, runShort, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { StatusChip, statusOfEnd, statusOfOutcome } from '../../app/StatusChip';
+import { useSite } from '../../app/SiteLayout';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { TailCard, Wiring } from '../../app/TailCard';
 import { useTokenRenewed } from '../../app/UserBar';
@@ -27,6 +28,7 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
   const [row, setRow] = useState<ResultRow | null>(null);
   const [d, setD] = useState<ResultDetail | null>(null);
   const [h, setH] = useState<HistoryEntry[] | null>(null);
+  const [endRuns, setEndRuns] = useState<EndRun[] | null>(null);
   const [run, setRun] = useState<RunView | null>(null);
   const [cableEnds, setCableEnds] = useState<CableEnd[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +36,14 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
 
   const load = useCallback(async () => {
     try {
-      const [list, a, b, dom] = await Promise.all([api.results(site), api.result(site, tailId), api.history(site, tailId), api.domain(site)]);
+      const [list, a, b, dom, er] = await Promise.all([
+        api.results(site),
+        api.result(site, tailId),
+        api.history(site, tailId),
+        api.domain(site),
+        api.endRuns(site, tailId, { limit: 50 }),
+      ]);
+      setEndRuns(er.runs);
       setRow(list.ends.find((r) => r.cable_end.id === tailId) ?? null);
       setD(a);
       setH(b.entries);
@@ -64,12 +73,30 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
       } else if (runPage) navigate(runPage);
       else await load();
     } catch (e) {
-      setError(appErrorText(e));
+      // A newer run of this user tested the tail meanwhile: say so, and where to settle it.
+      if (e instanceof AppError && e.body.code === 'run_outdated') {
+        setOutdatedBy(typeof e.body.newer_run_id === 'string' ? e.body.newer_run_id : '');
+        void load();
+      } else setError(appErrorText(e));
       throw e;
     } finally {
       setBusy(null);
     }
   };
+
+  // Any run of the site finishing may take this one over: read again, so its buttons go when it does.
+  const live = useSite().run;
+  const liveDone = live && ['done', 'failed', 'cancelled'].includes(live.run.state) ? live.run.id : null;
+  useEffect(() => {
+    if (liveDone && liveDone !== from) void load();
+  }, [liveDone]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [outdatedBy, setOutdatedBy] = useState<string | null>(null);
+  const [newer, setNewer] = useState<RunView | null>(null);
+  // Another tail or run opened in this page: its own notice.
+  useEffect(() => setOutdatedBy(null), [tailId, from]);
+  useEffect(() => {
+    if (outdatedBy) api.run(site, outdatedBy).then(setNewer).catch(() => setNewer(null));
+  }, [api, site, outdatedBy]);
 
   const end: EndResult | undefined = run?.result?.ends.find((e) => e.cable_end.id === tailId);
   // The run's card, to settle it, when the run waits for this user.
@@ -117,6 +144,16 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
         {row && <StatusChip status={settle ? statusOfOutcome(end.outcome, end.reason) : statusOfEnd(row.status, row.how)} className="ml-auto" />}
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
+      {outdatedBy !== null && (
+        <p className="rounded-lg bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+          A newer run{newer ? ` (${when(newer.queued_at)} · ${runShort(newer.id)})` : ''} tested {row?.cable_end.name ?? 'this tail'} after this one: settle it there.{' '}
+          {outdatedBy && (
+            <Link to={`${base}/tails/${tailId}?run=${outdatedBy}`} className="font-semibold underline">
+              Open it ›
+            </Link>
+          )}
+        </p>
+      )}
       {(!d || !row) && !error && <Spinner />}
       {d && row && (
         <div className="space-y-4 text-sm">
@@ -162,7 +199,7 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
 
           <div>
             <div className="mb-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400">History</div>
-            <History row={row} run={run} end={end} entries={h ?? []} linkRun={linkRun} />
+            <History row={row} runs={endRuns ?? []} entries={h ?? []} here={from} linkRun={linkRun} />
           </div>
         </div>
       )}
@@ -202,47 +239,79 @@ function Pair({ row, d, cableEnds }: { row: ResultRow; d: ResultDetail; cableEnd
   );
 }
 
-/** A timeline: what the latest run found while it waits, then every result kept for this tail. */
-function History({ row, run, end, entries, linkRun }: { row: ResultRow; run: RunView | null; end?: EndResult; entries: HistoryEntry[]; linkRun: (id: string) => React.ReactNode }) {
+/** A run's answer for a tail in a few words, and how it stands after. */
+const RUN_STANDING: Record<string, string> = {
+  waiting: 'to settle',
+  confirmed: 'confirmed from it',
+  decided: 'decided from it',
+  rejected: 'marked not right',
+  outdated: 'taken over',
+  replaced: 'replaced later',
+};
+
+/**
+ * Everything that happened to a tail, newest first, in one line: each run that recorded it (a ring:
+ * what it found and how that stands; the run opened here ringed in blue) and each result settled
+ * for it (a dot: green while in force; struck through once replaced or cleared).
+ */
+function History({ row, runs, entries, here, linkRun }: { row: ResultRow; runs: EndRun[]; entries: HistoryEntry[]; here: string | null; linkRun: (id: string) => React.ReactNode }) {
   const dot = 'absolute top-1 -left-4 h-2.5 w-2.5 rounded-full border-2';
-  const at = when;
-  const found = (e: EndResult) =>
-    e.outcome === 'matched' ? `Found ${e.matched_end?.name}` : e.outcome === 'no_match' ? 'Found no head' : `Cannot tell${(e.reason_detail?.candidates ?? []).length ? `: ${e.reason_detail!.candidates.map((c) => c.cable_end.name).join(' or ')}` : ''}`;
-  if (!entries.length && !(end && end.standing === 'waiting')) return <p className="text-xs text-gray-500 dark:text-gray-400">Nothing yet.</p>;
+  const items = [
+    ...runs.map((r) => ({ at: r.run.finished_at, run: r, entry: null as HistoryEntry | null })),
+    ...entries.map((x) => ({ at: x.decided_at, run: null as EndRun | null, entry: x })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  // The newest five; the rest a tap away.
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, 5);
+  if (!items.length) return <p className="text-xs text-gray-500 dark:text-gray-400">{row.status === 'untested' ? 'No run yet.' : 'Nothing yet.'}</p>;
   return (
     <div className="relative pl-4 before:absolute before:top-1.5 before:bottom-1.5 before:left-[4px] before:w-0.5 before:bg-gray-200 dark:before:bg-gray-700">
-      {end && end.standing === 'waiting' && run && (
-        <div className="relative mb-2.5 text-xs">
-          <span className={`${dot} border-brand-400 bg-white dark:bg-gray-900`} />
-          <b>{found(end)}</b> · waiting
-          <div className="text-gray-500 dark:text-gray-400">
-            {run.finished_at ? at(run.finished_at) : ''} · {who(run.user)}'s run · {linkRun(run.id)}
-          </div>
-        </div>
-      )}
-      {entries.map((x) => (
-        // A cleared result: struck through in grey, still readable on a dark page (no fading).
-        <div key={x.id} className="relative mb-2.5 text-xs">
-          <span className={`${dot} ${x.cleared_at ? 'border-gray-400 bg-white dark:bg-gray-900' : 'border-success-500 bg-success-500'}`} />
-          <b className={x.cleared_at ? 'text-gray-500 line-through dark:text-gray-400' : ''}>
-            {x.how === 'decided' ? 'Decided' : 'Confirmed'} {x.matched_end ? x.matched_end.name : 'not connected'}
-          </b>
-          {x.channel_map && x.channel_map.length > 1 && <span className="text-gray-500 dark:text-gray-400"> · ch {x.channel_map.map((p) => `${p.head.channel}→${p.tail.channel}`).join(', ')}</span>}
-          {/* Replaced by a later result, or cleared with none after it. */}
-          {x.cleared_at && (
-            <span className="text-gray-500 dark:text-gray-400">
-              {' · '}
-              {x.replaced_by_id ? 'replaced' : 'cleared'}
-              {x.cleared_by ? ` by ${who(x.cleared_by)}` : ''}
+      {shown.map(({ run: r, entry: x }) =>
+        r ? (
+          <div key={`r${r.run.id}`} className="relative mb-2.5 text-xs">
+            <span className={`${dot} bg-white dark:bg-gray-900 ${r.run.id === here ? 'border-brand-500' : 'border-gray-400'}`} />
+            <span className="font-semibold text-gray-700 dark:text-gray-200">
+              {r.outcome === 'matched' ? `Found ${r.matched_end?.name ?? ''}` : r.outcome === 'no_match' ? 'Found no head' : 'Could not tell'}
             </span>
-          )}
-          <div className="text-gray-500 dark:text-gray-400">
-            {at(x.decided_at)} · {who(x.user)}
-            {x.note ? ` · “${x.note}”` : ''} · {linkRun(x.from_run_id)}
+            {r.channel_pairs && r.channel_pairs.length > 0 && (
+              <span className="ml-1 inline-block align-middle">
+                <ChannelPairs pairs={r.channel_pairs} />
+              </span>
+            )}
+            {r.standing && <span className={r.standing === 'waiting' ? 'text-brand-600 dark:text-brand-300' : 'text-gray-500 dark:text-gray-400'}> · {RUN_STANDING[r.standing] ?? r.standing}</span>}
+            <div className="text-gray-500 dark:text-gray-400">
+              {when(r.run.finished_at)} · {who(r.run.user)}&apos;s run{r.run.id === here ? ' (this one)' : ''} · {linkRun(r.run.id)}
+            </div>
           </div>
-        </div>
-      ))}
-      {row.status === 'untested' && !entries.length && <p className="text-xs text-gray-500 dark:text-gray-400">No run yet.</p>}
+        ) : (
+          // A settled result; struck through in grey once replaced or cleared (still readable on a dark page).
+          <div key={`e${x!.id}`} className="relative mb-2.5 text-xs">
+            <span className={`${dot} ${x!.cleared_at ? 'border-gray-400 bg-white dark:bg-gray-900' : 'border-success-500 bg-success-500'}`} />
+            <b className={x!.cleared_at ? 'text-gray-500 line-through dark:text-gray-400' : ''}>
+              {x!.how === 'decided' ? 'Decided' : 'Confirmed'} {x!.matched_end ? x!.matched_end.name : 'not connected'}
+            </b>
+            {x!.channel_map && x!.channel_map.length > 1 && (
+              <span className="text-gray-500 dark:text-gray-400"> · ch {x!.channel_map.map((p) => `${p.head.channel}→${p.tail.channel}`).join(', ')}</span>
+            )}
+            {x!.cleared_at && (
+              <span className="text-gray-500 dark:text-gray-400">
+                {' · '}
+                {x!.replaced_by_id ? 'replaced' : 'cleared'}
+                {x!.cleared_by ? ` by ${who(x!.cleared_by)}` : ''}
+              </span>
+            )}
+            <div className="text-gray-500 dark:text-gray-400">
+              {when(x!.decided_at)} · {who(x!.user)}
+              {x!.note ? ` · “${x!.note}”` : ''} · {linkRun(x!.from_run_id)}
+            </div>
+          </div>
+        ),
+      )}
+      {items.length > 5 && (
+        <button type="button" className="cursor-pointer text-xs text-brand-600 hover:underline dark:text-brand-400" onClick={() => setAll(!all)}>
+          {all ? 'Show the newest 5' : `Show all ${items.length}`}
+        </button>
+      )}
     </div>
   );
 }
@@ -266,6 +335,7 @@ const STANDING_WORDS: Record<string, string> = {
  * choose between, the run itself, and whether it agrees with what stands now.
  */
 function ThisRun({ run, e, d, cableEnds }: { run: RunView; e: EndResult; d: ResultDetail; cableEnds: CableEnd[] }) {
+  const { user = '', site = '' } = useParams();
   const map = e.channel_map ?? [];
   const pairs = map.map((p) => [p.head.channel, p.tail.channel]);
   const amps = { head: {} as Record<number, number>, tail: {} as Record<number, number> };
@@ -295,6 +365,12 @@ function ThisRun({ run, e, d, cableEnds }: { run: RunView; e: EndResult; d: Resu
           </span>
         )}
         <span className="text-xs text-gray-500 dark:text-gray-400">{STANDING_WORDS[e.standing ?? ''] ?? ''}</span>
+        {/* Taken over: the newer run, where it is settled now. */}
+        {e.standing === 'outdated' && d.run_id && d.run_id !== run.id && (
+          <Link to={`${appBase(user, site)}/tails/${e.cable_end.id}?run=${d.run_id}`} className="text-xs text-brand-600 hover:underline dark:text-brand-400">
+            run {runShort(d.run_id)} ›
+          </Link>
+        )}
       </div>
       <div className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
         {when(run.queued_at)} · {who(run.user)}

@@ -264,6 +264,18 @@ export interface HistoryEntry {
   replaced_by_id: string | null;
 }
 
+/** GET …/results/{cable_end_id}/runs: a done run that recorded the end, and where it stands. */
+export interface EndRun {
+  run: { id: string; user: UserRef; finished_at: string };
+  outcome: 'matched' | 'inconclusive' | 'no_match';
+  matched_end: EndInfo | null;
+  channel_pairs: number[][] | null;
+  score: number | null;
+  reason: string | null;
+  margin: number | null;
+  standing: Standing | null;
+}
+
 export interface DecideBody {
   run_id: string;
   matched_end_id: string;
@@ -387,6 +399,8 @@ export function appApi(user: string) {
     results: (site: string, q: { user?: string } = {}) => call<ResultList>('GET', `${dom(site)}/results${query(q)}`),
     result: (site: string, end: string) => call<ResultDetail>('GET', res(site, end)),
     history: (site: string, end: string) => call<{ cable_end: EndInfo; entries: HistoryEntry[] }>('GET', `${res(site, end)}/history`),
+    endRuns: (site: string, end: string, q: { limit?: number; before?: string } = {}) =>
+      call<{ cable_end: EndInfo; runs: EndRun[] }>('GET', `${res(site, end)}/runs${query(q)}`),
     confirm: (site: string, end: string, body: { run_id: string; note?: string }) => call<ActionAnswer>('POST', `${res(site, end)}/confirm`, body),
     reject: (site: string, end: string, body: { run_id: string; note?: string }) => call<ActionAnswer>('POST', `${res(site, end)}/reject`, body),
     decide: (site: string, end: string, body: DecideBody) => call<ActionAnswer>('POST', `${res(site, end)}/decide`, body),

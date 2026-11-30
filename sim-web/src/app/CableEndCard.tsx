@@ -19,6 +19,7 @@ export function CableEndCard({
   user,
   status,
   issues = [],
+  live = false,
   action,
   selected = false,
   faded = false,
@@ -37,6 +38,8 @@ export function CableEndCard({
   status?: Status | null;
   /** The device's warnings: a ⚠ with them on hover. */
   issues?: Issue[];
+  /** Its device sends its current live now (watched): a LIVE tag by the currents. */
+  live?: boolean;
   /** Beside the name when no device is on it, e.g. "+ Install". */
   action?: React.ReactNode;
   selected?: boolean;
@@ -61,7 +64,6 @@ export function CableEndCard({
         <div className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">no device yet</div>
       </Tag>
     );
-  const mine = isMine(end, user);
   return (
     <Tag
       type={onClick ? 'button' : undefined}
@@ -75,26 +77,37 @@ export function CableEndCard({
         <b className="shrink-0 text-sm">{name}</b>
         {issues.length > 0 && <span className="text-warning-500">⚠</span>}
         <span className="ml-auto" />
-        {status && <StatusChip status={status} className="!px-1.5 !py-0 text-[10px]" />}
-        {mine && <MineTag />}
+        {/* Whose tail: always in the top right corner. */}
+        <OwnerTag end={end} user={user} />
       </div>
       <div className="px-2.5 pt-0.5 pb-1.5">
-        <EndInfoLine end={end} device={device} user={user} />
-        <Amps chans={end.channels.map((c) => ({ ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))} />
+        {/* Its device and CT; its status at the right of the same line. */}
+        <div className="flex items-center gap-1.5">
+          <EndInfoLine end={end} device={device} />
+          {status && <StatusChip status={status} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Amps chans={end.channels.map((c) => ({ ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))} />
+          {live && (
+            <span
+              title="Its current comes live now: a page is watching this device"
+              className="ml-auto inline-flex items-center gap-1 rounded-full bg-success-500/15 px-1.5 text-[9.5px] font-semibold text-success-700 dark:text-success-400"
+            >
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success-500" />
+              LIVE
+            </span>
+          )}
+        </div>
       </div>
     </Tag>
   );
 }
 
-/** A tail that is this user's own (theirs to run and settle). */
-export const isMine = (end: CableEnd | undefined, user: string) => !!end && end.side === 'tail' && !!end.user && end.user.id === user;
-
 /**
- * A cable end's second line, wherever it is drawn as a card: its device (a dot, green when online),
- * whose tail it is when not yours, and the CT model of its channels.
+ * A cable end's second line, wherever it is drawn as a card: its device (a dot, green when online)
+ * and the CT model of its channels (whose tail it is: the OwnerTag in the corner).
  */
-export function EndInfoLine({ end, device, user }: { end: CableEnd; device?: DeviceView; user: string }) {
-  const other = end.side === 'tail' && end.user && end.user.id !== user;
+export function EndInfoLine({ end, device }: { end: CableEnd; device?: DeviceView }) {
   const model = [...new Set(end.channels.map((c) => c.ct).filter(Boolean))].join(', ');
   return (
     <div
@@ -105,7 +118,6 @@ export function EndInfoLine({ end, device, user }: { end: CableEnd; device?: Dev
       <span className="truncate">
         {device?.name ?? end.device_id.slice(-5)}
         {device && !device.online && ' · offline'}
-        {other && ` · ${end.user?.name ?? end.user?.id}`}
         {/* The CT model chosen for its channels (one, as a rule). */}
         {model && (
           <>
@@ -139,18 +151,27 @@ function Amps({ chans }: { chans: { ch: number; a: number | null }[] }) {
   );
 }
 
-/** A tag in a tail's corner: it is yours (on your device; you run its tests and settle its results). */
-export function MineTag() {
+/**
+ * A tail's owner, in its card's top right corner: "You (Amy)" in the brand colour on your own tail,
+ * the owner's name on someone else's. Heads have no owner.
+ */
+export function OwnerTag({ end, user }: { end?: CableEnd; user: string }) {
+  if (!end || end.side !== 'tail' || !end.user) return null;
+  const mine = end.user.id === user;
+  const name = end.user.name ?? end.user.id;
   return (
     <span
-      title="Your tail: it is on your device, you run its tests and settle its results"
-      aria-label="Your tail"
-      className="inline-grid size-5 shrink-0 place-items-center rounded-full bg-brand-500/15 text-brand-600 dark:text-brand-300"
+      title={mine ? 'Your tail: on your device; you run its tests and settle its results' : `${name}'s tail: ${name} runs its tests and settles its results`}
+      className={[
+        'inline-flex max-w-[60%] shrink items-center gap-1 rounded-full px-1.5 py-px text-[10.5px] font-semibold',
+        mine ? 'bg-brand-500/15 text-brand-600 dark:text-brand-300' : 'bg-gray-500/15 text-gray-600 dark:text-gray-300',
+      ].join(' ')}
     >
-      <svg viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
+      <svg viewBox="0 0 16 16" className="size-3 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
         <circle cx="8" cy="5.5" r="2.5" />
         <path d="M3 14c.6-2.6 2.6-4 5-4s4.4 1.4 5 4" />
       </svg>
+      <span className="truncate">{mine ? `You (${name})` : name}</span>
     </span>
   );
 }

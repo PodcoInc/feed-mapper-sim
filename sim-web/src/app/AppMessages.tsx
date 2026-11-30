@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DeviceProgress, RunProgress, RunSummary } from '../api/app';
-import type { TraceEntry } from '../api/types';
 import { PHASE_COLOR } from './phases';
 import { runShort } from './results';
 import { useNow } from './UserBar';
-import { useSim } from '../context/SimContext';
+import { type SocketEntry, useSocketLog } from './socketLog';
 import { time } from '../trace/TraceDrawer';
 
 /** Sent every second or so: hidden unless asked for. */
@@ -102,39 +101,65 @@ function RunProgressCard({ run, progress }: { run: RunSummary; progress: RunProg
   );
 }
 
+/**
+ * What a message says in a word, beside its type: a run's state (in its phase's colour), a device
+ * going online or offline, a watch on or off, how many are queued.
+ */
+function Key({ e }: { e: SocketEntry }) {
+  const m = (e.msg ?? {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const chip = (text: string, color?: string) => (
+    <span
+      className="rounded-full px-1.5 text-[10.5px] font-semibold"
+      style={color ? { color, background: `${color}22` } : undefined}
+    >
+      {text}
+    </span>
+  );
+  switch (e.kind) {
+    case 'run':
+      return chip(String(m.run?.state ?? ''), PHASE_COLOR[m.run?.state as RunSummary['state']]);
+    case 'queue':
+      return chip(m.active_run ? 'running' : `${(m.queue ?? []).length} queued`);
+    case 'device':
+      return chip(String(m.change ?? ''), m.change === 'offline' ? '#f04438' : '#12b76a');
+    case 'watch':
+      return chip(m.on ? 'on' : 'off');
+    case 'watch_status':
+      return chip(String(m.state ?? ''), m.state === 'watching' ? '#12b76a' : undefined);
+    case 'ws_open':
+      return chip('connected', '#12b76a');
+    case 'ws_closed':
+      return chip('closed', '#98a2b3');
+    default:
+      return null;
+  }
+}
+
 /** One line for a message of the app's WebSocket (`/domains/{id}/events`): what changed. */
-function gist(e: TraceEntry): string {
+function gist(e: SocketEntry, name: (mac: string) => string): string {
   const m = (e.msg ?? {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   switch (e.kind) {
     case 'ws_open':
       return `connected ${e.path ?? ''}`;
-    case 'ws_closed': {
-      // The note is {by, code, reason}: who closed it, and why.
-      let n: { by?: string; code?: number; reason?: string } = {};
-      try {
-        n = JSON.parse(e.note ?? '{}');
-      } catch {
-        return `closed ${e.note ?? ''}`;
-      }
-      return `closed by ${n.by ?? '?'}${n.code ? ` (${n.code}${n.reason ? ` ${n.reason}` : ''})` : ''}`;
-    }
+    case 'ws_closed':
+      return `closed (${e.note ?? ''})`;
     case 'run': {
       const devs = (m.progress?.devices ?? []) as DeviceProgress[];
       const steps = devs.length ? ` · ${devs.map((d) => `${d.name ?? d.device_id.slice(-5)} ${step(d)}`).join(', ')}` : '';
-      return `run ${runShort(String(m.run?.id ?? ''))} ${m.run?.state ?? ''}${m.run?.failure_reason ? ` (${m.run.failure_reason})` : ''}${steps}`;
+      return `run ${runShort(String(m.run?.id ?? ''))}${m.run?.failure_reason ? ` (${m.run.failure_reason})` : ''}${steps}`;
     }
     case 'queue':
       return `${(m.queue ?? []).length} queued${m.active_run ? ` · running: ${m.active_run.user?.name ?? m.active_run.user?.id}` : ' · none running'}`;
     case 'device':
-      return `${m.device?.name ?? m.device?.device_id ?? ''} ${m.change ?? ''}`;
+      return `${m.device?.name ?? name(m.device?.device_id ?? '')} ${m.change ?? ''}`;
     case 'warnings':
       return `${(m.warnings ?? []).length} warning${(m.warnings ?? []).length === 1 ? '' : 's'}${(m.warnings ?? []).length ? `: ${(m.warnings as { kind: string }[]).map((w) => w.kind).join(', ')}` : ''}`;
     case 'watch_status':
-      return `${m.device_id} ${m.state}${m.reason ? ` (${m.reason})` : ''}`;
+      return `${name(m.device_id)} ${m.state}${m.reason ? ` (${m.reason})` : ''}`;
     case 'watch':
-      return `${m.device_id} ${m.on ? 'on' : 'off'}`;
+      return `${name(m.device_id)} ${m.on ? 'on' : 'off'}`;
     case 'live':
-      return `${m.device_id} · ${m.count} samples`;
+      return `${name(m.device_id)} · ${m.count} samples`;
     default: {
       const rest = Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'type'));
       const s = JSON.stringify(rest);
@@ -150,22 +175,22 @@ function gist(e: TraceEntry): string {
  * log (HTTP and devices too).
  */
 export function AppMessages({ user, site, open, setOpen }: { user: string; site?: string; open: boolean; setOpen: (open: boolean) => void }) {
-  const { entries, traceConnected } = useSim();
+  // This tab's socket only (not the user's other tabs or browsers).
+  const { entries, names } = useSocketLog();
+  const name = (mac: string) => names[mac] ?? mac;
   const [frequent, setFrequent] = useState(false);
   const [openSeq, setOpenSeq] = useState<number | null>(null);
-  const ws = useMemo(() => entries.filter((e) => e.source === 'app' && e.kind !== 'http' && (!e.user || e.user === user)), [entries, user]);
-  // A socket closing is logged from both ends at once: one row for it.
-  const shown = useMemo(
-    () =>
-      ws
-        .filter((e) => frequent || !FREQUENT.has(e.kind))
-        .filter((e, i, all) => !(e.kind === 'ws_closed' && all[i - 1]?.kind === 'ws_closed' && Date.parse(e.t) - Date.parse(all[i - 1].t) < 1000))
-        .slice(-SHOWN),
-    [ws, frequent],
-  );
+  const ws = entries;
+  const shown = useMemo(() => ws.filter((e) => frequent || !FREQUENT.has(e.kind)).slice(-SHOWN), [ws, frequent]);
+  // The devices sending their current now: each one's latest watch status is watching.
+  const watching = useMemo(() => {
+    const at = new Map<string, SocketEntry>();
+    for (const e of ws) if (e.kind === 'watch_status' && e.msg) at.set(String(e.msg.device_id), e);
+    return [...at.entries()].filter(([, e]) => e.msg?.state === 'watching').map(([mac, e]) => ({ mac, since: e.t }));
+  }, [ws]);
   // Whether the app's socket is open now: its last open or close.
   const last = [...ws].reverse().find((e) => e.kind === 'ws_open' || e.kind === 'ws_closed');
-  const connected = traceConnected && last?.kind === 'ws_open';
+  const connected = last?.kind === 'ws_open';
   // New since the panel was last open.
   const [seen, setSeen] = useState(0);
   const unseen = shown.filter((e) => e.seq > seen).length;
@@ -217,7 +242,7 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
         <aside className="fixed top-14 right-0 bottom-0 z-30 flex w-[420px] max-w-full flex-col border-l border-violet-300 bg-white shadow-[-4px_0_12px_rgba(0,0,0,0.08)] dark:border-violet-500/40 dark:bg-gray-900">
           <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-2.5 text-sm dark:border-gray-800">
             <b className="text-violet-700 dark:text-violet-300">Messages</b>
-            <span className="truncate text-xs text-gray-500 dark:text-gray-400">app ↔ server · WebSocket · {user}</span>
+            <span className="truncate text-xs text-gray-500 dark:text-gray-400">app ↔ server · WebSocket · this tab · {user}</span>
             <button
               type="button"
               className="ml-auto cursor-pointer px-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
@@ -228,8 +253,25 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
             </button>
           </div>
           {lastRun && <RunProgressCard run={lastRun.run} progress={lastRun.progress} />}
+          {/* Which devices send their current now (a page watching them, e.g. Install). */}
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-gray-100 px-4 py-2 text-xs dark:border-gray-800">
+            <b className="text-gray-700 dark:text-gray-200">Watching</b>
+            {watching.length === 0 ? (
+              <span className="text-gray-500 dark:text-gray-400">no device</span>
+            ) : (
+              watching.map((w) => (
+                <span key={w.mac} title={w.mac} className="inline-flex items-center gap-1 rounded-full bg-success-500/15 px-2 py-0.5 text-success-700 dark:text-success-400">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success-500" />
+                  {name(w.mac)}
+                  <span className="text-gray-500 dark:text-gray-400">since {time(w.since).slice(0, 8)}</span>
+                </span>
+              ))
+            )}
+          </div>
           <div className="flex items-center gap-2 px-4 pt-2 text-xs text-gray-500 dark:text-gray-400">
-            <span>{shown.length} messages · newest first</span>
+            <span>
+              {shown.length} messages · newest first · ↓ from the server · ↑ from the app
+            </span>
             <label className="ml-auto flex cursor-pointer items-center gap-1">
               <input type="checkbox" checked={frequent} onChange={(e) => setFrequent(e.target.checked)} />
               live readings
@@ -243,10 +285,16 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
                 <button type="button" className="w-full cursor-pointer text-left" onClick={() => setOpenSeq(openSeq === e.seq ? null : e.seq)}>
                   <div className="flex items-baseline gap-2">
                     <span className="shrink-0 text-gray-400">{time(e.t)}</span>
-                    <span className="shrink-0 text-gray-500 dark:text-gray-400">{e.dir === 'in' ? '↓ server' : e.dir === 'out' ? '↑ app' : '·'}</span>
+                    <span
+                      className="shrink-0 text-gray-500 dark:text-gray-400"
+                      title={e.dir === 'in' ? 'From the server' : e.dir === 'out' ? 'From the app' : 'The connection'}
+                    >
+                      {e.dir === 'in' ? '↓' : e.dir === 'out' ? '↑' : '·'}
+                    </span>
                     <span className="shrink-0 font-semibold text-violet-700 dark:text-violet-300">{e.kind}</span>
+                    <Key e={e} />
                   </div>
-                  <div className="break-words text-gray-700 dark:text-gray-200">{gist(e)}</div>
+                  <div className="break-words text-gray-700 dark:text-gray-200">{gist(e, name)}</div>
                 </button>
                 {openSeq === e.seq && e.msg && (
                   <pre className="mt-1 overflow-x-auto rounded bg-gray-50 p-2 text-[11px] whitespace-pre-wrap text-gray-700 dark:bg-white/5 dark:text-gray-200">

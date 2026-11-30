@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { appApi, AppError, type DomainState, type RunProgress, type RunSummary, type ServerMessage, type WatchState } from '../api/app';
 import { sim } from '../api/client';
+import { socketLog } from './socketLog';
 
 /** Live sets kept per watched device (5 a second: about 20 s). */
 const LIVE_KEEP = 100;
@@ -77,6 +78,7 @@ export function useDomain(user: string, site: string) {
     try {
       const s = await api.domain(site);
       setState(s);
+      socketLog.setNames(s.devices);
       setLoadError(null);
       return s;
     } catch (e) {
@@ -96,7 +98,8 @@ export function useDomain(user: string, site: string) {
     ws.current = sock;
     sock.onopen = () => {
       setConn({ kind: 'open' });
-      for (const mac of wanted.current) sock.send(JSON.stringify({ type: 'watch', device_id: mac, on: true }));
+      socketLog.add({ dir: 'conn', kind: 'ws_open', path: `/domains/${site}/events` });
+      for (const mac of wanted.current) send(sock, { type: 'watch', device_id: mac, on: true });
       void reload().then((s) => {
         loaded = true;
         for (const m of pending) apply(m);
@@ -119,10 +122,12 @@ export function useDomain(user: string, site: string) {
       } catch {
         return;
       }
+      socketLog.add({ dir: 'in', kind: m.type, msg: m as unknown as Record<string, unknown> });
       if (loaded) apply(m);
       else pending.push(m);
     };
     sock.onclose = (ev) => {
+      socketLog.add({ dir: 'conn', kind: 'ws_closed', note: `${ev.code}${ev.reason ? ` ${ev.reason}` : ''}` });
       if (closed) return;
       const code = ev.code;
       const reason = ev.reason;
@@ -167,7 +172,7 @@ export function useDomain(user: string, site: string) {
     if (on) wanted.current.add(mac);
     else wanted.current.delete(mac);
     const sock = ws.current;
-    if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: 'watch', device_id: mac, on }));
+    if (sock && sock.readyState === WebSocket.OPEN) send(sock, { type: 'watch', device_id: mac, on });
     if (!on) setLive((l) => {
       const n = new Map(l);
       n.delete(mac);
@@ -178,4 +183,10 @@ export function useDomain(user: string, site: string) {
   const reconnect = useCallback(() => setAttempt((a) => a + 1), []);
 
   return { api, conn, state, loadError, reload, run, setRun, watches, live, watch, reconnect };
+}
+
+/** Sends a message on the site's socket, and logs it for the messages dock. */
+function send(sock: WebSocket, m: Record<string, unknown>) {
+  sock.send(JSON.stringify(m));
+  socketLog.add({ dir: 'out', kind: String(m.type), msg: m });
 }

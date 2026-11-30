@@ -131,6 +131,7 @@ export default function SitePage() {
           ends={ends.filter((e) => show === 'all' || (show === 'in' ? !!e.end : !e.end))}
           devices={state?.devices ?? []}
           warnings={state?.warnings ?? []}
+          watching={[...d.watches.entries()].filter(([, w]) => w.state === 'watching').map(([mac]) => mac)}
           results={results}
           user={user}
           onOpen={(e) =>
@@ -182,6 +183,7 @@ function SiteBoard({
   ends,
   devices,
   warnings,
+  watching,
   results,
   user,
   onOpen,
@@ -189,6 +191,8 @@ function SiteBoard({
   ends: BoardEnd[];
   devices: DeviceView[];
   warnings: Issue[];
+  /** Devices sending their current live now (a watch on). */
+  watching: string[];
   results: ResultRow[];
   user: string;
   onOpen: (e: BoardEnd) => void;
@@ -238,6 +242,7 @@ function SiteBoard({
         // A tail with no line to a head: its status (cannot tell, no head, not connected).
         status={r && (r.status === 'inconclusive' || r.status === 'no_match') ? statusOfEnd(r.status, r.how) : null}
         issues={warnings.filter((w) => w.device_id && w.device_id === e.end?.device_id)}
+        live={!!e.end && watching.includes(e.end.device_id)}
         action={
           <span className="rounded-full border-[1.5px] border-brand-500 px-2 text-[11px] font-semibold text-brand-600 dark:text-brand-400">+ Install</span>
         }

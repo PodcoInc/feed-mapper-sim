@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { EndInfoLine, isMine, MineTag } from './CableEndCard';
+import { EndInfoLine, OwnerTag } from './CableEndCard';
 import { useSite } from './SiteLayout';
 import { type AppApi, AppError, type CableEnd, type ChannelPair, type EndInfo, type EndResult, type PriorResult, type ResultDetail } from '../api/app';
 import { Button, inputClass } from '../components/ui';
@@ -341,9 +341,10 @@ export function TailCard({
       )}
 
       {waiting && replaceIds.length > 0 && (
-        <p className="mt-2 text-xs text-warning-700 dark:text-warning-400">
+        // The same as now: nothing changes, so plain grey; a different answer replaces something: amber.
+        <p className={['mt-2 text-xs', same ? 'text-gray-500 dark:text-gray-400' : 'text-warning-700 dark:text-warning-400'].join(' ')}>
           {same
-            ? 'Same as now: confirming keeps it, from this run.'
+            ? 'The same as what stands now: confirm it to record it from this run.'
             : `Confirming replaces ${[...(now ? [`${who(now.user)}'s result of ${when(now.decided_at)}`] : []), ...others.map((r) => `${who(r.user)}'s ${r.cable_end.name} ↔ ${r.matched_end?.name ?? 'not connected'}`)].join(' and ')}.`}
         </p>
       )}
@@ -390,7 +391,7 @@ export function TailCard({
                 </Button>
               )}
               <Button className="flex-1" loading={busy === id} disabled={!note || (decidable && !pick)} onClick={replace}>
-                {same ? '✓ Keep it' : '✓ Replace with this'}
+                {same ? `✓ Confirm ${newHead ? (e.matched_end?.id === newHead ? e.matched_end.name : headName(newHead)) : 'not connected'}` : '✓ Replace with this'}
               </Button>
             </>
           ) : e.outcome === 'matched' ? (
@@ -630,7 +631,7 @@ export function Wiring({
           </div>
           {head && (
             <div className="px-2 pb-0.5">
-              <EndInfoLine end={head} device={devOf(head)} user={user} />
+              <EndInfoLine end={head} device={devOf(head)} />
             </div>
           )}
           {headChs.map((h) => row('h', h, amps.head[h], editable ? () => setSel(sel === h ? null : h) : undefined, sel === h))}
@@ -645,15 +646,12 @@ export function Wiring({
         <div className="flex items-center gap-1 px-2 pb-0.5 text-[13px] font-bold">
           <TailIcon />
           <span className="truncate">{tailName}</span>
-          {isMine(tail, user) && (
-            <span className="ml-auto">
-              <MineTag />
-            </span>
-          )}
+          <span className="ml-auto" />
+          <OwnerTag end={tail} user={user} />
         </div>
         {tail && (
           <div className="px-2 pb-0.5">
-            <EndInfoLine end={tail} device={devOf(tail)} user={user} />
+            <EndInfoLine end={tail} device={devOf(tail)} />
           </div>
         )}
         {tailChs.map((t) => row('t', t, amps.tail[t], editable && sel !== null ? () => tapTail(t) : undefined))}

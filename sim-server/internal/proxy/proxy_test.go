@@ -25,6 +25,7 @@ func TestAllowed(t *testing.T) {
 		{"GET", "domains/SITE-1"},
 		{"GET", "domains/SITE-1/runs/abc"},
 		{"GET", "domains/SITE-1/results/x/history"},
+		{"GET", "domains/SITE-1/results/x/runs"},
 		{"GET", "devices"},
 		{"GET", "ct-types"},
 		{"PUT", "devices/02-53-49-00-00-01/assignment"},

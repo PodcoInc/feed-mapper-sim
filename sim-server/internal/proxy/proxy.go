@@ -61,6 +61,7 @@ var routes = []route{
 	r(http.MethodGet, "domains/*/results"),
 	r(http.MethodGet, "domains/*/results/*"),
 	r(http.MethodGet, "domains/*/results/*/history"),
+	r(http.MethodGet, "domains/*/results/*/runs"),
 	r(http.MethodGet, "devices"),
 	r(http.MethodGet, "devices/*"),
 	r(http.MethodGet, "devices/*/assignment"),
