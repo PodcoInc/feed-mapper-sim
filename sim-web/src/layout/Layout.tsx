@@ -120,6 +120,22 @@ export function Layout() {
               </Icon>
               <span className={`whitespace-nowrap ${short}`}>Open the app →</span>
             </Link>
+            {/* The portal. Everyone sees it for now; later only admins will. */}
+            {me?.portal_url && (
+              <a
+                href={`${me.portal_url.replace(/\/$/, '')}/`}
+                target="_blank"
+                rel="noreferrer"
+                className={`menu-item menu-item-inactive ${folded ? 'lg:justify-center lg:px-0' : ''}`}
+                title="The Feed Portal: the sites, runs and results on the mapper-server"
+              >
+                <Icon>
+                  <rect x="3" y="4" width="18" height="14" rx="2" />
+                  <path d="M8 21h8M12 18v3" />
+                </Icon>
+                <span className={`whitespace-nowrap ${short}`}>Open the portal ↗</span>
+              </a>
+            )}
           </div>
         )}
       </aside>
