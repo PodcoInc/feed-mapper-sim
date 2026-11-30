@@ -10,7 +10,7 @@ import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
 import { statusOfEnd } from '../../app/StatusChip';
-import { CableEndCard, CableLines, ColumnTitle, LineLegend, measureBoard } from '../../app/CableEndCard';
+import { CableEndCard, CableLines, ColumnTitle, fillPairs, LineLegend, linkedChannels, measureBoard } from '../../app/CableEndCard';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
@@ -204,8 +204,10 @@ function SiteBoard({
   const lines = tails.flatMap((t) => {
     const r = rowOf.get(t.id);
     if (!r?.matched_end || (r.status !== 'matched' && r.status !== 'suggested' && r.status !== 'conflict')) return [];
-    return [{ head: r.matched_end.external_id, tail: t.id, status: statusOfEnd(r.status, r.how), pairs: r.channel_pairs }];
+    const h = heads.find((x) => x.id === r.matched_end!.external_id);
+    return [{ head: r.matched_end.external_id, tail: t.id, status: statusOfEnd(r.status, r.how), pairs: fillPairs(r.channel_pairs, h?.end?.channels, t.end?.channels) }];
   });
+  const linked = linkedChannels(lines);
   const boardRef = useRef<HTMLDivElement>(null);
   const [geo, setGeo] = useState<{ w: number; h: number; at: Map<string, DOMRect> }>({ w: 0, h: 0, at: new Map() });
   const measure = useCallback(() => {
@@ -238,6 +240,7 @@ function SiteBoard({
         status={r && (r.status === 'inconclusive' || r.status === 'no_match') ? statusOfEnd(r.status, r.how) : null}
         issues={warnings.filter((w) => w.device_id && w.device_id === e.end?.device_id)}
         live={!!e.end && watching.includes(e.end.device_id)}
+        linked={linked.get(e.id)}
         action={
           <span className="rounded-full border-[1.5px] border-brand-500 px-2 text-[11px] font-semibold text-brand-600 dark:text-brand-400">+ Install</span>
         }

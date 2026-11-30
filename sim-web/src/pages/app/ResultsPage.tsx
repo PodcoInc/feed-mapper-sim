@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { appApi, appErrorText, type CableEnd, type DeviceView, type EndStatus, type ResultRow } from '../../api/app';
-import { CableEndCard, CableLines, ColumnTitle, EndPill, EndWire, LineLegend, measureBoard, OwnerTag } from '../../app/CableEndCard';
+import { CableEndCard, CableLines, ColumnTitle, EndPill, EndWire, fillPairs, LineLegend, linkedChannels, measureBoard, OwnerTag } from '../../app/CableEndCard';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { useSite } from '../../app/SiteLayout';
 import { appBase, runShort, when, who } from '../../app/results';
@@ -181,13 +181,16 @@ function Board({
 
   const end = (id: string) => cableEnds.find((c) => c.id === id);
   const dev = (id: string) => devices.find((d) => d.device_id === end(id)?.device_id);
-  const lines = tails.flatMap((t) => (t.matched_end && LINE[t.status] ? [{ t, head: t.matched_end.id }] : []));
+  const lines = tails.flatMap((t) =>
+    t.matched_end && LINE[t.status] ? [{ t, head: t.matched_end.id, pairs: fillPairs(t.channel_pairs, end(t.matched_end.id)?.channels, end(t.cable_end.id)?.channels) }] : [],
+  );
+  const linked = linkedChannels(lines.map(({ t, head, pairs }) => ({ head, tail: t.cable_end.id, pairs })));
   return (
     <div>
       <div ref={ref} className="relative grid grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)]">
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
-          {lines.map(({ t, head }) => (
-            <CableLines key={t.cable_end.id} at={geo.at} head={head} tail={t.cable_end.id} pairs={t.channel_pairs} status={statusOfEnd(t.status, t.how)} />
+          {lines.map(({ t, head, pairs }) => (
+            <CableLines key={t.cable_end.id} at={geo.at} head={head} tail={t.cable_end.id} pairs={pairs} status={statusOfEnd(t.status, t.how)} />
           ))}
         </svg>
         <div>
@@ -201,6 +204,7 @@ function Board({
               end={end(r.cable_end.id)}
               device={dev(r.cable_end.id)}
               user={user}
+              linked={linked.get(r.cable_end.id)}
             />
           ))}
         </div>
@@ -216,6 +220,7 @@ function Board({
               end={end(r.cable_end.id)}
               device={dev(r.cable_end.id)}
               user={user}
+              linked={linked.get(r.cable_end.id)}
               status={statusOfEnd(r.status, r.how)}
               selected={selected === r.cable_end.id}
               faded={r.status === 'untested'}

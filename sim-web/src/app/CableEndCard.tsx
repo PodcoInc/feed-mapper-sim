@@ -20,6 +20,7 @@ export function CableEndCard({
   status,
   issues = [],
   live = false,
+  linked = [],
   action,
   selected = false,
   faded = false,
@@ -40,6 +41,8 @@ export function CableEndCard({
   issues?: Issue[];
   /** Its device sends its current live now (watched): a LIVE tag by the currents. */
   live?: boolean;
+  /** Its channels with a line drawn to them: their ports are filled. */
+  linked?: number[];
   /** Beside the name when no device is on it, e.g. "+ Install". */
   action?: React.ReactNode;
   selected?: boolean;
@@ -70,7 +73,7 @@ export function CableEndCard({
       data-end={id}
       onClick={onClick}
       title={issues.map((w) => `${w.kind}${w.channels ? ` ch${w.channels.join(',')}` : ''}`).join('\n') || undefined}
-      className={`${look} overflow-hidden ${endBox(side)}`}
+      className={`${look} ${endBox(side)}`}
     >
       <div className="flex items-center gap-1.5 px-2.5 pt-1.5">
         {side === 'head' ? <HeadIcon /> : <TailIcon />}
@@ -87,7 +90,12 @@ export function CableEndCard({
           {status && <StatusChip status={status} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />}
         </div>
         <div className="flex items-start gap-1.5">
-          <Amps id={id} chans={end.channels.map((c) => ({ ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))} />
+          <Amps
+            id={id}
+            side={side}
+            linked={linked}
+            chans={end.channels.map((c) => ({ ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))}
+          />
           {live && (
             <span
               title="Its current comes live now: a page is watching this device"
@@ -131,21 +139,55 @@ export function EndInfoLine({ end, device }: { end: CableEnd; device?: DeviceVie
 }
 
 /**
- * Each channel on a row of its own, as the wiring draws them: a dot in its colour, its name and its
- * current. As many rows as the cable end has wires.
+ * Each channel on a row of its own, as the wiring draws them: its name and current, and its port on
+ * the card's edge facing the other side (a head's right, a tail's left), a ring in the channel's
+ * colour where its line is drawn to; filled when a line is drawn. As many rows as the cable end has
+ * wires.
  */
-function Amps({ id, chans }: { id: string; chans: { ch: number; a: number | null }[] }) {
+function Amps({ id, side, linked, chans }: { id: string; side: 'head' | 'tail'; linked: number[]; chans: { ch: number; a: number | null }[] }) {
+  // Out past the padding (10px) and the border (1.5px), centred on the card's edge.
+  const edge = 'calc(-0.625rem - 1.5px - 6px)';
   return (
     <div className="mt-0.5 min-w-0 flex-1 font-mono text-[11px]">
-      {chans.map((c) => (
-        <div key={c.ch} data-ch={`${id}|${c.ch}`} className="flex h-5 items-center gap-1.5">
-          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: chColor(c.ch) }} />
-          <span className="text-gray-700 dark:text-gray-200">ch{c.ch}</span>
-          <span className="ml-auto text-gray-800 dark:text-gray-100">{c.a === null ? '—' : `${c.a.toFixed(1)} A`}</span>
-        </div>
-      ))}
+      {chans.map((c) => {
+        const on = linked.includes(c.ch);
+        return (
+          <div key={c.ch} className="relative flex h-5 items-center gap-1.5">
+            <span
+              data-ch={`${id}|${c.ch}`}
+              className="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-[2.5px] bg-white dark:bg-gray-900"
+              style={{ borderColor: chColor(c.ch), [side === 'head' ? 'right' : 'left']: edge, ...(on ? { background: chColor(c.ch) } : {}) }}
+            />
+            <span className="font-semibold" style={{ color: chColor(c.ch) }}>
+              ch{c.ch}
+            </span>
+            <span className="ml-auto text-gray-800 dark:text-gray-100">{c.a === null ? '—' : `${c.a.toFixed(1)} A`}</span>
+          </div>
+        );
+      })}
     </div>
   );
+}
+
+/**
+ * A line's channel pairs; when the result has none (e.g. confirmed without a run's channel map) and
+ * each end has a single channel, the one pair there can be, so the line still joins the two ports.
+ */
+export function fillPairs(pairs: number[][] | null, head?: { channel: number }[], tail?: { channel: number }[]): number[][] | null {
+  if (pairs?.length) return pairs;
+  return head?.length === 1 && tail?.length === 1 ? [[head[0].channel, tail[0].channel]] : null;
+}
+
+/** Each cable end's channels with a line drawn to them, from the lines of a board. */
+export function linkedChannels(lines: { head: string; tail: string; pairs: number[][] | null }[]): Map<string, number[]> {
+  const m = new Map<string, number[]>();
+  const add = (id: string, ch: number) => m.set(id, [...(m.get(id) ?? []), ch]);
+  for (const l of lines)
+    for (const [h, t] of l.pairs ?? []) {
+      add(l.head, h);
+      add(l.tail, t);
+    }
+  return m;
 }
 
 /**
@@ -263,7 +305,7 @@ export function CableLines({ at, head, tail, pairs, status }: { at: Map<string, 
   const t = at.get(tail);
   if (!h || !t) return null;
   const dash = status === 'to_confirm' ? '5 4' : undefined;
-  const path = (y1: number, y2: number) => `M${h.right},${y1} C${h.right + 30},${y1} ${t.left - 30},${y2} ${t.left},${y2}`;
+  const path = (y1: number, y2: number, x1 = h.right, x2 = t.left) => `M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`;
   const rows = (pairs ?? []).map(([hc, tc]) => ({ hc, a: at.get(`${head}|${hc}`), b: at.get(`${tail}|${tc}`) }));
   if (!rows.length || rows.some((r) => !r.a || !r.b))
     return <path d={path(h.top + h.height / 2, t.top + t.height / 2)} fill="none" stroke={STATUS[status].color} strokeWidth={2.5} strokeDasharray={dash} />;
@@ -272,7 +314,7 @@ export function CableLines({ at, head, tail, pairs, status }: { at: Map<string, 
       {rows.map(({ hc, a, b }) => (
         <path
           key={hc}
-          d={path(a!.top + a!.height / 2, b!.top + b!.height / 2)}
+          d={path(a!.top + a!.height / 2, b!.top + b!.height / 2, a!.left + a!.width / 2, b!.left + b!.width / 2)}
           fill="none"
           stroke={status === 'conflict' ? STATUS.conflict.color : chColor(hc)}
           strokeWidth={2.2}

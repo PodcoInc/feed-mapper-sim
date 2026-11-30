@@ -275,7 +275,8 @@ function ThisRun({ run, e, d, cableEnds }: { run: RunView; e: EndResult; d: Resu
         {e.standing === 'waiting' ? (
           <StatusChip status={statusOfOutcome(e.outcome, e.reason)} className="!px-2 !py-0 text-[11px]" />
         ) : e.standing === 'confirmed' || e.standing === 'decided' ? (
-          <StatusChip status={e.matched_end ? 'matched' : 'not_connected'} detail={e.standing} className="!px-2 !py-0 text-[11px]" />
+          // Settled from this run: what it was settled as (a run that could not tell may be decided to a head).
+          <StatusChip status={(now?.matched_end ?? e.matched_end) ? 'matched' : 'not_connected'} detail={e.standing} className="!px-2 !py-0 text-[11px]" />
         ) : (
           <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
             {e.outcome === 'matched' ? `found ${e.matched_end?.name ?? ''}` : e.outcome === 'no_match' ? 'found no head' : 'could not tell'} ·

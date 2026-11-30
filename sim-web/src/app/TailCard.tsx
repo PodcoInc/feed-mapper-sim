@@ -571,20 +571,29 @@ export function Wiring({
     onChange(pairs.map(([h, x]) => (h === sel ? [h, t] : x === t && from !== undefined ? [h, from] : [h, x])));
     setSel(null);
   };
+  // A channel's row: its name and current, and its port on the card's edge facing the other card
+  // (a ring in its colour, filled when a line is drawn to it), as on the Map's cards.
+  const linked = (side: 'h' | 't', ch: number) => !!pairs?.some(([h, t]) => (side === 'h' ? h : t) === ch);
   const row = (side: 'h' | 't', ch: number, a: number | undefined, onClick?: () => void, on = false) => (
     <div
       key={ch}
-      data-ch={`${side}${ch}`}
       onClick={onClick}
       className={[
-        // Laid out the same on both sides (dot, name, current), as the cards on the Map.
-        'flex h-6 items-center gap-1.5 rounded-md px-2 font-mono text-[11px]',
+        // Laid out the same on both sides (name, current), as the cards on the Map.
+        'relative flex h-6 items-center gap-1.5 rounded-md px-2 font-mono text-[11px]',
         onClick ? 'cursor-pointer hover:bg-brand-500/10' : '',
         on ? 'bg-brand-500/25' : '',
       ].join(' ')}
     >
-      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: chColor(ch) }} />
-      ch{ch}
+      <span
+        data-ch={`${side}${ch}`}
+        className="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-[2.5px] bg-white dark:bg-gray-900"
+        // Centred on the card's edge: out past its border (1.5px).
+        style={{ borderColor: chColor(ch), [side === 'h' ? 'right' : 'left']: 'calc(-1.5px - 6px)', ...(linked(side, ch) ? { background: chColor(ch) } : {}) }}
+      />
+      <span className="font-semibold" style={{ color: chColor(ch) }}>
+        ch{ch}
+      </span>
       {a !== undefined && <span className="ml-auto text-gray-500 dark:text-gray-400">{a.toFixed(1)} A</span>}
     </div>
   );
@@ -598,16 +607,17 @@ export function Wiring({
               if (!a || !b) return null;
               const y1 = a.top + a.height / 2;
               const y2 = b.top + b.height / 2;
-              const x1 = a.right + 1;
-              const x2 = b.left - 1;
+              // From port centre to port centre.
+              const x1 = a.left + a.width / 2;
+              const x2 = b.left + b.width / 2;
               const mx = (x1 + x2) / 2;
               return (
                 <g key={h}>
                   <path d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} fill="none" stroke={chColor(h)} strokeWidth={2.5} strokeDasharray={dashed ? '5 4' : undefined} />
                   {flags.includes(h) && (
                     <>
-                      <circle cx={x2 - 12} cy={y2} r={7} className="fill-white dark:fill-gray-900" stroke="var(--color-warning-500)" strokeWidth={1.5} />
-                      <text x={x2 - 12} y={y2 + 3.5} textAnchor="middle" fontSize={10} fontWeight={700} fill="var(--color-warning-500)">
+                      <circle cx={x2 - 18} cy={y2} r={7} className="fill-white dark:fill-gray-900" stroke="var(--color-warning-500)" strokeWidth={1.5} />
+                      <text x={x2 - 18} y={y2 + 3.5} textAnchor="middle" fontSize={10} fontWeight={700} fill="var(--color-warning-500)">
                         !
                       </text>
                     </>
@@ -620,7 +630,7 @@ export function Wiring({
               const a = geo.at.get('none');
               if (!a || !b) return null;
               const y = b.top + b.height / 2;
-              return <path key={t} d={`M${a.right + 1},${y} H${b.left - 1}`} fill="none" stroke="var(--color-gray-400)" strokeWidth={2} strokeDasharray="2 4" />;
+              return <path key={t} d={`M${a.right + 1},${y} H${b.left + b.width / 2}`} fill="none" stroke="var(--color-gray-400)" strokeWidth={2} strokeDasharray="2 4" />;
             })}
       </svg>
       {headName ? (
