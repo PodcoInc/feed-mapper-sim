@@ -152,7 +152,7 @@ function Amps({ id, chans }: { id: string; chans: { ch: number; a: number | null
  * A tail's owner, in its card's top right corner: "You (Amy)" in the brand colour on your own tail,
  * the owner's name on someone else's. Heads have no owner.
  */
-export function OwnerTag({ end, user }: { end?: CableEnd; user: string }) {
+export function OwnerTag({ end, user }: { end?: Pick<CableEnd, 'side' | 'user'>; user: string }) {
   if (!end || end.side !== 'tail' || !end.user) return null;
   const mine = end.user.id === user;
   const name = end.user.name ?? end.user.id;
@@ -182,7 +182,7 @@ export function LineLegend({ extra }: { extra?: string }) {
       <span>
         <span style={{ color: STATUS.conflict.color }}>━</span> conflict
       </span>
-      <span>a line a channel, in its colour</span>
+      <span>a line a channel, in its colour · cards: live current</span>
       {extra && <span>{extra}</span>}
     </div>
   );
@@ -208,6 +208,15 @@ export function EndPill({ side, name, unsure = false }: { side: 'head' | 'tail';
       <span className="truncate">{name}</span>
     </span>
   );
+}
+
+/**
+ * The short line between a head and a tail in a line of text (head left, tail right, as on the board):
+ * in its status colour; solid when settled, dashed while it waits, dotted when there is no head.
+ */
+export function EndWire({ status, className = 'w-5' }: { status: Status; className?: string }) {
+  const style = status === 'matched' || status === 'conflict' ? 'solid' : status === 'to_confirm' || status === 'cannot_tell' || status === 'phases_unclear' ? 'dashed' : 'dotted';
+  return <span className={`${className} shrink-0 border-t-2`} style={{ borderColor: STATUS[status].color, borderStyle: style }} />;
 }
 
 /** Where the cards and their channel rows are on a board, measured: `end id` and `end id|channel`. */

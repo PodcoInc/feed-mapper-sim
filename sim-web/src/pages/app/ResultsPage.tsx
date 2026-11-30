@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { appApi, appErrorText, type CableEnd, type DeviceView, type EndStatus, type ResultRow } from '../../api/app';
-import { CableEndCard, CableLines, LineLegend, measureBoard } from '../../app/CableEndCard';
+import { CableEndCard, CableLines, EndPill, LineLegend, EndWire, measureBoard, OwnerTag } from '../../app/CableEndCard';
+import { ChannelPairs } from '../../app/ChannelPairs';
 import { useSite } from '../../app/SiteLayout';
-import { appBase } from '../../app/results';
+import { appBase, runShort, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
-import { STATUS, statusOfEnd } from '../../app/StatusChip';
+import { STATUS, StatusChip, statusOfEnd } from '../../app/StatusChip';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner, Toggle } from '../../components/ui';
 
@@ -39,7 +40,8 @@ export default function ResultsPage() {
   const [cableEnds, setCableEnds] = useState<CableEnd[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [only, setOnly] = useState<EndStatus | null>(null);
-  const navigate = useNavigate();
+  // The tail picked on the board or in the list: its block opened and lit.
+  const [picked, setPicked] = useState<string | null>(null);
   // The site's live state (devices online, their currents), from its layout.
   const site_ = useSite();
 
@@ -116,7 +118,22 @@ export default function ResultsPage() {
           {heads.length + allTails.length === 0 ? (
             <p className="py-6 text-center text-sm text-gray-500">No cable ends have a device yet.</p>
           ) : (
-            <Board heads={heads} tails={tails} cableEnds={site_.state?.cable_ends ?? cableEnds} devices={site_.state?.devices ?? []} user={user} selected={null} onOpen={(id) => navigate(`${appBase(user, site)}/tails/${id}`)} />
+            <>
+              <Board
+                heads={heads}
+                tails={tails}
+                cableEnds={site_.state?.cable_ends ?? cableEnds}
+                devices={site_.state?.devices ?? []}
+                user={user}
+                selected={picked}
+                onOpen={(id) => {
+                  // To its block in the list below, opened.
+                  setPicked(id);
+                  document.getElementById(`res-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }}
+              />
+              <ResultList tails={tails} user={user} base={appBase(user, site)} picked={picked} onPick={setPicked} />
+            </>
           )}
         </>
       )}
@@ -208,7 +225,116 @@ function Board({
           ))}
         </div>
       </div>
-      <LineLegend extra="tap a tail for more" />
+      <LineLegend extra="tap a tail to find its numbers below" />
+    </div>
+  );
+}
+
+/**
+ * Each tail's result, as the run behind it measured it: tail → head and its status; a row a channel
+ * pair (both currents, accuracy); who settled it. Tapping a block opens its r, nrmse and h/t, and its
+ * run. A tail that waits has "Settle ›" to its run's page for it.
+ */
+function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[]; user: string; base: string; picked: string | null; onPick: (id: string | null) => void }) {
+  if (!tails.length) return null;
+  return (
+    <div className="mt-4 space-y-2">
+      <div>
+        <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">What each result is based on</div>
+        <div className="text-[11px] text-gray-500 dark:text-gray-400">Currents and scores measured by the run each result came from</div>
+      </div>
+      {tails.map((r) => {
+        const open = picked === r.cable_end.id;
+        const st = statusOfEnd(r.status, r.how);
+        // Yours and waiting: settle it on its run (only a tail's owner settles it).
+        const waits = (r.status === 'suggested' || r.status === 'inconclusive' || r.status === 'conflict') && r.run_id && r.cable_end.user?.id === user;
+        const map = (r.channel_map ?? []).filter((p) => typeof p.r === 'number');
+        return (
+          <div
+            key={r.cable_end.id}
+            id={`res-${r.cable_end.id}`}
+            role="button"
+            tabIndex={0}
+            onClick={() => onPick(open ? null : r.cable_end.id)}
+            className={[
+              'cursor-pointer rounded-xl border bg-white px-3 py-2 text-xs dark:bg-gray-800/70',
+              open ? 'border-brand-400 ring-1 ring-brand-400' : 'border-gray-200 dark:border-gray-700',
+              r.status === 'untested' ? 'opacity-60' : '',
+            ].join(' ')}
+          >
+            <div className="flex items-center gap-1.5">
+              {/* Head left, tail right, as on the board. */}
+              {/* The head on the left; the line fills a set width, so the tails line up block to block. */}
+              <span className="flex w-28 shrink-0 items-center gap-1.5">
+                {r.matched_end ? <EndPill side="head" name={r.matched_end.name} /> : <span className="text-gray-500 dark:text-gray-400">{r.status === 'untested' ? 'not tested' : 'no head'}</span>}
+                <EndWire status={st} className="min-w-3 flex-1" />
+              </span>
+              <EndPill side="tail" name={r.cable_end.name} />
+              <span className="ml-auto" />
+              {/* Whose tail: in the top right corner, as on the cards. */}
+              <OwnerTag end={{ side: 'tail', user: r.cable_end.user }} user={user} />
+            </div>
+            {/* Who settled it and when; its status at the right, as on the cards. */}
+            <div className="mt-1 flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+              <span className="truncate">
+                {r.decided_by
+                  ? `${r.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(r.decided_by)}${r.decided_by.id === user ? ' (you)' : ''} · ${when(r.decided_at)}`
+                  : r.status === 'suggested'
+                    ? 'Not confirmed yet'
+                    : ''}
+              </span>
+              <StatusChip status={st} detail={r.how && r.how !== 'confirmed' ? r.how : undefined} className="ml-auto shrink-0 !px-2 !py-0 text-[10.5px]" />
+              {waits && (
+                <Link
+                  to={`${base}/tails/${r.cable_end.id}?run=${r.run_id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="shrink-0 rounded-full bg-warning-500 px-2.5 py-0.5 font-semibold text-white"
+                >
+                  Settle ›
+                </Link>
+              )}
+            </div>
+            {/* A row a channel pair: both currents at the run, and how alike. */}
+            {map.length > 0 && (
+              <div className="mt-1 grid grid-cols-[auto_1fr_auto] items-end gap-2 text-[10px] text-gray-400 dark:text-gray-500">
+                {/* Where the numbers come from. */}
+                <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                  {r.from_run_id ? (
+                    <>
+                      Measured by run{' '}
+                      <Link to={`${base}/runs/${r.from_run_id}`} onClick={(e) => e.stopPropagation()} className="text-brand-600 hover:underline dark:text-brand-400">
+                        {runShort(r.from_run_id)}
+                      </Link>
+                    </>
+                  ) : (
+                    'channels'
+                  )}
+                </span>
+                <span className="text-right">head / tail A</span>
+                <span className="w-14 text-right">accuracy</span>
+              </div>
+            )}
+            {map.map((p) => (
+              <div key={p.head.channel} className="mt-1 grid grid-cols-[auto_1fr_auto] items-center gap-2 font-mono text-[11px] text-gray-700 dark:text-gray-200">
+                <ChannelPairs pairs={[[p.head.channel, p.tail.channel]]} />
+                <span className="text-right">
+                  {p.rms_head.toFixed(1)} / {p.rms_tail.toFixed(1)} A
+                </span>
+                <span className="w-14 text-right">{p.accuracy_pct.toFixed(1)} %</span>
+              </div>
+            ))}
+            {map.length > 0 && (
+              <div className="mt-1.5 rounded-lg bg-gray-50 px-2 py-1 font-mono text-[10.5px] text-gray-600 dark:bg-white/5 dark:text-gray-300">
+                {map.map((p) => (
+                  <div key={p.head.channel}>
+                    ch{p.head.channel}→ch{p.tail.channel} · r {p.r.toFixed(3)} · nrmse {p.nrmse.toFixed(3)} · h/t {p.rms_tail > 0 ? (p.rms_head / p.rms_tail).toFixed(2) : '—'}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

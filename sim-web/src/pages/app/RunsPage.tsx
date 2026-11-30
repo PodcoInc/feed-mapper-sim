@@ -3,8 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { appBase, runShort, when, who } from '../../app/results';
-import { STATUS, StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
-import { EndPill } from '../../app/CableEndCard';
+import { StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
+import { EndPill, EndWire } from '../../app/CableEndCard';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
@@ -352,13 +352,16 @@ function RunCard({
                 ev.stopPropagation();
                 navigate(`${base}/tails/${l.e.cable_end.id}?run=${r.id}`);
               }}
-              className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md py-1.5 text-xs hover:bg-gray-50 dark:hover:bg-white/5"
+              className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md py-1.5 text-xs hover:bg-gray-50 dark:hover:bg-white/5"
             >
-              {/* The tail, a line, and the head it goes to (or the heads it could not choose between). */}
-              <EndPill side="tail" name={l.e.cable_end.name} />
+              {/* The head it goes to (or the heads it could not choose between), a line, and the tail: head left, tail right, as on the board. */}
               <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-gray-500 dark:text-gray-400">
-                <Wire kind={l.found.kind} settled={l.found.settled} />
-                {l.found.kind === 'none' ? <span>{l.found.text}</span> : <EndPill side="head" name={l.found.text} unsure={l.found.kind === 'pick'} />}
+                {/* The head on the left; the line fills a set width, so the tails line up row to row. */}
+                <span className="flex w-28 shrink-0 items-center gap-1.5">
+                  {l.found.kind === 'none' ? <span>{l.found.text}</span> : <EndPill side="head" name={l.found.text} unsure={l.found.kind === 'pick'} />}
+                  <EndWire status={l.found.kind === 'none' ? 'no_head' : l.found.settled ? 'matched' : l.found.kind === 'pick' ? 'cannot_tell' : 'to_confirm'} className="min-w-3 flex-1" />
+                </span>
+                <EndPill side="tail" name={l.e.cable_end.name} />
                 {l.found.pairs && <ChannelPairs pairs={l.found.pairs} />}
               </span>
               {'status' in l.now ? (
@@ -372,13 +375,6 @@ function RunCard({
       )}
     </Link>
   );
-}
-
-/** The short line between a tail and what the run found: solid once settled, dashed while it waits, dotted for no head. */
-function Wire({ kind, settled }: { kind: Line['found']['kind']; settled: boolean }) {
-  // In the status colours: settled (matched), to confirm, to pick (cannot tell), no head.
-  const st = kind === 'none' ? STATUS.no_head : settled ? STATUS.matched : kind === 'pick' ? STATUS.cannot_tell : STATUS.to_confirm;
-  return <span className="w-5 shrink-0 border-t-2" style={{ borderColor: st.color, borderStyle: kind === 'none' ? 'dotted' : settled ? 'solid' : 'dashed' }} />;
 }
 
 /** A small ring: the capture counting down, or how far the run is through its steps. */

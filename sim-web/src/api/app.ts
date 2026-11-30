@@ -184,6 +184,10 @@ export interface ResultRow {
   status: EndStatus;
   matched_end: EndInfo | null;
   channel_pairs: number[][] | null;
+  /** The pair's channel map in full: each channel pair's currents and scores, from its run. */
+  channel_map: ChannelPair[] | null;
+  /** The run those numbers come from: the one a confirmed result was taken from, or that suggests it. */
+  from_run_id: string | null;
   how: 'confirmed' | 'decided' | null;
   decided_by: UserRef | null;
   decided_at: string | null;
