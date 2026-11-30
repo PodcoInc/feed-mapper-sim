@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultDetail, type RunView } from '../../api/app';
 import { SiteHeader } from '../../app/SiteHeader';
 import { TailCard } from '../../app/TailCard';
@@ -20,7 +20,6 @@ import { Button, ErrorBanner, Spinner } from '../../components/ui';
  */
 export default function RunPage() {
   const { user = '', site = '', runId = '' } = useParams();
-  const navigate = useNavigate();
   const d = useDomain(user, site);
   const [view, setView] = useState<RunView | null>(null);
   const [details, setDetails] = useState<Record<string, ResultDetail>>({});
@@ -145,24 +144,17 @@ export default function RunPage() {
         </>
       )}
 
-      {view && !going && owner && (
+      {/* Every tail the run found a head for, at once: only when there are two or more. */}
+      {view?.state === 'done' && owner && matchedOpen.length >= 2 && (
         <div className="fixed inset-x-0 bottom-10 z-20 border-t border-gray-200 bg-white/95 px-4 py-2.5 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
-          <div className="mx-auto flex max-w-xl items-center gap-2">
-            <span className="flex-1 text-xs text-gray-500 dark:text-gray-400">
-              {view.state !== 'done' ? '' : open.length ? `${open.length} to settle${matchedOpen.length ? ` · ${matchedOpen.length} to confirm` : ''}` : 'All settled'}
-            </span>
-            {/* Every matched tail at once: only worth a button when there are two or more. */}
-            {matchedOpen.length >= 2 && (
-              <Button size="sm" loading={busy === 'all'} onClick={() => void confirmAll()}>
-                ✓ Confirm {matchedOpen.length} matched
-              </Button>
-            )}
-            <Button size="sm" variant="secondary" onClick={() => navigate(base)}>
-              Back to site
+          <div className="mx-auto max-w-xl">
+            <Button className="w-full" loading={busy === 'all'} onClick={() => void confirmAll()}>
+              ✓ Confirm {matchedOpen.length} found heads
             </Button>
           </div>
         </div>
       )}
+
     </div>
   );
 }
