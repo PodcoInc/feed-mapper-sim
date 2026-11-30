@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { appApi, appErrorText, type CableEnd, type EndResult, type EndStatus, type HistoryEntry, type ResultDetail, type ResultRow, type RunView } from '../../api/app';
+import { useNavigate, useParams } from 'react-router-dom';
+import { appApi, appErrorText, type CableEnd, type EndStatus, type ResultRow } from '../../api/app';
 import { endBox } from '../../app/cableEnd';
-import { chColor } from '../../app/channels';
 import { appBase, pairsText, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
-import { STATUS, StatusChip, StatusIcon, statusOfEnd } from '../../app/StatusChip';
-import { TailCard, Wiring } from '../../app/TailCard';
+import { STATUS, StatusIcon, statusOfEnd } from '../../app/StatusChip';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner, Toggle } from '../../components/ui';
 import { HeadIcon, TailIcon } from '../site/Workspace';
@@ -41,7 +39,7 @@ export default function ResultsPage() {
   const [cableEnds, setCableEnds] = useState<CableEnd[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [only, setOnly] = useState<EndStatus | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     try {
@@ -66,7 +64,6 @@ export default function ResultsPage() {
   const allTails = (list ?? []).filter((r) => r.cable_end.side === 'tail').sort(byId);
   const tails = allTails.filter((r) => !only || r.status === only);
   const count = (s: EndStatus) => allTails.filter((r) => r.status === s).length;
-  const row = open ? allTails.find((r) => r.cable_end.id === open) : undefined;
 
   useTokenRenewed(load);
   return (
@@ -117,21 +114,9 @@ export default function ResultsPage() {
           {heads.length + allTails.length === 0 ? (
             <p className="py-6 text-center text-sm text-gray-500">No cable ends have a device yet.</p>
           ) : (
-            <Board heads={heads} tails={tails} cableEnds={cableEnds} user={user} selected={open} onOpen={setOpen} />
+            <Board heads={heads} tails={tails} cableEnds={cableEnds} user={user} selected={null} onOpen={(id) => navigate(`${appBase(user, site)}/tails/${id}`)} />
           )}
         </>
-      )}
-      {row && (
-        <Sheet
-          key={row.cable_end.id}
-          row={row}
-          api={api}
-          site={site}
-          user={user}
-          cableEnds={cableEnds}
-          onClose={() => setOpen(null)}
-          onChanged={() => void load()}
-        />
       )}
     </div>
   );
@@ -282,212 +267,6 @@ function Board({
         </span>
         <span>tap a tail for more</span>
       </div>
-    </div>
-  );
-}
-
-/**
- * One tail from below: what stands for it, the run's card to settle it when it waits for this
- * user, its channels, and its history (cleared results struck through), each linked to its run.
- */
-function Sheet({
-  row,
-  api,
-  site,
-  user,
-  cableEnds,
-  onClose,
-  onChanged,
-}: {
-  row: ResultRow;
-  api: ReturnType<typeof appApi>;
-  site: string;
-  user: string;
-  cableEnds: CableEnd[];
-  onClose: () => void;
-  onChanged: () => void;
-}) {
-  const id = row.cable_end.id;
-  const [d, setD] = useState<ResultDetail | null>(null);
-  const [h, setH] = useState<HistoryEntry[] | null>(null);
-  const [run, setRun] = useState<RunView | null>(null);
-  const [details, setDetails] = useState<ResultDetail | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const base = appBase(user, site);
-
-  const load = useCallback(async () => {
-    try {
-      const [a, b] = await Promise.all([api.result(site, id), api.history(site, id)]);
-      setD(a);
-      setDetails(a);
-      setH(b.entries);
-      setRun(a.run_id ? await api.run(site, a.run_id).catch(() => null) : null);
-    } catch (e) {
-      setError(appErrorText(e));
-    }
-  }, [api, site, id]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
-
-  const act = async (key: string, fn: () => Promise<unknown>) => {
-    setBusy(key);
-    setError(null);
-    try {
-      await fn();
-      await load();
-      onChanged();
-    } catch (e) {
-      setError(appErrorText(e));
-      throw e;
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const end: EndResult | undefined = run?.result?.ends.find((e) => e.cable_end.id === id);
-  // The run's card, to settle it, when the run waits for this user.
-  const settle = end && end.standing === 'waiting' && run && run.user.id === user;
-  const linkRun = (rid: string) => (
-    <Link to={`${base}/runs/${rid}`} className="text-brand-600 hover:underline dark:text-brand-400">
-      open ›
-    </Link>
-  );
-  return (
-    <>
-      <div className="fixed inset-0 z-40 bg-black/50" onClick={onClose} />
-      <div className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[82vh] max-w-xl overflow-y-auto rounded-t-2xl border-t border-gray-200 bg-white px-4 pt-2 pb-6 shadow-2xl dark:border-gray-700 dark:bg-gray-900">
-        <button type="button" className="mx-auto mb-2 block h-1 w-10 cursor-pointer rounded-full bg-gray-300 dark:bg-gray-600" onClick={onClose} aria-label="Close" />
-        <div className="mb-2 flex items-center gap-2">
-          <b className="text-lg">{row.cable_end.name}</b>
-          <span className="text-xs text-gray-500">{row.cable_end.user ? (row.cable_end.user.id === user ? 'your tail' : `${who(row.cable_end.user)}'s tail`) : 'tail'}</span>
-          <StatusChip status={statusOfEnd(row.status, row.how)} className="ml-auto" />
-          <button type="button" className="cursor-pointer px-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200" onClick={onClose} aria-label="Close">
-            ✕
-          </button>
-        </div>
-        {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
-        {!d && !error && <Spinner />}
-        {d && (
-          <div className="space-y-3 text-sm">
-            {(!settle || row.how) && <Pair row={row} d={d} cableEnds={cableEnds} />}
-            {settle && (
-              <>
-                {row.how && <p className="text-xs font-semibold text-gray-600 dark:text-gray-300">Your newer run waits:</p>}
-                <TailCard e={end} detail={details} owner site={site} runId={run.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline />
-              </>
-            )}
-            {!settle && end && end.standing === 'waiting' && run && (
-              <p className="text-xs text-gray-500">
-                {row.how ? `${who(run.user)}'s newer run waits to be settled by ${who(run.user)}.` : `Only ${who(run.user)}, who ran it, can settle this.`}
-              </p>
-            )}
-            {d.conflict_with.length > 0 && (
-              <p className="text-xs text-error-600 dark:text-error-400">
-                Conflicts with{' '}
-                {d.conflict_with.map((c) => `${who(c.user)}'s ${c.cable_end.name} ↔ ${c.matched_end?.name ?? 'not connected'}`).join(', ')}
-              </p>
-            )}
-            {d.disagreements.length > 0 && (
-              <p className="text-xs text-warning-600 dark:text-warning-400">
-                A later run disagrees: {d.disagreements.map((x) => `${who(x.run.user)}'s run suggests ${x.suggests.name}`).join(', ')}
-              </p>
-            )}
-            {d.config_changed && <p className="text-xs text-warning-600 dark:text-warning-400">The devices or channels changed since that run.</p>}
-
-            <div>
-              <div className="mb-1 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">CTs</div>
-              <div className="flex flex-wrap gap-x-3 font-mono text-xs">
-                {d.channels.map((c) => (
-                  <span key={c.channel}>
-                    <span style={{ color: chColor(c.channel) }}>ch{c.channel}</span> <span className="text-gray-500">{c.ct}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">History</div>
-              <History row={row} run={run} end={end} entries={h ?? []} linkRun={linkRun} />
-            </div>
-          </div>
-        )}
-      </div>
-    </>
-  );
-}
-
-/** The tail and what it stands with, drawn: head ━ tail, or no head. */
-function Pair({ row, d, cableEnds }: { row: ResultRow; d: ResultDetail; cableEnds: CableEnd[] }) {
-  const head = d.confirmed ? d.confirmed.matched_end : row.matched_end;
-  const pairs = d.confirmed?.channel_map?.map((p) => [p.head.channel, p.tail.channel]) ?? row.channel_pairs ?? null;
-  const words: Record<EndStatus, string> = {
-    matched: `${row.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(row.decided_by)}${row.decided_at ? `, ${new Date(row.decided_at).toLocaleString()}` : ''}${d.confirmed?.note ? `: “${d.confirmed.note}”` : ''}.`,
-    suggested: 'A run found this head; it waits to be confirmed.',
-    conflict: 'Another tail is on the same head channel.',
-    inconclusive: 'The run could not tell which head: settle it from the run, or run the test again from the site.',
-    no_match: row.how ? `Confirmed not connected by ${who(row.decided_by)}.` : 'No head carries the same current.',
-    untested: 'No run has tested this tail yet.',
-  };
-  return (
-    <div>
-      {row.status !== 'untested' && row.status !== 'inconclusive' && (
-        <Wiring
-          head={head ? cableEnds.find((c) => c.id === head.id) : undefined}
-          headName={head?.name ?? null}
-          tail={cableEnds.find((c) => c.id === row.cable_end.id)}
-          tailName={row.cable_end.name}
-          pairs={head ? pairs : null}
-          amps={{ head: {}, tail: {} }}
-          dashed={!row.how}
-          editable={false}
-          onChange={() => undefined}
-        />
-      )}
-      <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{words[row.status]}</p>
-    </div>
-  );
-}
-
-/** A timeline: what the latest run found while it waits, then every result kept for this tail. */
-function History({ row, run, end, entries, linkRun }: { row: ResultRow; run: RunView | null; end?: EndResult; entries: HistoryEntry[]; linkRun: (id: string) => React.ReactNode }) {
-  const dot = 'absolute top-1 -left-4 h-2.5 w-2.5 rounded-full border-2';
-  const at = (t: string) => new Date(t).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const found = (e: EndResult) =>
-    e.outcome === 'matched' ? `Found ${e.matched_end?.name}` : e.outcome === 'no_match' ? 'Found no head' : `Cannot tell${(e.reason_detail?.candidates ?? []).length ? `: ${e.reason_detail!.candidates.map((c) => c.cable_end.name).join(' or ')}` : ''}`;
-  if (!entries.length && !(end && end.standing === 'waiting')) return <p className="text-xs text-gray-500">Nothing yet.</p>;
-  return (
-    <div className="relative pl-4 before:absolute before:top-1.5 before:bottom-1.5 before:left-[4px] before:w-0.5 before:bg-gray-200 dark:before:bg-gray-700">
-      {end && end.standing === 'waiting' && run && (
-        <div className="relative mb-2.5 text-xs">
-          <span className={`${dot} border-brand-400 bg-white dark:bg-gray-900`} />
-          <b>{found(end)}</b> · waiting
-          <div className="text-gray-500">
-            {run.finished_at ? at(run.finished_at) : ''} · {who(run.user)}'s run · {linkRun(run.id)}
-          </div>
-        </div>
-      )}
-      {entries.map((x) => (
-        <div key={x.id} className={['relative mb-2.5 text-xs', x.cleared_at ? 'opacity-55' : ''].join(' ')}>
-          <span className={`${dot} ${x.cleared_at ? 'border-gray-400 bg-white dark:bg-gray-900' : 'border-success-500 bg-success-500'}`} />
-          <b className={x.cleared_at ? 'line-through' : ''}>
-            {x.how === 'decided' ? 'Decided' : 'Confirmed'} {x.matched_end ? x.matched_end.name : 'not connected'}
-          </b>
-          {x.channel_map && x.channel_map.length > 1 && <span className="text-gray-500"> · ch {x.channel_map.map((p) => `${p.head.channel}→${p.tail.channel}`).join(', ')}</span>}
-          {x.cleared_at && <span className="text-gray-500"> · cleared{x.cleared_by ? ` by ${who(x.cleared_by)}` : ''}</span>}
-          <div className="text-gray-500">
-            {at(x.decided_at)} · {who(x.user)}
-            {x.note ? ` · “${x.note}”` : ''} · {linkRun(x.from_run_id)}
-          </div>
-        </div>
-      ))}
-      {row.status === 'untested' && !entries.length && <p className="text-xs text-gray-500">No run yet.</p>}
     </div>
   );
 }

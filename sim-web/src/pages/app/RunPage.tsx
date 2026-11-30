@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultDetail, type RunView } from '../../api/app';
+import { SiteHeader } from '../../app/SiteHeader';
 import { TailCard } from '../../app/TailCard';
 import { STATUS, type Status } from '../../app/StatusChip';
 import { appBase, who } from '../../app/results';
@@ -10,7 +11,6 @@ import { explainFailure } from '../../app/explain';
 import { useDomain } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { Button, ErrorBanner, Spinner } from '../../components/ui';
-import { useSim } from '../../context/SimContext';
 
 /**
  * One run in the app (design §8). While it goes: a ring counting down the capture, the phases and
@@ -22,7 +22,6 @@ export default function RunPage() {
   const { user = '', site = '', runId = '' } = useParams();
   const navigate = useNavigate();
   const d = useDomain(user, site);
-  const { me } = useSim();
   const [view, setView] = useState<RunView | null>(null);
   const [details, setDetails] = useState<Record<string, ResultDetail>>({});
   const [error, setError] = useState<string | null>(null);
@@ -84,28 +83,18 @@ export default function RunPage() {
   useTokenRenewed(d.reconnect);
   return (
     <div className="mx-auto max-w-xl space-y-4 pb-40">
-      <div className="flex items-center gap-3">
-        <Link to={base} className="text-2xl leading-none text-brand-600 dark:text-brand-400" title="Back to the site">
-          ‹
-        </Link>
-        <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{going ? 'Mapping' : state === 'done' ? 'Results' : 'Run'}</h1>
-          <div className="text-xs text-gray-500 dark:text-gray-400">
-            run {runId.slice(-8)}
-            {view ? ` · by ${who(view.user)}` : ''}
-            {view?.finished_at ? ` · ${new Date(view.finished_at).toLocaleString()}` : ''}
-          </div>
-        </div>
-        <span className="ml-auto flex gap-3 text-sm">
+      <div>
+        <SiteHeader user={user} site={site} tab="runs" refresh={view} />
+        {/* Which run, under the site's tabs: back to the list, and who ran it when. */}
+        <div className="flex items-center gap-2 text-sm">
           <Link to={`${base}/runs`} className="text-brand-600 hover:underline dark:text-brand-400">
-            All runs
+            ‹ All runs
           </Link>
-          {me && (
-            <a href={`${me.portal_url}/runs/${runId}`} target="_blank" rel="noreferrer" className="text-brand-600 hover:underline dark:text-brand-400">
-              Portal ↗
-            </a>
-          )}
-        </span>
+          <span className="truncate text-gray-500 dark:text-gray-400">
+            {view ? `${new Date(view.queued_at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${who(view.user)}` : ''}
+          </span>
+          <span className="ml-auto font-mono text-xs text-gray-400">{runId.slice(-8)}</span>
+        </div>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {!view && !error && <Spinner />}

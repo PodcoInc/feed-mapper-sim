@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { type AppApi, AppError, type CableEnd, type ChannelPair, type EndInfo, type EndResult, type PriorResult, type ResultDetail } from '../api/app';
 import { Button, inputClass } from '../components/ui';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
@@ -17,10 +17,9 @@ const OTHER = 'Other…';
 /**
  * One tail of a run, to settle (design v19). In the list: its name, status and one button on a
  * line (Confirm, Not connected, Choose, Match phases), and a small drawing of head and tail below.
- * Tapping the card opens it in a sheet from the bottom: what happened and what to do, the heads it
- * could not tell apart, the channels drawn (tap a head channel, then its tail channel), how you know
- * (kept as the note), and the details. `inline`: the sheet's content only, for a page that is a
- * sheet already.
+ * Tapping the card opens the tail's own page (TailPage), which shows it `inline`: what happened and
+ * what to do, the result in force, the heads it could not tell apart, the channels (set per head
+ * channel next to the run's guess), how you know (kept as the note), and the buttons.
  */
 export function TailCard({
   e,
@@ -62,7 +61,10 @@ export function TailCard({
   const [basis, setBasis] = useState(bases[0]);
   const [other, setOther] = useState('');
   const note = basis === OTHER ? other.trim() : basis;
-  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  // The tail's own page, from this run: where it is settled when it takes more than one tap.
+  const page = `${base}/tails/${id}?run=${runId}`;
+  const openPage = () => navigate(page);
   // A confirm that would clear what someone confirmed earlier: replace it, with a note.
   const [replaces, setReplaces] = useState<PriorResult[] | null>(null);
   const waiting = e.standing === 'waiting' && owner;
@@ -100,7 +102,7 @@ export function TailCard({
       const b = err instanceof AppError ? err.body : null;
       if (b && (b.code === 'confirmed_elsewhere' || b.code === 'conflicts_changed') && b.conflicts) {
         setReplaces(b.conflicts);
-        setOpen(true);
+        if (!inline) openPage();
       }
     });
   // The run's best guess of the phases on the picked head, to compare with yours.
@@ -176,7 +178,7 @@ export function TailCard({
     f();
   };
   const quick = !waiting ? null : now && !decidable ? (
-    <Button size="xs" variant="secondary" onClick={stop(() => setOpen(true))}>
+    <Button size="xs" variant="secondary" onClick={stop(openPage)}>
       Review ›
     </Button>
   ) : e.outcome === 'matched' ? (
@@ -188,7 +190,7 @@ export function TailCard({
       Not connected ✓
     </Button>
   ) : decidable ? (
-    <Button size="xs" variant="secondary" onClick={stop(() => setOpen(true))}>
+    <Button size="xs" variant="secondary" onClick={stop(openPage)}>
       {channelsUnclear ? 'Match phases ›' : 'Choose ›'}
     </Button>
   ) : null;
@@ -206,8 +208,8 @@ export function TailCard({
     <div
       role="button"
       tabIndex={0}
-      onClick={() => setOpen(true)}
-      onKeyDown={(ev) => ev.key === 'Enter' && setOpen(true)}
+      onClick={openPage}
+      onKeyDown={(ev) => ev.key === 'Enter' && openPage()}
       className={[
         'cursor-pointer rounded-2xl border border-l-4 border-gray-200 bg-white px-3 py-2.5 shadow-sm hover:shadow-md dark:border-gray-700 dark:bg-gray-800',
         settled || gone ? 'opacity-75' : '',
@@ -253,8 +255,9 @@ export function TailCard({
               {now.note ? ` · “${now.note}”` : ''}
             </span>
           </div>
-          {/* The result in force: drawn as a settled cable (solid, in the channels' colours). */}
-          <div>
+          {/* The result in force: drawn as a settled cable (solid, in the channels' colours); not
+              again when this run says the same. */}
+          <div className={same && !channelsUnclear ? 'hidden' : ''}>
             <Wiring
               head={end(now.matched_end)}
               headName={now.matched_end?.name ?? null}
@@ -411,36 +414,7 @@ export function TailCard({
   );
 
   if (inline) return <div>{body}</div>;
-  return (
-    <>
-      {card}
-      {open && (
-        <BottomSheet onClose={() => setOpen(false)} title={<><b className="text-lg">{e.cable_end.name}</b>{chipEl}</>}>
-          {body}
-        </BottomSheet>
-      )}
-    </>
-  );
-}
-
-/** A sheet from the bottom over a dimmed page; tap outside or ✕ to close. */
-export function BottomSheet({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
-  return (
-    <>
-      <div className="fixed inset-0 z-40 bg-black/50" onClick={onClose} />
-      {/* Above the simulator's Messages bar, as the page's other bottom bars. */}
-      <div className="fixed inset-x-0 bottom-10 z-50 mx-auto max-h-[80vh] max-w-xl overflow-y-auto rounded-t-2xl border-t border-gray-200 bg-white px-4 pt-2 pb-6 shadow-2xl dark:border-gray-700 dark:bg-gray-900">
-        <button type="button" className="mx-auto mb-2 block h-1 w-10 cursor-pointer rounded-full bg-gray-300 dark:bg-gray-600" onClick={onClose} aria-label="Close" />
-        <div className="mb-1 flex items-center gap-2">
-          {title}
-          <button type="button" className="ml-auto cursor-pointer px-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200" onClick={onClose} aria-label="Close">
-            ✕
-          </button>
-        </div>
-        {children}
-      </div>
-    </>
-  );
+  return card;
 }
 
 /** Swaps: head channel `h` takes tail channel `t`, and the head channel that had `t` takes h's old one. */

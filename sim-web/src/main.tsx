@@ -12,6 +12,7 @@ import InstallPage from './pages/app/InstallPage';
 import RunPage from './pages/app/RunPage';
 import RunsPage from './pages/app/RunsPage';
 import ResultsPage from './pages/app/ResultsPage';
+import TailPage from './pages/app/TailPage';
 import SitePage from './pages/app/SitePage';
 import SignInPage from './pages/app/SignInPage';
 import SitesListPage from './pages/app/SitesListPage';
@@ -46,6 +47,7 @@ const router = createBrowserRouter([
       { path: 'u/:user/sites/:site/runs', element: <RunsPage /> },
       { path: 'u/:user/sites/:site/runs/:runId', element: <RunPage /> },
       { path: 'u/:user/sites/:site/results', element: <ResultsPage /> },
+      { path: 'u/:user/sites/:site/tails/:tailId', element: <TailPage /> },
     ],
   },
   { path: '*', element: <Navigate to="/sites" replace /> },
