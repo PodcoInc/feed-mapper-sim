@@ -19,8 +19,10 @@ const CT_KEY = 'feed_mapper_sim_last_ct';
 /**
  * Steps 3–5 of the app, installing a device on a cable end (?end=, a terminal of the site) or
  * checking one already on (?mac=). Choose the device from the simulator's devices (the app would
- * scan a QR code), tap the CT ports that have a CT on the cable: it is assigned at once and each
- * port shows its live current, so a CT on nothing shows. Done keeps it; Cancel takes it off again.
+ * scan a QR code), then its CT model, then tap the CT ports that have a CT on the cable: the first
+ * tap assigns it, each later change updates the assignment. Watching its current is the user's
+ * choice (watch on / off, app-api.html "Live current"): it shows whether each CT reads a current.
+ * Done keeps it; Cancel takes it off again.
  */
 export default function InstallPage() {
   const { user = '', site = '' } = useParams();
@@ -55,13 +57,19 @@ export default function InstallPage() {
   const [all, setAll] = useState<DeviceListItem[]>([]);
   const [endId, setEndId] = useState(params.get('end') ?? '');
   const [mac, setMac] = useState(params.get('mac') ?? '');
-  const [ports, setPorts] = useState<boolean[]>([true, false, false]);
+  const [ports, setPorts] = useState<boolean[]>([false, false, false]);
   const [ct, setCt] = useState('');
   const [assigned, setAssigned] = useState<Assignment | null>(null);
   /** Assigned during this visit (Cancel takes it off again), not one being checked. */
   const [fresh, setFresh] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The user asked to watch the device's current. */
+  const [watching, setWatching] = useState(false);
+  const watchOn = (on: boolean) => {
+    setWatching(on);
+    d.watch(mac, on);
+  };
 
   useEffect(() => {
     sim.site(site).then(setSiteRec).catch((e) => setError(errorText(e)));
@@ -75,8 +83,8 @@ export default function InstallPage() {
         } catch {
           // none remembered
         }
-        const active = list.filter((c) => c.state === 'active');
-        setCt((c) => c || (active.some((x) => x.model === last) ? last : (active[0]?.model ?? '')));
+        // The one used last, if it is still in use; else the user chooses.
+        setCt((c) => c || (list.some((x) => x.model === last && x.state === 'active') ? last : ''));
       })
       .catch((e) => setError(appErrorText(e)));
     const loadAll = () => d.api.devices().then(setAll).catch(() => undefined);
@@ -98,7 +106,6 @@ export default function InstallPage() {
         setPorts([1, 2, 3].map((n) => ce.channels.some((x) => x.channel === n)));
         if (ce.channels[0]?.ct) setCt(ce.channels[0].ct);
         setAssigned(res);
-        d.watch(m, true);
       })
       .catch((e) => setError(appErrorText(e)));
     // Once, for the device in the address.
@@ -109,9 +116,9 @@ export default function InstallPage() {
   // assignment with more, made before, leaves the rest on nothing: they count as not used).
   const used = ports.map((on, i) => on && ports.slice(0, i).filter(Boolean).length < (term?.channels ?? 3));
 
-  /** Assigns the device to the cable end with these ports and CT (PUT), and watches its current. */
+  /** Assigns the device to the cable end with these ports and CT (PUT). */
   const assign = async (m: string, p: boolean[], model: string) => {
-    if (!term) return;
+    if (!term || !model) return;
     const channels = p.flatMap((on, i) => (on ? [{ channel: i + 1, ct: model }] : []));
     if (channels.length === 0) return;
     setBusy(true);
@@ -131,7 +138,6 @@ export default function InstallPage() {
       }
       // The first device makes the domain: connect now.
       if (d.conn.kind !== 'open') d.reconnect();
-      d.watch(m, true);
     } catch (e) {
       setError(appErrorText(e));
     } finally {
@@ -139,11 +145,10 @@ export default function InstallPage() {
     }
   };
 
+  /** The device chosen: nothing is assigned until a port is tapped. */
   const pick = (m: string) => {
-    const p = [0, 1, 2].map((i) => i < (term?.channels ?? 1));
     setMac(m);
-    setPorts(p);
-    void assign(m, p, ct);
+    setPorts([false, false, false]);
   };
   // A port on or off. The CTs on go onto the conductors in channel order (the first on L1…), so
   // no more than the cable end has; with one conductor, another port moves the CT there.
@@ -158,11 +163,12 @@ export default function InstallPage() {
     setPorts(p);
     void assign(mac, p, ct);
   };
+  /** Stops watching and takes the device off again (if it was assigned). */
   const takeOff = async (andThen: () => void) => {
     setBusy(true);
-    d.watch(mac, false);
+    watchOn(false);
     try {
-      await d.api.unassign(mac);
+      if (assigned) await d.api.unassign(mac);
       andThen();
     } catch (e) {
       setError(appErrorText(e));
@@ -171,14 +177,16 @@ export default function InstallPage() {
     }
   };
   const done = () => {
-    d.watch(mac, false);
+    watchOn(false);
     navigate(back);
   };
 
   const sets = d.live.get(mac) ?? [];
-  const last = sets.length ? sets[sets.length - 1].amps : null;
+  const last = watching && sets.length ? sets[sets.length - 1].amps : null;
   const simDev = simDevices.get(mac);
-  const chosen = !!mac && !!assigned;
+  const chosen = !!mac;
+  // A device picked here (not one being checked) may still be changed.
+  const changeable = fresh || !assigned;
 
   useTokenRenewed(d.reconnect);
   return (
@@ -223,7 +231,7 @@ export default function InstallPage() {
                   {simDev && <Badge tone={simDev.battery < 20 ? 'warning' : 'gray'}>battery {Math.round(simDev.battery)}%</Badge>}
                 </div>
               </div>
-              {fresh && (
+              {changeable && (
                 <button type="button" className="ml-auto cursor-pointer self-start text-sm text-brand-600 hover:underline dark:text-brand-400" onClick={() => void takeOff(() => (setMac(''), setAssigned(null), setFresh(false)))}>
                   change
                 </button>
@@ -231,8 +239,41 @@ export default function InstallPage() {
             </div>
           </Card>
 
-          <Card header={<span className="font-medium">Clamp the CTs</span>}>
-            <p className="-mt-1 mb-3 text-xs text-gray-500 dark:text-gray-400">Tap a port to put its CT on the cable.</p>
+          <Card header={<span className="font-medium">1 · CT model</span>}>
+            <p className="-mt-1 mb-2 text-xs text-gray-500 dark:text-gray-400">
+              {watching ? 'Stop watching the current to change it.' : 'The CTs you are clamping, the same for every port.'}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {cts
+                .filter((c) => c.state === 'active' || c.model === ct)
+                .map((c) => (
+                  <button
+                    key={c.model}
+                    type="button"
+                    disabled={busy || watching || c.state !== 'active'}
+                    onClick={() => {
+                      setCt(c.model);
+                      if (used.some(Boolean)) void assign(mac, used, c.model);
+                    }}
+                    className={[
+                      'cursor-pointer rounded-xl border-[1.5px] px-3 py-1.5 text-left disabled:cursor-default',
+                      ct === c.model
+                        ? 'border-brand-500 bg-brand-500 text-white shadow-md shadow-brand-500/30'
+                        : 'border-gray-300 enabled:hover:border-brand-400 dark:border-gray-600',
+                    ].join(' ')}
+                  >
+                    <b className="block text-[13px]">
+                      {ct === c.model && '✓ '}
+                      {c.model}
+                    </b>
+                    <span className={['text-[11px]', ct === c.model ? 'text-white/85' : 'text-gray-500 dark:text-gray-400'].join(' ')}>{c.max_current} A</span>
+                  </button>
+                ))}
+            </div>
+          </Card>
+
+          <Card header={<span className="font-medium">2 · Clamp the CTs</span>}>
+            <p className="-mt-1 mb-3 text-xs text-gray-500 dark:text-gray-400">{watching ? 'Stop watching the current to change it.' : ct ? 'Tap a port to put its CT on the cable.' : 'Choose the CT model first.'}</p>
             {siteRec && (
               <CtBinding
                 term={term}
@@ -241,46 +282,35 @@ export default function InstallPage() {
                 dev={simDev}
                 ports={used}
                 amps={last}
-                busy={busy}
+                busy={busy || !ct || watching}
                 onToggle={toggle}
               />
             )}
           </Card>
 
-          <Card header={<span className="font-medium">CT model</span>}>
-            <p className="-mt-1 mb-2 text-xs text-gray-500 dark:text-gray-400">The same for every port.</p>
-            <div className="flex flex-wrap gap-2">
-              {cts
-                .filter((c) => c.state === 'active' || c.model === ct)
-                .map((c) => (
-                  <button
-                    key={c.model}
-                    type="button"
-                    disabled={busy || c.state !== 'active'}
-                    onClick={() => {
-                      setCt(c.model);
-                      void assign(mac, used, c.model);
-                    }}
-                    className={[
-                      'cursor-pointer rounded-xl border-[1.5px] px-3 py-1.5 text-left disabled:cursor-default',
-                      ct === c.model ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-gray-300 hover:border-brand-400 dark:border-gray-700',
-                    ].join(' ')}
-                  >
-                    <b className="block text-[13px]">{c.model}</b>
-                    <span className="text-[11px] text-gray-500">{c.max_current} A</span>
-                  </button>
-                ))}
-            </div>
+          <Card header={<span className="font-medium">3 · Check the current</span>}>
+            <CurrentCheck
+              assigned={!!assigned}
+              watching={watching}
+              state={d.watches.get(mac)?.state}
+              reason={d.watches.get(mac)?.reason}
+              ports={used}
+              amps={last}
+              ct={cts.find((c) => c.model === ct)}
+              onWatch={(on) => {
+                // A refused watch is asked again: off first, so it is sent.
+                if (on) d.watch(mac, false);
+                watchOn(on);
+              }}
+            />
           </Card>
-
-          <CheckLine ports={used} amps={last} watching={d.watches.get(mac)?.state} ct={cts.find((c) => c.model === ct)} />
 
           <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
             <div className="mx-auto flex max-w-xl gap-2">
-              <Button className="flex-1 py-3 text-base" disabled={busy} onClick={done}>
+              <Button className="flex-1 py-3 text-base" disabled={busy || !assigned} onClick={done}>
                 Done
               </Button>
-              {fresh ? (
+              {changeable ? (
                 <Button variant="secondary" className="py-3" loading={busy} onClick={() => void takeOff(() => navigate(back))} title="Take it off again">
                   Cancel
                 </Button>
@@ -510,16 +540,85 @@ function Group({ title, extra, folded, children }: { title: string; extra?: Reac
   );
 }
 
+/**
+ * Watching the device's current, when the user asks: a button to start, then whether every CT reads
+ * a current (a CT on nothing reads none) and a button to stop.
+ */
+function CurrentCheck({
+  assigned,
+  watching,
+  state,
+  reason,
+  ports,
+  amps,
+  ct,
+  onWatch,
+}: {
+  assigned: boolean;
+  watching: boolean;
+  state?: string;
+  reason?: string | null;
+  ports: boolean[];
+  amps: number[] | null;
+  ct?: CtType;
+  onWatch: (on: boolean) => void;
+}) {
+  if (!watching)
+    return (
+      <>
+        <p className="-mt-1 mb-3 text-xs text-gray-500 dark:text-gray-400">
+          {assigned ? 'See the live current on each CT: a CT on nothing, or on a cable without load, reads none.' : 'Clamp a CT first.'}
+        </p>
+        <Button variant="secondary" disabled={!assigned} onClick={() => onWatch(true)}>
+          ▶ Watch the current
+        </Button>
+      </>
+    );
+  return (
+    <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <CheckLine ports={ports} amps={amps} state={state} reason={reason} ct={ct} onRetry={() => onWatch(true)} />
+      </div>
+      <Button variant="secondary" onClick={() => onWatch(false)} title="Stop watching the current">
+        ■ Stop
+      </Button>
+    </div>
+  );
+}
+
 /** Whether every CT reads a current: a CT on nothing reads none. */
-function CheckLine({ ports, amps, watching, ct }: { ports: boolean[]; amps: number[] | null; watching?: string; ct?: CtType }) {
-  if (watching === 'paused') return <div className="rounded-xl bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">A run is going here: the live current comes back when it ends.</div>;
+function CheckLine({
+  ports,
+  amps,
+  state,
+  reason,
+  ct,
+  onRetry,
+}: {
+  ports: boolean[];
+  amps: number[] | null;
+  state?: string;
+  reason?: string | null;
+  ct?: CtType;
+  onRetry: () => void;
+}) {
+  if (state === 'refused')
+    return (
+      <div className="rounded-xl bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+        {reason === 'in_run' ? 'A run is going here: the current cannot be watched now.' : `The current cannot be watched (${reason ?? 'refused'}).`}{' '}
+        <button type="button" className="cursor-pointer font-medium underline" onClick={onRetry}>
+          Try again
+        </button>
+      </div>
+    );
+  if (state === 'paused') return <div className="rounded-xl bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">A run is going here: the live current comes back when it ends.</div>;
   if (!amps) return <div className="rounded-xl bg-gray-100 px-3 py-2 text-sm text-gray-600 dark:bg-gray-800 dark:text-gray-300">Reading the current…</div>;
   // More than the CT measures: it reads wrong; a bigger one is needed.
   const over = ct ? ports.flatMap((on, i) => (on && amps[i] > ct.max_current ? [i + 1] : [])) : [];
   if (over.length)
     return (
       <div className="rounded-xl bg-error-50 px-3 py-2 text-sm font-medium text-error-700 dark:bg-error-500/10 dark:text-error-400">
-        ✕ ch{over.join(', ch')}: {over.map((n) => `${amps[n - 1].toFixed(1)} A`).join(', ')}, more than the {ct!.model}&apos;s {ct!.max_current} A. Choose a bigger CT.
+        ✕ ch{over.join(', ch')}: {over.map((n) => `${amps[n - 1].toFixed(1)} A`).join(', ')}, more than the {ct!.model}&apos;s {ct!.max_current} A. Stop, then choose a bigger CT.
       </div>
     );
   const none = ports.flatMap((on, i) => (on && amps[i] < 0.5 ? [i + 1] : []));
@@ -633,7 +732,7 @@ function CtBinding({
                   <span className="block text-xs font-semibold" style={{ color: on ? chColor(i + 1) : 'var(--color-gray-400)' }}>
                     ch{i + 1}
                   </span>
-                  <span className="block font-mono text-[11px] text-gray-400">{on ? (a === undefined ? '…' : `${a.toFixed(1)} A`) : 'not used'}</span>
+                  <span className="block font-mono text-[11px] text-gray-400">{on ? (a === undefined ? 'in use' : `${a.toFixed(1)} A`) : 'not used'}</span>
                 </span>
                 {/* The socket on the device's edge the CT's lead comes out of. */}
                 <span className="absolute -right-[13px] h-3 w-3 rounded-full border-2 border-gray-500 bg-gray-900" style={on ? { borderColor: col } : undefined} />

@@ -168,7 +168,9 @@ export function useDomain(user: string, site: string) {
     };
   }, [api, site, user, attempt, apply, reload]);
 
+  /** Watch a device or stop: sent once per change (a device already watched is not asked again). */
   const watch = useCallback((mac: string, on: boolean) => {
+    if (wanted.current.has(mac) === on) return;
     if (on) wanted.current.add(mac);
     else wanted.current.delete(mac);
     const sock = ws.current;
