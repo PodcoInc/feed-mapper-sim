@@ -299,6 +299,7 @@ export default function InstallPage() {
           <Step n={3} title="Check the current" hint={watching ? undefined : assigned ? 'no CT or no load reads 0 A' : 'clamp a CT first'}>
             <CurrentCheck
               assigned={!!assigned}
+              online={!!d.state?.devices.find((x) => x.device_id === mac)?.online}
               watching={watching}
               state={watchState}
               reason={d.watches.get(mac)?.reason}
@@ -550,6 +551,7 @@ function Group({ title, extra, folded, children }: { title: string; extra?: Reac
  */
 function CurrentCheck({
   assigned,
+  online,
   watching,
   state,
   reason,
@@ -559,6 +561,8 @@ function CurrentCheck({
   onWatch,
 }: {
   assigned: boolean;
+  /** Offline: nothing to read until it connects again. */
+  online: boolean;
   watching: boolean;
   state?: string;
   reason?: string | null;
@@ -570,7 +574,7 @@ function CurrentCheck({
   if (!watching)
     return (
       <div className="space-y-2">
-        {state === 'refused' && (
+        {state === 'refused' && reason !== 'offline' && (
           <div className="rounded-xl bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
             {reason === 'in_run' ? 'A run is going here: the current cannot be watched now.' : `The current cannot be watched (${reason ?? 'refused'}).`}
           </div>
@@ -578,9 +582,18 @@ function CurrentCheck({
         {state === 'stopped' && reason === 'timeout' && (
           <p className="text-xs text-gray-500 dark:text-gray-400">Stopped after 10 minutes: watch again to see the current.</p>
         )}
-        <Button variant="secondary" className="w-full py-2.5" disabled={!assigned} onClick={() => onWatch(true)}>
-          ▶ Watch the current
-        </Button>
+        {state === 'stopped' && reason === 'offline' && online && (
+          <p className="text-xs text-gray-500 dark:text-gray-400">It went offline while watched: it is back, watch again to see the current.</p>
+        )}
+        {online || !assigned ? (
+          <Button variant="secondary" className="w-full py-2.5" disabled={!assigned} onClick={() => onWatch(true)}>
+            ▶ Watch the current
+          </Button>
+        ) : (
+          <p className="rounded-xl bg-gray-100 px-3 py-2 text-sm text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+            The device is offline: its current can be watched once it is back online.
+          </p>
+        )}
       </div>
     );
   return (
