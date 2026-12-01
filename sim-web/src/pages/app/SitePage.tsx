@@ -131,7 +131,7 @@ export default function SitePage() {
           ends={ends.filter((e) => show === 'all' || (show === 'in' ? !!e.end : !e.end))}
           devices={state?.devices ?? []}
           warnings={state?.warnings ?? []}
-          watching={[...d.watches.entries()].filter(([, w]) => w.state === 'watching').map(([mac]) => mac)}
+          watching={(state?.devices ?? []).filter((x) => x.watched).map((x) => x.device_id)}
           results={results}
           user={user}
           onOpen={(e) =>
@@ -191,7 +191,7 @@ function SiteBoard({
   ends: BoardEnd[];
   devices: DeviceView[];
   warnings: Issue[];
-  /** Devices sending their current live now (a watch on). */
+  /** Devices someone watches (`watched`). */
   watching: string[];
   results: ResultRow[];
   user: string;

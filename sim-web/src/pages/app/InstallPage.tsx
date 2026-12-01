@@ -12,6 +12,7 @@ import { HeadIcon, TailIcon } from '../site/Workspace';
 import { useTokenRenewed } from '../../app/UserBar';
 import { Badge, Button, Card, ErrorBanner, inputClass } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
+import { WatchTag } from '../../app/WatchTag';
 import { useSim } from '../../context/SimContext';
 
 const CT_KEY = 'feed_mapper_sim_last_ct';
@@ -44,35 +45,17 @@ const PORT_OFF = 'border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900
  * Steps 3–5 of the app, installing a device on a cable end (?end=, a terminal of the site) or
  * checking one already on (?mac=). Choose the device from the simulator's devices (the app would
  * scan a QR code), then its CT model, then tap the CT ports that have a CT on the cable: the first
- * tap assigns it, each later change updates the assignment. Watching its current is the user's
- * choice (watch on / off, app-api.html "Live current"): it shows whether each CT reads a current.
- * Done keeps it; Cancel takes it off again.
+ * tap assigns it, each later change updates the assignment. Watching its current shows whether each
+ * CT reads a current; the watch is the device's (app-api.html "Live current"): whoever started it,
+ * it shows here and anyone may stop it; leaving the page does not stop it. Done keeps the device
+ * (and stops the watch); Cancel takes it off again.
  */
 export default function InstallPage() {
   const { user = '', site = '' } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const confirm = useConfirm();
-  const site_ = useSite();
-  // Devices watched from here: off again when the page is left (the site's socket stays open).
-  const watched = useRef(new Set<string>());
-  const d = useMemo(
-    () => ({
-      ...site_,
-      watch: (mac: string, on: boolean) => {
-        if (on) watched.current.add(mac);
-        else watched.current.delete(mac);
-        site_.watch(mac, on);
-      },
-    }),
-    [site_],
-  );
-  useEffect(
-    () => () => {
-      for (const m of watched.current) site_.watch(m, false);
-    },
-    [], // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const d = useSite();
   const { devices: simDevices, me } = useSim();
   const back = appBase(user, site);
 
@@ -88,12 +71,6 @@ export default function InstallPage() {
   const [fresh, setFresh] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  /** The user asked to watch the device's current. */
-  const [watching, setWatching] = useState(false);
-  const watchOn = (on: boolean) => {
-    setWatching(on);
-    d.watch(mac, on);
-  };
 
   useEffect(() => {
     sim.site(site).then(setSiteRec).catch((e) => setError(errorText(e)));
@@ -187,10 +164,9 @@ export default function InstallPage() {
     setPorts(p);
     void assign(mac, p, ct);
   };
-  /** Stops watching and takes the device off again (if it was assigned). */
+  /** Takes the device off again (if it was assigned): its watch stops with it (`released`). */
   const takeOff = async (andThen: () => void) => {
     setBusy(true);
-    watchOn(false);
     try {
       if (assigned) await d.api.unassign(mac);
       andThen();
@@ -201,10 +177,14 @@ export default function InstallPage() {
     }
   };
   const done = () => {
-    watchOn(false);
+    if (watching) d.watch(mac, false);
     navigate(back);
   };
 
+  // Its watch, whoever started it: on (also while a run pauses it) as the device says.
+  const watching = !!d.state?.devices.find((x) => x.device_id === mac)?.watched;
+  // A watch refused for a run says so only while a run is going.
+  const watchState = ((s) => (s === 'refused' && !d.state?.active_run ? undefined : s))(d.watches.get(mac)?.state);
   const sets = d.live.get(mac) ?? [];
   const last = watching && sets.length ? sets[sets.length - 1].amps : null;
   const simDev = simDevices.get(mac);
@@ -259,7 +239,7 @@ export default function InstallPage() {
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   <Badge tone={simDev?.state === 'online' ? 'success' : 'error'}>{simDev?.state ?? 'unknown'}</Badge>
                   {simDev && <Badge tone={simDev.battery < 20 ? 'warning' : 'gray'}>battery {Math.round(simDev.battery)}%</Badge>}
-                  {watching && <WatchTag state={d.watches.get(mac)?.state} />}
+                  {watching && <WatchTag state={watchState === 'paused' ? 'paused' : 'watching'} />}
                 </div>
               </div>
               {changeable && (
@@ -307,7 +287,7 @@ export default function InstallPage() {
                 site={siteRec}
                 name={all.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}
                 dev={simDev}
-                watch={watching ? <WatchTag state={d.watches.get(mac)?.state} small /> : null}
+                watch={watching ? <WatchTag state={watchState === 'paused' ? 'paused' : 'watching'} small /> : null}
                 ports={used}
                 amps={last}
                 busy={busy || !ct || watching}
@@ -320,16 +300,12 @@ export default function InstallPage() {
             <CurrentCheck
               assigned={!!assigned}
               watching={watching}
-              state={d.watches.get(mac)?.state}
+              state={watchState}
               reason={d.watches.get(mac)?.reason}
               ports={used}
               amps={last}
               ct={cts.find((c) => c.model === ct)}
-              onWatch={(on) => {
-                // A refused watch is asked again: off first, so it is sent.
-                if (on) d.watch(mac, false);
-                watchOn(on);
-              }}
+              onWatch={(on) => d.watch(mac, on)}
             />
           </Step>
 
@@ -569,8 +545,8 @@ function Group({ title, extra, folded, children }: { title: string; extra?: Reac
 }
 
 /**
- * Watching the device's current, when the user asks: a button to start, then whether every CT reads
- * a current (a CT on nothing reads none) and a button to stop.
+ * Watching the device's current: a button to start it, then, while its watch is on (whoever started
+ * it), whether every CT reads a current (a CT on nothing reads none) and a button to stop it.
  */
 function CurrentCheck({
   assigned,
@@ -593,14 +569,24 @@ function CurrentCheck({
 }) {
   if (!watching)
     return (
-      <Button variant="secondary" className="w-full py-2.5" disabled={!assigned} onClick={() => onWatch(true)}>
-        ▶ Watch the current
-      </Button>
+      <div className="space-y-2">
+        {state === 'refused' && (
+          <div className="rounded-xl bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+            {reason === 'in_run' ? 'A run is going here: the current cannot be watched now.' : `The current cannot be watched (${reason ?? 'refused'}).`}
+          </div>
+        )}
+        {state === 'stopped' && reason === 'timeout' && (
+          <p className="text-xs text-gray-500 dark:text-gray-400">Stopped after 10 minutes: watch again to see the current.</p>
+        )}
+        <Button variant="secondary" className="w-full py-2.5" disabled={!assigned} onClick={() => onWatch(true)}>
+          ▶ Watch the current
+        </Button>
+      </div>
     );
   return (
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
-        <CheckLine ports={ports} amps={amps} state={state} reason={reason} ct={ct} onRetry={() => onWatch(true)} />
+        <CheckLine ports={ports} amps={amps} state={state} ct={ct} />
       </div>
       <Button variant="secondary" onClick={() => onWatch(false)} title="Stop watching the current">
         ■ Stop
@@ -609,53 +595,8 @@ function CurrentCheck({
   );
 }
 
-/**
- * That the device's current is being watched: green while readings come, amber while a run pauses
- * the watch, grey until the server answers. `small`: on the drawn device.
- */
-function WatchTag({ state, small }: { state?: string; small?: boolean }) {
-  const [label, dot, tone] =
-    state === 'paused'
-      ? ['Paused', 'bg-warning-500', 'bg-warning-500/15 text-warning-700 dark:text-warning-400']
-      : state === 'watching'
-        ? ['Watching', 'bg-success-500 animate-pulse', 'bg-success-500/15 text-success-700 dark:text-success-400']
-        : ['Starting…', 'bg-gray-400', 'bg-gray-500/15 text-gray-600 dark:text-gray-300'];
-  return (
-    <span
-      title="Its current is being watched: the device sends a reading about every second"
-      className={['inline-flex items-center gap-1 rounded-full font-semibold tracking-wide uppercase', small ? 'px-1.5 text-[9.5px]' : 'px-2 py-0.5 text-[11px]', tone].join(' ')}
-    >
-      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
-      {label}
-    </span>
-  );
-}
-
 /** Whether every CT reads a current: a CT on nothing reads none. */
-function CheckLine({
-  ports,
-  amps,
-  state,
-  reason,
-  ct,
-  onRetry,
-}: {
-  ports: boolean[];
-  amps: number[] | null;
-  state?: string;
-  reason?: string | null;
-  ct?: CtType;
-  onRetry: () => void;
-}) {
-  if (state === 'refused')
-    return (
-      <div className="rounded-xl bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
-        {reason === 'in_run' ? 'A run is going here: the current cannot be watched now.' : `The current cannot be watched (${reason ?? 'refused'}).`}{' '}
-        <button type="button" className="cursor-pointer font-medium underline" onClick={onRetry}>
-          Try again
-        </button>
-      </div>
-    );
+function CheckLine({ ports, amps, state, ct }: { ports: boolean[]; amps: number[] | null; state?: string; ct?: CtType }) {
   if (state === 'paused') return <div className="rounded-xl bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">A run is going here: the live current comes back when it ends.</div>;
   if (!amps) return <div className="rounded-xl bg-gray-100 px-3 py-2 text-sm text-gray-600 dark:bg-gray-800 dark:text-gray-300">Reading the current…</div>;
   // More than the CT measures: it reads wrong; a bigger one is needed.

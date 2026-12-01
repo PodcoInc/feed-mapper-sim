@@ -3,6 +3,7 @@ import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
 import { chColor } from './channels';
 import { type Status, STATUS, StatusChip } from './StatusChip';
+import { WatchTag } from './WatchTag';
 
 /**
  * A cable end as a card, the same on the app's Map and Results: its icon and name, a status chip and
@@ -39,7 +40,7 @@ export function CableEndCard({
   status?: Status | null;
   /** The device's warnings: a ⚠ with them on hover. */
   issues?: Issue[];
-  /** Its device sends its current live now (watched): a LIVE tag by the currents. */
+  /** Someone watches its device's current (`watched`): a WATCHING tag after its device. */
   live?: boolean;
   /** Its channels with a line drawn to them: their ports are filled. */
   linked?: number[];
@@ -87,25 +88,15 @@ export function CableEndCard({
         {/* Its device and CT; its status at the right of the same line. */}
         <div className="flex items-center gap-1.5">
           <EndInfoLine end={end} device={device} />
+          {live && <WatchTag state="watching" small />}
           {status && <StatusChip status={status} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />}
         </div>
-        <div className="flex items-start gap-1.5">
-          <Amps
-            id={id}
-            side={side}
-            linked={linked}
-            chans={end.channels.map((c) => ({ ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))}
-          />
-          {live && (
-            <span
-              title="Its current comes live now: a page is watching this device"
-              className="ml-auto inline-flex items-center gap-1 rounded-full bg-success-500/15 px-1.5 text-[9.5px] font-semibold text-success-700 dark:text-success-400"
-            >
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success-500" />
-              LIVE
-            </span>
-          )}
-        </div>
+        <Amps
+          id={id}
+          side={side}
+          linked={linked}
+          chans={end.channels.map((c) => ({ ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))}
+        />
       </div>
     </Tag>
   );
@@ -244,11 +235,11 @@ export function LineLegend() {
   );
 }
 
-/** Above a board's column: "Heads" or "Tails", and that its cards show the current live. */
+/** Above a board's column: "Heads" or "Tails", and that its cards show each channel's current. */
 export function ColumnTitle({ children }: { children: string }) {
   return (
     <div className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
-      {children} <span className="font-normal tracking-normal normal-case">· live current</span>
+      {children} <span className="font-normal tracking-normal normal-case">· current</span>
     </div>
   );
 }

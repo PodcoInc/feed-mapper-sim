@@ -39,6 +39,8 @@ export interface DeviceView {
   charging: boolean | null;
   rssi_dbm: number | null;
   last_status_at: string | null;
+  /** Someone watches its current now (any app or the portal), also while a run pauses the watch. */
+  watched: boolean;
   channels: ChannelView[];
 }
 

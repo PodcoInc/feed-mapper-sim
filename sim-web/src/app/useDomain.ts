@@ -42,8 +42,6 @@ export function useDomain(user: string, site: string) {
   const [live, setLive] = useState<Map<string, LiveSet[]>>(new Map());
   const [attempt, setAttempt] = useState(0);
   const ws = useRef<WebSocket | null>(null);
-  /** Devices this page watches: sent again after a reconnect. */
-  const wanted = useRef<Set<string>>(new Set());
 
   const apply = useCallback((m: ServerMessage) => {
     switch (m.type) {
@@ -61,6 +59,13 @@ export function useDomain(user: string, site: string) {
         break;
       case 'watch_status':
         setWatches((w) => new Map(w).set(m.device_id, { state: m.state, reason: m.reason, run_id: m.run_id }));
+        // Stopped (by anyone, or by itself): its readings are not current any more.
+        if (m.state === 'stopped')
+          setLive((l) => {
+            const n = new Map(l);
+            n.delete(m.device_id);
+            return n;
+          });
         break;
       case 'live': {
         const start = Date.parse(m.start);
@@ -99,7 +104,6 @@ export function useDomain(user: string, site: string) {
     sock.onopen = () => {
       setConn({ kind: 'open' });
       socketLog.add({ dir: 'conn', kind: 'ws_open', path: `/domains/${site}/events` });
-      for (const mac of wanted.current) send(sock, { type: 'watch', device_id: mac, on: true });
       void reload().then((s) => {
         loaded = true;
         for (const m of pending) apply(m);
@@ -168,11 +172,12 @@ export function useDomain(user: string, site: string) {
     };
   }, [api, site, user, attempt, apply, reload]);
 
-  /** Watch a device or stop: sent once per change (a device already watched is not asked again). */
+  /**
+   * Starts a device's watch or stops it. A watch is the device's, not this page's (app-api.html
+   * "Live current"): `off` stops it for everyone, and it is not sent again after a reconnect
+   * (whether it is on comes with the device, `watched`).
+   */
   const watch = useCallback((mac: string, on: boolean) => {
-    if (wanted.current.has(mac) === on) return;
-    if (on) wanted.current.add(mac);
-    else wanted.current.delete(mac);
     const sock = ws.current;
     if (sock && sock.readyState === WebSocket.OPEN) send(sock, { type: 'watch', device_id: mac, on });
     if (!on) setLive((l) => {
