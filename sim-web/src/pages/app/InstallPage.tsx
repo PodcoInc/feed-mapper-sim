@@ -16,6 +16,30 @@ import { useSim } from '../../context/SimContext';
 
 const CT_KEY = 'feed_mapper_sim_last_ct';
 
+/** A box on this page (as Card, without its header and wide padding: room is short on a phone). */
+const BOX = 'rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900';
+
+/** One step of installing: its number and title, a hint beside them, then its content. */
+function Step({ n, title, hint, children }: { n: number; title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <section className={`${BOX} p-3.5`}>
+      <div className="mb-2.5 flex items-baseline gap-2">
+        <b className="shrink-0 text-[15px] text-gray-900 dark:text-white">
+          {n} · {title}
+        </b>
+        {hint && <span className="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400">{hint}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** A device drawn on this page, in the page's theme: white casing in light, grey in dark. */
+const DEVICE_BODY =
+  'border border-gray-300 bg-gradient-to-b from-white to-gray-50 text-gray-900 shadow-md dark:border-gray-600 dark:from-gray-800 dark:to-gray-800 dark:text-white';
+/** A port without a CT on the drawn device. */
+const PORT_OFF = 'border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900';
+
 /**
  * Steps 3–5 of the app, installing a device on a cable end (?end=, a terminal of the site) or
  * checking one already on (?mac=). Choose the device from the simulator's devices (the app would
@@ -190,13 +214,13 @@ export default function InstallPage() {
 
   useTokenRenewed(d.reconnect);
   return (
-    <div className="mx-auto max-w-xl space-y-4 pb-40">
-      <div className="flex items-center gap-3">
+    <div className="mx-auto max-w-xl space-y-3 pb-28">
+      <div className="flex items-center gap-2.5">
         <Link to={back} className="text-2xl leading-none text-brand-600 dark:text-brand-400" title="Back to the site">
           ‹
         </Link>
         <div>
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{term ? `${fresh || !assigned ? 'Install on' : 'Device on'} ${term.name || term.id}` : 'Install a device'}</h1>
+          <h1 className="text-lg leading-tight font-semibold text-gray-900 dark:text-white">{term ? `${fresh || !assigned ? 'Install on' : 'Device on'} ${term.name || term.id}` : 'Install a device'}</h1>
           {term && <div className="text-xs text-gray-500 dark:text-gray-400">{term.side === 'head' ? 'head · switchboard end' : 'tail · downstream end'}</div>}
         </div>
       </div>
@@ -218,17 +242,24 @@ export default function InstallPage() {
         />
       ) : (
         <>
-          <Card>
+          <section className={`${BOX} p-3.5`}>
             <div className="flex items-center gap-3">
-              <div className="relative h-16 w-16 shrink-0 rounded-2xl border-[1.5px] border-gray-300 bg-gray-50 dark:border-gray-700 dark:bg-gray-800">
-                <span className={['absolute top-2 left-2 h-2 w-2 rounded-full', simDev?.state === 'online' ? 'bg-success-500 shadow-[0_0_8px] shadow-success-500' : 'bg-gray-400'].join(' ')} />
+              {/* The device, small: as drawn below, its ports filled in the channel's colour when in use. */}
+              <div className={`relative flex h-12 w-8 shrink-0 flex-col items-center justify-end gap-1 rounded-lg pb-1.5 ${DEVICE_BODY}`}>
+                <span className={['absolute top-1 left-1 h-1 w-1 rounded-full', simDev?.state === 'online' ? 'bg-success-500 shadow-[0_0_4px] shadow-success-500' : 'bg-gray-400'].join(' ')} />
+                {used.map((on, i) => (
+                  <span key={i} className={`h-2 w-2 rounded-full border-2 ${on ? '' : PORT_OFF}`} style={on ? { borderColor: chColor(i + 1) } : undefined} />
+                ))}
               </div>
               <div className="min-w-0">
-                <b className="text-base">{all.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}</b>
-                <div className="font-mono text-xs text-gray-500">{mac}</div>
-                <div className="mt-1 flex gap-1.5">
+                <div className="flex items-baseline gap-2">
+                  <b className="truncate text-base">{all.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}</b>
+                  <span className="truncate font-mono text-[11px] text-gray-500 dark:text-gray-400">{mac}</span>
+                </div>
+                <div className="mt-1 flex flex-wrap gap-1.5">
                   <Badge tone={simDev?.state === 'online' ? 'success' : 'error'}>{simDev?.state ?? 'unknown'}</Badge>
                   {simDev && <Badge tone={simDev.battery < 20 ? 'warning' : 'gray'}>battery {Math.round(simDev.battery)}%</Badge>}
+                  {watching && <WatchTag state={d.watches.get(mac)?.state} />}
                 </div>
               </div>
               {changeable && (
@@ -237,13 +268,10 @@ export default function InstallPage() {
                 </button>
               )}
             </div>
-          </Card>
+          </section>
 
-          <Card header={<span className="font-medium">1 · CT model</span>}>
-            <p className="-mt-1 mb-2 text-xs text-gray-500 dark:text-gray-400">
-              {watching ? 'Stop watching the current to change it.' : 'The CTs you are clamping, the same for every port.'}
-            </p>
-            <div className="flex flex-wrap gap-2">
+          <Step n={1} title="CT model" hint={watching ? 'stop watching to change it' : 'the same for every port'}>
+            <div className="flex flex-wrap gap-1.5">
               {cts
                 .filter((c) => c.state === 'active' || c.model === ct)
                 .map((c) => (
@@ -256,39 +284,39 @@ export default function InstallPage() {
                       if (used.some(Boolean)) void assign(mac, used, c.model);
                     }}
                     className={[
-                      'cursor-pointer rounded-xl border-[1.5px] px-3 py-1.5 text-left disabled:cursor-default',
+                      'cursor-pointer rounded-xl border-[1.5px] px-2.5 py-1.5 text-[13px] whitespace-nowrap disabled:cursor-default',
                       ct === c.model
                         ? 'border-brand-500 bg-brand-500 text-white shadow-md shadow-brand-500/30'
                         : 'border-gray-300 enabled:hover:border-brand-400 dark:border-gray-600',
                     ].join(' ')}
                   >
-                    <b className="block text-[13px]">
+                    <b>
                       {ct === c.model && '✓ '}
                       {c.model}
-                    </b>
-                    <span className={['text-[11px]', ct === c.model ? 'text-white/85' : 'text-gray-500 dark:text-gray-400'].join(' ')}>{c.max_current} A</span>
+                    </b>{' '}
+                    <span className={ct === c.model ? 'text-white/85' : 'text-gray-500 dark:text-gray-400'}>{c.max_current} A</span>
                   </button>
                 ))}
             </div>
-          </Card>
+          </Step>
 
-          <Card header={<span className="font-medium">2 · Clamp the CTs</span>}>
-            <p className="-mt-1 mb-3 text-xs text-gray-500 dark:text-gray-400">{watching ? 'Stop watching the current to change it.' : ct ? 'Tap a port to put its CT on the cable.' : 'Choose the CT model first.'}</p>
+          <Step n={2} title="Clamp the CTs" hint={watching ? 'stop watching to change it' : ct ? 'tap a port to put its CT on the cable' : 'choose the CT model first'}>
             {siteRec && (
               <CtBinding
                 term={term}
                 site={siteRec}
                 name={all.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}
                 dev={simDev}
+                watch={watching ? <WatchTag state={d.watches.get(mac)?.state} small /> : null}
                 ports={used}
                 amps={last}
                 busy={busy || !ct || watching}
                 onToggle={toggle}
               />
             )}
-          </Card>
+          </Step>
 
-          <Card header={<span className="font-medium">3 · Check the current</span>}>
+          <Step n={3} title="Check the current" hint={watching ? undefined : assigned ? 'no CT or no load reads 0 A' : 'clamp a CT first'}>
             <CurrentCheck
               assigned={!!assigned}
               watching={watching}
@@ -303,21 +331,21 @@ export default function InstallPage() {
                 watchOn(on);
               }}
             />
-          </Card>
+          </Step>
 
-          <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
+          <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
             <div className="mx-auto flex max-w-xl gap-2">
-              <Button className="flex-1 py-3 text-base" disabled={busy || !assigned} onClick={done}>
+              <Button className="flex-1 py-2.5 text-base" disabled={busy || !assigned} onClick={done}>
                 Done
               </Button>
               {changeable ? (
-                <Button variant="secondary" className="py-3" loading={busy} onClick={() => void takeOff(() => navigate(back))} title="Take it off again">
+                <Button variant="secondary" className="py-2.5" loading={busy} onClick={() => void takeOff(() => navigate(back))} title="Take it off again">
                   Cancel
                 </Button>
               ) : (
                 <Button
                   variant="secondary"
-                  className="py-3"
+                  className="py-2.5"
                   loading={busy}
                   onClick={() =>
                     void confirm({ title: `Take ${mac} off ${term.name || term.id}?`, message: 'Its assignment is deleted; its results stay.', confirm: 'Take off', danger: true }).then((ok) => {
@@ -565,14 +593,9 @@ function CurrentCheck({
 }) {
   if (!watching)
     return (
-      <>
-        <p className="-mt-1 mb-3 text-xs text-gray-500 dark:text-gray-400">
-          {assigned ? 'See the live current on each CT: a CT on nothing, or on a cable without load, reads none.' : 'Clamp a CT first.'}
-        </p>
-        <Button variant="secondary" disabled={!assigned} onClick={() => onWatch(true)}>
-          ▶ Watch the current
-        </Button>
-      </>
+      <Button variant="secondary" className="w-full py-2.5" disabled={!assigned} onClick={() => onWatch(true)}>
+        ▶ Watch the current
+      </Button>
     );
   return (
     <div className="flex items-start gap-2">
@@ -583,6 +606,28 @@ function CurrentCheck({
         ■ Stop
       </Button>
     </div>
+  );
+}
+
+/**
+ * That the device's current is being watched: green while readings come, amber while a run pauses
+ * the watch, grey until the server answers. `small`: on the drawn device.
+ */
+function WatchTag({ state, small }: { state?: string; small?: boolean }) {
+  const [label, dot, tone] =
+    state === 'paused'
+      ? ['Paused', 'bg-warning-500', 'bg-warning-500/15 text-warning-700 dark:text-warning-400']
+      : state === 'watching'
+        ? ['Watching', 'bg-success-500 animate-pulse', 'bg-success-500/15 text-success-700 dark:text-success-400']
+        : ['Starting…', 'bg-gray-400', 'bg-gray-500/15 text-gray-600 dark:text-gray-300'];
+  return (
+    <span
+      title="Its current is being watched: the device sends a reading about every second"
+      className={['inline-flex items-center gap-1 rounded-full font-semibold tracking-wide uppercase', small ? 'px-1.5 text-[9.5px]' : 'px-2 py-0.5 text-[11px]', tone].join(' ')}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+      {label}
+    </span>
   );
 }
 
@@ -646,6 +691,7 @@ function CtBinding({
   site,
   name,
   dev,
+  watch,
   ports,
   amps,
   busy,
@@ -655,6 +701,8 @@ function CtBinding({
   site: Site;
   name: string;
   dev?: SimDevice;
+  /** Shown by the device's name while its current is watched. */
+  watch?: React.ReactNode;
   /** The ports with a CT on this cable end (as the app assigned them). */
   ports: boolean[];
   amps: number[] | null;
@@ -697,11 +745,12 @@ function CtBinding({
   return (
     <div>
       <div ref={box} className="relative grid grid-cols-[116px_minmax(28px,1fr)_minmax(0,176px)] items-start select-none">
-        <div data-dev className="rounded-2xl bg-gradient-to-b from-gray-700 to-gray-900 px-2 py-2.5 text-white shadow-lg ring-1 ring-black/20">
+        <div data-dev className={`rounded-2xl px-2 py-2.5 ${DEVICE_BODY}`}>
           <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold">
             <span className={['h-2 w-2 shrink-0 rounded-full', dev?.state === 'online' ? 'bg-success-400 shadow-[0_0_6px] shadow-success-400' : 'bg-gray-500'].join(' ')} />
             <span className="truncate">{name}</span>
           </div>
+          {watch && <div className="-mt-0.5 mb-1">{watch}</div>}
           {[0, 1, 2].map((i) => {
             const on = ports[i];
             const full = !on && ports.filter(Boolean).length >= term.channels && term.channels > 1;
@@ -725,17 +774,17 @@ function CtBinding({
                           : 'Put a CT on the cable'
                 }
                 onClick={() => onToggle(i)}
-                className={['relative flex h-12 w-full cursor-pointer items-center gap-2 rounded-xl px-1 text-left hover:bg-white/10 disabled:cursor-default disabled:hover:bg-transparent', full ? 'opacity-35' : ''].join(' ')}
+                className={['relative flex h-12 w-full cursor-pointer items-center gap-2 rounded-xl px-1 text-left hover:bg-gray-100 disabled:cursor-default disabled:hover:bg-transparent dark:hover:bg-white/10', full ? 'opacity-35' : ''].join(' ')}
               >
-                <span className="h-7 w-7 shrink-0 rounded-full border-[5px] bg-gray-900" style={{ borderColor: on ? col : 'var(--color-gray-600)' }} />
+                <span className={`h-7 w-7 shrink-0 rounded-full border-[5px] ${on ? '' : PORT_OFF}`} style={on ? { borderColor: col } : undefined} />
                 <span className="min-w-0">
-                  <span className="block text-xs font-semibold" style={{ color: on ? chColor(i + 1) : 'var(--color-gray-400)' }}>
+                  <span className={`block text-xs font-semibold ${on ? '' : 'text-gray-500 dark:text-gray-400'}`} style={on ? { color: col } : undefined}>
                     ch{i + 1}
                   </span>
-                  <span className="block font-mono text-[11px] text-gray-400">{on ? (a === undefined ? 'in use' : `${a.toFixed(1)} A`) : 'not used'}</span>
+                  <span className="block font-mono text-[11px] text-gray-500 dark:text-gray-400">{on ? (a === undefined ? 'in use' : `${a.toFixed(1)} A`) : 'not used'}</span>
                 </span>
                 {/* The socket on the device's edge the CT's lead comes out of. */}
-                <span className="absolute -right-[13px] h-3 w-3 rounded-full border-2 border-gray-500 bg-gray-900" style={on ? { borderColor: col } : undefined} />
+                <span className={`absolute -right-[13px] h-3 w-3 rounded-full border-2 ${PORT_OFF}`} style={on ? { borderColor: col } : undefined} />
               </button>
             );
           })}
@@ -788,14 +837,6 @@ function CtBinding({
             );
           })}
         </svg>
-      </div>
-      <div className="mt-2 flex flex-wrap gap-x-4 text-xs text-gray-500">
-        {[1, 2, 3].map((n) => (
-          <span key={n} className="flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ background: chColor(n) }} />
-            ch{n} / L{n}
-          </span>
-        ))}
       </div>
     </div>
   );
