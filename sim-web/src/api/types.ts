@@ -253,6 +253,8 @@ export interface SiteDomain {
   devices: number;
   /** How many tails each app user (id) has installed there. */
   tails?: Record<string, number>;
+  /** Each device's name on mapper-server, by its MAC. */
+  names?: Record<string, string>;
 }
 
 /** A cable end as mapper-server shows it (the verdict's copy). */

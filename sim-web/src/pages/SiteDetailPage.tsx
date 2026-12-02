@@ -103,7 +103,7 @@ export function SiteDetail({
         </button>
       </div>
       <div className="p-4 md:p-5">
-        {tab === 'summary' && <SiteSummary key={id} site={site} devices={deviceList} onSaved={onSaved} onDeleted={onDeleted} />}
+        {tab === 'summary' && <SiteSummary key={id} site={site} devices={deviceList} names={domain?.names} onSaved={onSaved} onDeleted={onDeleted} />}
         {tab === 'workspace' && (sources ? <Workspace key={id} site={site} sources={sources} devices={deviceList} onSaved={onSaved} /> : <Spinner />)}
         {tab === 'runs' && <SiteRuns site={site} />}
       </div>

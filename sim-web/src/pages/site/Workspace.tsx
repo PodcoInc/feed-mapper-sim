@@ -438,7 +438,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       if (
         installed.has(sel.id) &&
         !(await confirm({
-          title: `Delete terminal ${sel.id}?`,
+          title: `Delete cable end ${sel.id}?`,
           message: 'A device is installed on it: its CTs will be on nothing.',
           confirm: 'Delete',
           danger: true,
@@ -947,7 +947,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       )}
       {drag?.mode === 'new' && (
         <div className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-brand-500 bg-white px-3 py-1.5 text-xs font-medium shadow dark:bg-gray-900" style={{ left: drag.x, top: drag.y }}>
-          {drag.what === 'source' ? drag.source : drag.what === 'head' ? 'Head terminal' : 'Tail terminal'}
+          {drag.what === 'source' ? drag.source : drag.what === 'head' ? 'Head cable end' : 'Tail cable end'}
         </div>
       )}
     </div>
@@ -1153,7 +1153,7 @@ function FindBox({ ws, onPick }: { ws: WS; onPick: (kind: 'terminal' | 'instance
       )}
       <input
         className={`${inputClass} w-56 py-1 pr-8 text-sm`}
-        placeholder="Find a terminal or a line"
+        placeholder="Find a cable end or a line"
         value={q}
         onChange={(e) => {
           setQ(e.target.value);
@@ -1330,14 +1330,14 @@ function Palette({ sources, onStart }: { sources: ListedSource[]; onStart: (d: D
   return (
     <div className="flex max-h-[max(480px,calc(100vh-250px))] flex-col gap-3 self-start">
       <div className={`${box} space-y-2 p-3`}>
-        <div className={title}>Terminals</div>
+        <div className={title}>Cable ends</div>
         <div className={`${item} rounded border-gray-300 border-l-4 border-l-brand-500 dark:border-gray-700`} onPointerDown={(e) => start(e, 'head')}>
           <HeadIcon />
-          <b>Head terminal</b>
+          <b>Head cable end</b>
         </div>
         <div className={`${item} rounded-2xl border-warning-500`} onPointerDown={(e) => start(e, 'tail')}>
           <TailIcon />
-          <b>Tail terminal</b>
+          <b>Tail cable end</b>
         </div>
       </div>
       <div className={`${box} flex min-h-0 flex-1 flex-col`}>
@@ -1556,7 +1556,7 @@ function InstanceNode({
           key={String(left)}
           className="absolute flex h-5 w-5 cursor-crosshair items-center justify-center rounded-full text-sm text-white shadow"
           style={{ [left ? 'left' : 'right']: -10, top: IH / 2 - 12, background: i.color }}
-          title={`Drag onto a ${left ? 'head' : 'tail'}${n > 1 ? ' terminal: L1–L3 at once' : ' slot'}`}
+          title={`Drag onto a ${left ? 'head' : 'tail'}${n > 1 ? ' cable end: L1–L3 at once' : ' slot'}`}
           onPointerDown={(e) => onPlug(e, null, left)}
         >
           ⊕
@@ -1618,7 +1618,7 @@ function TerminalEditor({
     <div className="space-y-3 text-sm">
       <div className="flex items-center gap-2 font-medium">
         {t.side === 'head' ? <HeadIcon /> : <TailIcon />}
-        {t.side === 'head' ? 'Head terminal' : 'Tail terminal'}
+        {t.side === 'head' ? 'Head cable end' : 'Tail cable end'}
       </div>
       <label className="flex flex-col gap-1 text-xs">
         Id: the cable end external id the app is offered
@@ -1691,7 +1691,7 @@ function TerminalEditor({
       </div>
       <p className="text-xs text-gray-500">Installed now: {installed.length ? installed.join('; ') : 'nothing'}</p>
       <Button size="xs" variant="secondary" onClick={onDelete}>
-        Delete terminal
+        Delete cable end
       </Button>
     </div>
   );

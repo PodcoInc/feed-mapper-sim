@@ -190,6 +190,8 @@ type DomainInfo struct {
 	Devices       int    `json:"devices"`
 	// Tails: how many tails each app user (id) has installed there.
 	Tails map[string]int `json:"tails,omitempty"`
+	// Names: each device's name on mapper-server, by its MAC.
+	Names map[string]string `json:"names,omitempty"`
 }
 
 // Domain tells whether mapper-server has a domain for this external id yet.
@@ -212,6 +214,8 @@ func (c *Client) Domain(ctx context.Context, externalID string) (DomainInfo, err
 		} `json:"domain"`
 		ConfigVersion int `json:"config_version"`
 		Devices       []struct {
+			ID   string `json:"device_id"`
+			Name string `json:"name"`
 			Side string `json:"side"`
 			User *struct {
 				ID string `json:"id"`
@@ -222,12 +226,16 @@ func (c *Client) Domain(ctx context.Context, externalID string) (DomainInfo, err
 		return DomainInfo{}, err
 	}
 	tails := map[string]int{}
+	names := map[string]string{}
 	for _, dv := range d.Devices {
+		if dv.Name != "" {
+			names[dv.ID] = dv.Name
+		}
 		if dv.Side == "tail" && dv.User != nil {
 			tails[dv.User.ID]++
 		}
 	}
-	return DomainInfo{Exists: true, Name: d.Domain.Name, ConfigVersion: d.ConfigVersion, Devices: len(d.Devices), Tails: tails}, nil
+	return DomainInfo{Exists: true, Name: d.Domain.Name, ConfigVersion: d.ConfigVersion, Devices: len(d.Devices), Tails: tails, Names: names}, nil
 }
 
 // IsNotFound: mapper-server answered 404.

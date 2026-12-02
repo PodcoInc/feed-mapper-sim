@@ -28,7 +28,20 @@ const KIND_LABEL: Record<VerdictKind, string> = {
 };
 const SHOWN_RUNS = 40;
 
-export function SiteSummary({ site, devices, onSaved, onDeleted }: { site: Site; devices: SimDevice[]; onSaved: (s: Site) => void; onDeleted: () => void }) {
+export function SiteSummary({
+  site,
+  devices,
+  names,
+  onSaved,
+  onDeleted,
+}: {
+  site: Site;
+  devices: SimDevice[];
+  /** Each device's name on mapper-server (the one the app and the portal show), by MAC. */
+  names?: Record<string, string>;
+  onSaved: (s: Site) => void;
+  onDeleted: () => void;
+}) {
   const [runs, setRuns] = useState<VerdictSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -89,7 +102,7 @@ export function SiteSummary({ site, devices, onSaved, onDeleted }: { site: Site;
         />
         <Tile label="Wrong answers" value={stats.totals.wrong ?? 0} note="a confident wrong match" alert={(stats.totals.wrong ?? 0) > 0} />
         <Tile label="Devices" value={mine.length} note={mine.length ? `${online} online` : 'none installed'} />
-        <Tile label="Terminals" value={site.terminals.length} note={`${heads} head · ${tails} tail · ${site.instances.length} line${site.instances.length === 1 ? '' : 's'}`} />
+        <Tile label="Cable ends" value={site.terminals.length} note={`${heads} head · ${tails} tail · ${site.instances.length} line${site.instances.length === 1 ? '' : 's'}`} />
       </div>
 
       <AnswerKey site={site} />
@@ -119,7 +132,7 @@ export function SiteSummary({ site, devices, onSaved, onDeleted }: { site: Site;
             <thead>
               <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
                 <th className="pb-1 font-medium">Device</th>
-                <th className="pb-1 font-medium">Terminal</th>
+                <th className="pb-1 font-medium">Cable end</th>
                 <th className="pb-1 font-medium">Network</th>
                 <th className="pb-1 text-right font-medium">Battery</th>
               </tr>
@@ -128,17 +141,24 @@ export function SiteSummary({ site, devices, onSaved, onDeleted }: { site: Site;
               {mine.map((d) => {
                 const where = [...new Set(d.assigned.flatMap((a) => (a ? [a.terminal] : [])))];
                 const side = site.terminals.find((t) => t.id === where[0])?.side;
+                // By name, as the app and the portal call it.
+                const named = where.map((id) => site.terminals.find((t) => t.id === id)?.name ?? id);
                 const up = d.power && d.state === 'online';
                 return (
                   <tr key={d.mac} className="border-t border-gray-100 dark:border-gray-800">
                     <td className="py-1.5">
                       <Link className="text-brand-600 hover:underline dark:text-brand-400" to={`/devices?d=${encodeURIComponent(d.mac)}`}>
-                        {d.label || d.mac}
+                        {names?.[d.mac] || d.label || d.mac}
                       </Link>
                       <span className="ml-2 font-mono text-xs text-gray-500 dark:text-gray-400">{d.mac}</span>
+                      {names?.[d.mac] && d.label && d.label !== names[d.mac] && (
+                        <span className="ml-2 text-xs text-gray-500 dark:text-gray-400" title="Its label in the simulator">
+                          sim: {d.label}
+                        </span>
+                      )}
                     </td>
                     <td className="py-1.5">
-                      {where.join(', ')} {side && <span className="text-xs text-gray-500 dark:text-gray-400">{side}</span>}
+                      {named.join(', ')} {side && <span className="text-xs text-gray-500 dark:text-gray-400">{side}</span>}
                     </td>
                     <td className="py-1.5">
                       <span className="inline-flex items-center gap-1.5">

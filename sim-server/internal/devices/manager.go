@@ -196,14 +196,14 @@ func (m *Manager) warnings(cfg simdevice.Config) []string {
 		name := fmt.Sprintf("ch%d", i+1)
 		if a := cfg.Assigned[i]; c == nil && a != nil {
 			if _, _, ok := m.sites.At(a.Site, a.Terminal, a.Slot); !ok {
-				out = append(out, fmt.Sprintf("%s: site %s has no terminal %s with L%d: say which terminal it is on", name, a.Site, a.Terminal, a.Slot))
+				out = append(out, fmt.Sprintf("%s: site %s has no cable end %s with L%d: say which cable end it is on", name, a.Site, a.Terminal, a.Slot))
 			}
 		}
 		if c != nil {
 			_, l, ok := m.sites.At(c.Site, c.Terminal, c.Slot)
 			switch {
 			case !ok:
-				out = append(out, fmt.Sprintf("%s: site %s has no terminal %s with L%d: it reads no current", name, c.Site, c.Terminal, c.Slot))
+				out = append(out, fmt.Sprintf("%s: site %s has no cable end %s with L%d: it reads no current", name, c.Site, c.Terminal, c.Slot))
 			case l == nil:
 				out = append(out, fmt.Sprintf("%s: %s L%d carries nothing: it reads no current", name, c.Terminal, c.Slot))
 			case !l.On:
@@ -548,7 +548,7 @@ func (m *Manager) SetClamps(mac string, clamps [3]*simdevice.Clamp, auto bool) (
 		}
 		c.Site = site
 		if _, _, ok := m.sites.At(site, c.Terminal, c.Slot); !ok {
-			problems = append(problems, fmt.Sprintf("ch%d: site %s has no terminal %s with L%d", i+1, site, c.Terminal, c.Slot))
+			problems = append(problems, fmt.Sprintf("ch%d: site %s has no cable end %s with L%d", i+1, site, c.Terminal, c.Slot))
 		}
 	}
 	if len(problems) > 0 {

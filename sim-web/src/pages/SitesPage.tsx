@@ -36,7 +36,7 @@ export default function SitesPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Sites</h1>
-        <span className="text-sm text-gray-500 dark:text-gray-400">a site is a mapper-server domain: its terminals, the lines on them, and the runs made there</span>
+        <span className="text-sm text-gray-500 dark:text-gray-400">a site is a mapper-server domain: its cable ends, the lines on them, and the runs made there</span>
         <Button className="ml-auto" onClick={() => nav('/sites?new')}>
           + New site
         </Button>
@@ -153,7 +153,7 @@ function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () =
           </span>
         )}
         <span>
-          {site.terminals.length} terminal{site.terminals.length === 1 ? '' : 's'}
+          {site.terminals.length} cable end{site.terminals.length === 1 ? '' : 's'}
         </span>
         <LastRun v={last} />
       </div>

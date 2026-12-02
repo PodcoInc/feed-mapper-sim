@@ -364,7 +364,7 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
           </p>
         )}
         {(d.warnings ?? [])
-          .filter((w) => !/no terminal|carries nothing|is off/.test(w) || !wrong.length)
+          .filter((w) => !/no cable end|carries nothing|is off/.test(w) || !wrong.length)
           .map((w) => (
             <p key={w} className="rounded-lg bg-warning-50 px-3 py-1.5 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
               {w}
