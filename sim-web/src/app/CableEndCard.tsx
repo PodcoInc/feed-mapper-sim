@@ -4,6 +4,8 @@ import { endBox, idleBox } from './cableEnd';
 import { chColor } from './channels';
 import { type Status, STATUS, StatusChip } from './StatusChip';
 import { WatchTag } from './WatchTag';
+import { noteClass, readingOf } from './reading';
+import { useNow } from './UserBar';
 
 /**
  * A cable end as a card, the same on the app's Map and Results: its icon and name, a status chip and
@@ -50,6 +52,9 @@ export function CableEndCard({
   faded?: boolean;
   onClick?: () => void;
 }) {
+  // Its currents: from its device's last report, or live while watched.
+  const now = useNow(10_000);
+  const reading = readingOf(device, now);
   const Tag = onClick ? 'button' : 'div';
   const look = [
     'mb-2.5 block w-full text-left shadow-sm',
@@ -89,9 +94,16 @@ export function CableEndCard({
         <div className="flex items-center gap-1.5">
           <EndInfoLine end={end} device={device} />
           {live && <WatchTag state="watching" small />}
+          {/* Offline is said on the device's line already. */}
+          {reading.note?.tone === 'late' && (
+            <span className={`min-w-0 truncate text-[10px] ${noteClass(reading.note.tone)}`} title={reading.title}>
+              {reading.note.text}
+            </span>
+          )}
           {status && <StatusChip status={status} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />}
         </div>
         <Amps
+          title={reading.title}
           id={id}
           side={side}
           linked={linked}
@@ -135,7 +147,20 @@ export function EndInfoLine({ end, device }: { end: CableEnd; device?: DeviceVie
  * colour where its line is drawn to; filled when a line is drawn. As many rows as the cable end has
  * wires.
  */
-function Amps({ id, side, linked, chans }: { id: string; side: 'head' | 'tail'; linked: number[]; chans: { ch: number; a: number | null }[] }) {
+function Amps({
+  title,
+  id,
+  side,
+  linked,
+  chans,
+}: {
+  /** How current the numbers are (readingOf). */
+  title: string;
+  id: string;
+  side: 'head' | 'tail';
+  linked: number[];
+  chans: { ch: number; a: number | null }[];
+}) {
   // Out past the padding (10px) and the border (1.5px), centred on the card's edge.
   const edge = 'calc(-0.625rem - 1.5px - 6px)';
   return (
@@ -152,7 +177,7 @@ function Amps({ id, side, linked, chans }: { id: string; side: 'head' | 'tail'; 
             <span className="font-semibold" style={{ color: chColor(c.ch) }}>
               ch{c.ch}
             </span>
-            <span className="ml-auto text-gray-800 dark:text-gray-100">{c.a === null ? '—' : `${c.a.toFixed(1)} A`}</span>
+            <span className="ml-auto text-gray-800 dark:text-gray-100" title={title}>{c.a === null ? '—' : `${c.a.toFixed(1)} A`}</span>
           </div>
         );
       })}
