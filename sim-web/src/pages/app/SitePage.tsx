@@ -5,12 +5,13 @@ import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
 import { appBase } from '../../app/results';
 import { useSite } from '../../app/SiteLayout';
-import type { Conn } from '../../app/useDomain';
+import type { Blocked, Conn } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
 import { statusOfEnd } from '../../app/StatusChip';
 import { notReadySentences, startCheck } from '../../app/startCheck';
+import { BlockedBox } from '../../app/Blocked';
 import { CableEndCard, CableLines, ColumnTitle, fillPairs, LineLegend, linkedChannels, measureBoard } from '../../app/CableEndCard';
 
 /**
@@ -31,8 +32,16 @@ export default function SitePage() {
   const base = appBase(user, site);
 
   useEffect(() => {
-    sim.site(site).then(setSiteRec).catch((e) => setError(errorText(e)));
-  }, [site]);
+    // Again when the server answers again (it may have failed while it did not).
+    if (d.blocked) return;
+    sim
+      .site(site)
+      .then((r) => {
+        setSiteRec(r);
+        setError(null);
+      })
+      .catch((e) => setError(errorText(e)));
+  }, [site, d.blocked]);
   const state = d.state;
   const ownRun = d.run && d.run.run.domain === site && d.run.run.user.id === user ? d.run : null;
   const runState = ownRun?.run.state;
@@ -51,6 +60,8 @@ export default function SitePage() {
   const mine = useMemo(() => (state?.devices ?? []).filter((x) => x.side === 'tail' && x.user?.id === user), [state, user]);
   const ends = useMemo(() => board(siteRec, state?.cable_ends ?? []), [siteRec, state]);
   const missing = ends.filter((e) => !e.end).length;
+  // No state to draw (signed out, no server, not read yet): the page shows a box, not the board.
+  const boxed = siteRec !== null && (!!d.blocked || (!state && d.conn.kind !== 'not_found'));
   // Whether the test can start, as the server will check it: before the tap, not after.
   const check = useMemo(() => startCheck(state, user), [state, user]);
   const headsIn = ends.filter((e) => e.end && e.side === 'head').length;
@@ -73,14 +84,15 @@ export default function SitePage() {
   useTokenRenewed(d.reconnect);
   return (
     <div className="mx-auto max-w-xl pb-40">
-      <SiteHeader user={user} site={site} tab="map" badge={<ConnBadge conn={d.conn} />} refresh={results} />
+      <SiteHeader user={user} site={site} tab="map" badge={<ConnBadge conn={d.conn} blocked={d.blocked} />} refresh={results} banner={!boxed} />
 
-      {error && (
+      {error && !d.blocked && (
         <div className="mb-3">
           <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>
         </div>
       )}
-      <ConnProblem conn={d.conn} onReconnect={d.reconnect} />
+      {/* Signed out is said by the banner or the box; this is for the other reasons it closed. */}
+      {d.blocked !== 'signed_out' && <ConnProblem conn={d.conn} onReconnect={d.reconnect} />}
 
       {ownRun && runState !== 'cancelled' && (
         <Link
@@ -93,7 +105,10 @@ export default function SitePage() {
         </Link>
       )}
 
-      {siteRec === null ? null : ends.length === 0 ? (
+      {siteRec === null ? null : boxed ? (
+        // No state to show (signed out, no server, not read yet): no board that would look empty.
+        <BlockedBox user={user} loading={!d.blocked} />
+      ) : ends.length === 0 ? (
         <p className="rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-gray-700">
           This site has no cable ends yet: lay them out in the simulator&apos;s workspace.
         </p>
@@ -147,10 +162,14 @@ export default function SitePage() {
 
       <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
         <div className="mx-auto max-w-xl">
-          <Button className="w-full py-3 text-base" disabled={!state || mine.length === 0 || runGoing || check.blocked.length > 0} loading={busy} onClick={() => void run()}>
+          <Button className="w-full py-3 text-base" disabled={!state || !!d.blocked || mine.length === 0 || runGoing || check.blocked.length > 0} loading={busy} onClick={() => void run()}>
             ▶ Run mapping{mine.length ? ` · ${mine.length} tail${mine.length === 1 ? '' : 's'}` : ''}
           </Button>
-          {!runGoing && mine.length > 0 && check.blocked.length > 0 ? (
+          {d.blocked || !state ? (
+            <div className="mt-1.5 text-center text-xs text-gray-500 dark:text-gray-400">
+              {d.blocked === 'signed_out' ? 'Signed out: the test cannot start.' : d.blocked ? 'No server: the test cannot start.' : 'Reading the site…'}
+            </div>
+          ) : !runGoing && mine.length > 0 && check.blocked.length > 0 ? (
             // What stops the test, named, and what to do.
             <div className="mt-1.5 space-y-0.5 rounded-lg bg-error-50 px-2.5 py-1.5 text-xs text-error-700 dark:bg-error-500/15 dark:text-error-300">
               {check.blocked.map((t) => (
@@ -309,12 +328,21 @@ function GeneralWarnings({ warnings }: { warnings: Issue[] }) {
   );
 }
 
-function ConnBadge({ conn }: { conn: Conn }) {
+function ConnBadge({ conn, blocked }: { conn: Conn; blocked: Blocked }) {
+  // The same as the banner says: not "live" while the site cannot be read.
+  if (blocked === 'unreachable') return <Badge tone="warning">no server</Badge>;
+  if (blocked === 'signed_out') return <Badge tone="error">signed out</Badge>;
   if (conn.kind === 'open') return <Badge tone="success">live</Badge>;
   if (conn.kind === 'connecting') return <Badge tone="gray">connecting…</Badge>;
   if (conn.kind === 'not_found') return <Badge tone="gray">no devices yet</Badge>;
   if (conn.kind === 'retrying') return <Badge tone="warning">reconnecting…</Badge>;
-  return <Badge tone="error">closed {conn.code}</Badge>;
+  // The code on hover only: the words say what it means.
+  const out = conn.code === 4401 || conn.reason === 'sim_no_token' || conn.reason === 'token_expired';
+  return (
+    <Badge tone="error" title={`closed ${conn.code} ${conn.reason}`}>
+      {out ? 'signed out' : 'closed'}
+    </Badge>
+  );
 }
 
 function ConnProblem({ conn, onReconnect }: { conn: Conn; onReconnect: () => void }) {
@@ -329,7 +357,7 @@ function ConnProblem({ conn, onReconnect }: { conn: Conn; onReconnect: () => voi
       <ErrorBanner>
         <span className="flex flex-wrap items-center gap-3">
           <span>
-            {what[conn.reason] ?? 'The connection was closed.'} <span className="font-mono text-xs">close {conn.code} {conn.reason}</span>
+            {what[conn.reason] ?? 'The connection was closed.'}
           </span>
           <Button size="xs" variant="secondary" onClick={onReconnect}>
             Reconnect

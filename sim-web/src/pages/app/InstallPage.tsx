@@ -8,6 +8,7 @@ import { chColor } from '../../app/channels';
 import { appBase } from '../../app/results';
 import { endBox } from '../../app/cableEnd';
 import { useSite } from '../../app/SiteLayout';
+import { BlockedBanner, BlockedBox } from '../../app/Blocked';
 import { HeadIcon, TailIcon } from '../site/Workspace';
 import { useTokenRenewed } from '../../app/UserBar';
 import { Badge, Button, Card, ErrorBanner, inputClass } from '../../components/ui';
@@ -61,7 +62,8 @@ export default function InstallPage() {
 
   const [siteRec, setSiteRec] = useState<Site | null>(null);
   const [cts, setCts] = useState<CtType[]>([]);
-  const [all, setAll] = useState<DeviceListItem[]>([]);
+  // The devices list; null until read (no list, no picker: every device would look free).
+  const [all, setAll] = useState<DeviceListItem[] | null>(null);
   const [endId, setEndId] = useState(params.get('end') ?? '');
   const [mac, setMac] = useState(params.get('mac') ?? '');
   const [ports, setPorts] = useState<boolean[]>([false, false, false]);
@@ -73,6 +75,8 @@ export default function InstallPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    // Again when the server answers again (it may have failed while it did not).
+    if (d.blocked) return;
     sim.site(site).then(setSiteRec).catch((e) => setError(errorText(e)));
     d.api
       .ctTypes()
@@ -92,7 +96,7 @@ export default function InstallPage() {
     void loadAll();
     const t = window.setInterval(loadAll, 5000);
     return () => window.clearInterval(t);
-  }, [site, d.api]);
+  }, [site, d.api, d.blocked]);
 
   // Checking a device already on: start from its assignment.
   useEffect(() => {
@@ -132,6 +136,8 @@ export default function InstallPage() {
       });
       if (!assigned) setFresh(true);
       setAssigned(a);
+      // The site as it is now: the device is on it (Step 3 sees it online, Map shows it).
+      void d.reload();
       try {
         localStorage.setItem(CT_KEY, model);
       } catch {
@@ -168,7 +174,11 @@ export default function InstallPage() {
   const takeOff = async (andThen: () => void) => {
     setBusy(true);
     try {
-      if (assigned) await d.api.unassign(mac);
+      if (assigned) {
+        await d.api.unassign(mac);
+        // Off the site: Map and the device list show it free again at once.
+        void d.reload();
+      }
       andThen();
     } catch (e) {
       setError(appErrorText(e));
@@ -204,16 +214,23 @@ export default function InstallPage() {
           {term && <div className="text-xs text-gray-500 dark:text-gray-400">{term.side === 'head' ? 'head · switchboard end' : 'tail · downstream end'}</div>}
         </div>
       </div>
-      {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
+      {/* Signed out or no server: the banner or the box says it, not a failed call's error. */}
+      {error && !d.blocked && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
+      {chosen && <BlockedBanner user={user} />}
 
-      {!term ? (
+      {d.blocked && !chosen ? (
+        // Signed out or no server: no list of cable ends or devices that would look free.
+        <BlockedBox user={user} />
+      ) : !term ? (
         <EndChooser site={siteRec} taken={new Set((d.state?.cable_ends ?? []).map((c) => c.external_id))} onPick={setEndId} />
+      ) : !chosen && all === null ? (
+        <BlockedBox user={user} loading />
       ) : !chosen ? (
         <DevicePicker
           site={site}
           term={term}
           sims={[...simDevices.values()]}
-          list={all}
+          list={all ?? []}
           cableEnds={(d.state?.cable_ends ?? []).map((c) => ({ device_id: c.device_id, name: c.name }))}
           busy={busy}
           portal={me?.portal_url}
@@ -233,7 +250,7 @@ export default function InstallPage() {
               </div>
               <div className="min-w-0">
                 <div className="flex items-baseline gap-2">
-                  <b className="truncate text-base">{all.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}</b>
+                  <b className="truncate text-base">{all?.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}</b>
                   <span className="truncate font-mono text-[11px] text-gray-500 dark:text-gray-400">{mac}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1.5">
@@ -285,7 +302,7 @@ export default function InstallPage() {
               <CtBinding
                 term={term}
                 site={siteRec}
-                name={all.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}
+                name={all?.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}
                 dev={simDev}
                 watch={watching ? <WatchTag state={watchState === 'paused' ? 'paused' : 'watching'} small /> : null}
                 ports={used}

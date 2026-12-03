@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { appApi, AppError, type DomainState, type RunProgress, type RunSummary, type ServerMessage, type WatchState } from '../api/app';
 import { sim } from '../api/client';
 import { socketLog } from './socketLog';
+import { RENEWED, SIGNED_OUT } from './UserBar';
 
 /** Live sets kept per watched device (5 a second: about 20 s). */
 const LIVE_KEEP = 100;
@@ -15,6 +16,13 @@ export type Conn =
   | { kind: 'stopped'; code: number; reason: string }
   /** Closed; trying again. */
   | { kind: 'retrying'; code: number; reason: string; inMs: number };
+
+/**
+ * Why the app cannot show the site as it is now: signed out (no token, or it expired) or the server
+ * cannot be reached. Pages then draw nothing that would look like real state (no board, no device
+ * list) and every site page shows a banner (SiteHeader).
+ */
+export type Blocked = 'signed_out' | 'unreachable' | null;
 
 export interface Watch {
   state: WatchState;
@@ -41,6 +49,8 @@ export function useDomain(user: string, site: string) {
   const [watches, setWatches] = useState<Map<string, Watch>>(new Map());
   const [live, setLive] = useState<Map<string, LiveSet[]>>(new Map());
   const [attempt, setAttempt] = useState(0);
+  // A call was refused for the token (401): signed out until a new token.
+  const [signedOut, setSignedOut] = useState(false);
   const ws = useRef<WebSocket | null>(null);
 
   const apply = useCallback((m: ServerMessage) => {
@@ -85,9 +95,11 @@ export function useDomain(user: string, site: string) {
       setState(s);
       socketLog.setNames(s.devices);
       setLoadError(null);
+      setSignedOut(false);
       return s;
     } catch (e) {
       if (e instanceof AppError && e.status === 404) setConn({ kind: 'not_found' });
+      if (e instanceof AppError && e.status === 401) setSignedOut(true);
       setLoadError(e);
       return null;
     }
@@ -189,7 +201,39 @@ export function useDomain(user: string, site: string) {
 
   const reconnect = useCallback(() => setAttempt((a) => a + 1), []);
 
-  return { api, conn, state, loadError, reload, run, setRun, watches, live, watch, reconnect };
+  // Any call of this user refused for the token says so; a new token connects again.
+  useEffect(() => {
+    const out = (ev: Event) => {
+      if ((ev as CustomEvent<string>).detail === user) setSignedOut(true);
+    };
+    const renewed = () => {
+      setSignedOut(false);
+      setAttempt((a) => a + 1);
+    };
+    window.addEventListener(SIGNED_OUT, out);
+    window.addEventListener(RENEWED, renewed);
+    return () => {
+      window.removeEventListener(SIGNED_OUT, out);
+      window.removeEventListener(RENEWED, renewed);
+    };
+  }, [user]);
+
+  const tokenGone = conn.kind === 'stopped' && (conn.code === 4401 || conn.reason === 'sim_no_token' || conn.reason === 'token_expired');
+  const down =
+    conn.kind === 'retrying' ||
+    (loadError instanceof AppError && (loadError.status === 0 || loadError.status >= 500));
+  const blocked: Blocked = signedOut || tokenGone ? 'signed_out' : down ? 'unreachable' : null;
+
+  // The socket is up but the site could not be read (the server did not answer): read it again
+  // every few seconds until it does.
+  const readFailed = conn.kind === 'open' && loadError instanceof AppError && (loadError.status === 0 || loadError.status >= 500);
+  useEffect(() => {
+    if (!readFailed) return;
+    const t = window.setInterval(() => void reload(), 3000);
+    return () => window.clearInterval(t);
+  }, [readFailed, reload]);
+
+  return { api, conn, state, loadError, reload, run, setRun, watches, live, watch, reconnect, blocked };
 }
 
 /** Sends a message on the site's socket, and logs it for the messages dock. */

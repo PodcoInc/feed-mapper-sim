@@ -49,7 +49,13 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
   useEffect(() => {
     void load();
   }, [load]);
-  useTokenRenewed(load);
+  useTokenRenewed(
+    useCallback(() => {
+      // What failed while signed out is not true any more.
+      setError(null);
+      void load();
+    }, [load]),
+  );
 
   const runPage = from ? `${base}/runs/${from}` : null;
   // Settled from a run: back to it; from Results: stay, with what stands now.
@@ -76,7 +82,7 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
   };
 
   // Any run of the site finishing may take this one over: read again, so its buttons go when it does.
-  const live = useSite().run;
+  const { run: live, blocked } = useSite();
   const liveDone = live && ['done', 'failed', 'cancelled'].includes(live.run.state) ? live.run.id : null;
   useEffect(() => {
     if (liveDone && liveDone !== from) void load();
@@ -129,7 +135,8 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
         {/* While its run waits: what the run found; else what stands. */}
         {row && <StatusChip status={settle ? statusOfOutcome(end.outcome, end.reason) : statusOfEnd(row.status, row.how, row.reason)} className="ml-auto" />}
       </div>
-      {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
+      {/* Signed out or no server: the banner says it once, not each failed call again. */}
+      {error && !blocked && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {outdatedBy !== null && (
         <p className="rounded-lg bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
           A newer run{newer ? ` (${when(newer.queued_at)} · ${runShort(newer.id)})` : ''} tested {row?.cable_end.name ?? 'this tail'} after this one: settle it there.{' '}
@@ -144,7 +151,10 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
       {d && row && (
         <div className="space-y-4 text-sm">
           {settle ? (
-            <TailCard e={end} detail={d} owner site={site} runId={run.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline />
+            // Signed out or no server: its buttons cannot be tapped (the banner says why).
+            <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
+              <TailCard e={end} detail={d} owner site={site} runId={run.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline />
+            </fieldset>
           ) : (
             <>
               {/* Opened from a run: what that run found for this tail, before what stands now. */}

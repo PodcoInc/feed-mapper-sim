@@ -49,7 +49,15 @@ export function left(ms: number): string {
   return `${s} s`;
 }
 
-const RENEWED = 'sim:token-renewed';
+export const RENEWED = 'sim:token-renewed';
+/** A call was refused for the token (401); its detail is the user. */
+export const SIGNED_OUT = 'sim:signed-out';
+
+/** Gets the user a new token (as the app's backend would) and tells the pages to reload. */
+export async function renewToken(user: string) {
+  await sim.issueToken(user, {});
+  window.dispatchEvent(new Event(RENEWED));
+}
 
 /** Runs `fn` after the user got a new token from the header menu (pages reconnect or reload). */
 export function useTokenRenewed(fn: () => void) {

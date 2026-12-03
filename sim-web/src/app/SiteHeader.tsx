@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { appApi } from '../api/app';
 import { sim } from '../api/client';
 import type { Site } from '../api/types';
+import { BlockedBanner } from './Blocked';
+import { useSite } from './SiteLayout';
 import { appBase, toSettle } from './results';
 
 export type SiteTab = 'map' | 'runs' | 'results';
@@ -11,13 +13,34 @@ export type SiteTab = 'map' | 'runs' | 'results';
  * The top of a site's pages in the app: back to the sites, the site's name, and Map · Runs ·
  * Results. Results carries how many of your tails are to settle (`toSettle`).
  */
-export function SiteHeader({ user, site, tab, badge, refresh }: { user: string; site: string; tab: SiteTab; badge?: ReactNode; refresh?: unknown }) {
+export function SiteHeader({
+  user,
+  site,
+  tab,
+  badge,
+  refresh,
+  banner = true,
+}: {
+  user: string;
+  site: string;
+  tab: SiteTab;
+  badge?: ReactNode;
+  refresh?: unknown;
+  /** Off when the page says it in its own box instead (BlockedBox). */
+  banner?: boolean;
+}) {
   const api = useMemo(() => appApi(user), [user]);
   const [rec, setRec] = useState<Site | null>(null);
   const [waiting, setWaiting] = useState(0);
+  const { blocked } = useSite();
   useEffect(() => {
-    sim.site(site).then(setRec).catch(() => setRec(null));
-  }, [site]);
+    // Again when the server answers again.
+    if (blocked) return;
+    sim
+      .site(site)
+      .then(setRec)
+      .catch(() => undefined);
+  }, [site, blocked]);
   useEffect(() => {
     api
       .results(site, { user })
@@ -64,6 +87,12 @@ export function SiteHeader({ user, site, tab, badge, refresh }: { user: string; 
           </Link>
         ))}
       </div>
+      {/* Signed out or no server: said on every site page, above what is still on screen. */}
+      {banner && (
+        <div className="mt-3 empty:hidden">
+          <BlockedBanner user={user} />
+        </div>
+      )}
     </div>
   );
 }

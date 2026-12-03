@@ -374,6 +374,8 @@ export function appApi(user: string) {
       json = null;
     }
     if (!res.ok) {
+      // Refused for the token: every page of this user shows it is signed out (useDomain).
+      if (res.status === 401) window.dispatchEvent(new CustomEvent('sim:signed-out', { detail: user }));
       const err = (json as { error?: AppErrorBody } | null)?.error;
       throw new AppError(res.status, err ?? { code: `http_${res.status}`, message: `Request failed (${res.status})` });
     }
@@ -416,8 +418,12 @@ export function appErrorText(e: unknown): string {
   const b = e.body;
   // A refused start says why in plain words, as the Map does before the tap.
   if (b.code === 'not_ready' && b.readiness) return notReadySentences(b.readiness, null).join(' ');
-  const parts = [`${e.status || ''} ${b.code}: ${b.message}`.trim()];
-  for (const p of b.problems ?? []) parts.push(`${p.code}${p.device_id ? ` (${p.device_id})` : ''}${p.channel ? ` ch${p.channel}` : ''}: ${p.message}`);
+  // Signed out or no server: say so in words, not as a code.
+  if (e.status === 401) return 'Signed out: get a new token to go on.';
+  if (e.status === 0) return 'Cannot reach the server: check the connection and try again.';
+  if (e.status >= 500) return 'The server had a problem: try again in a moment.';
+  const parts = [b.message];
+  for (const p of b.problems ?? []) parts.push(`${p.device_id ? `${p.device_id}` : ''}${p.channel ? ` ch${p.channel}` : ''}${p.device_id || p.channel ? ': ' : ''}${p.message}`);
   for (const p of b.readiness?.blocking ?? []) parts.push(`blocking ${p.kind}${p.device_id ? ` ${p.device_id}` : ''}${p.channels ? ` ch${p.channels.join(',')}` : ''}`);
   for (const p of b.readiness?.warnings ?? []) parts.push(`warning ${p.kind}${p.device_id ? ` ${p.device_id}` : ''}${p.channels ? ` ch${p.channels.join(',')}` : ''}`);
   return parts.join(' · ');

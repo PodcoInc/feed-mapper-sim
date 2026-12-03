@@ -100,7 +100,14 @@ export default function RunPage() {
     setAllDone(parts.filter(Boolean).join(' · ') || null);
   };
   const going = state && !['done', 'failed', 'cancelled'].includes(state);
-  useTokenRenewed(d.reconnect);
+  // A new token: read the run again (the site's socket connects again by itself).
+  useTokenRenewed(
+    useCallback(() => {
+      // What failed while signed out is not true any more.
+      setError(null);
+      void load();
+    }, [load]),
+  );
   return (
     <div className="mx-auto max-w-xl space-y-4 pb-40">
       <div>
@@ -116,7 +123,8 @@ export default function RunPage() {
           <span className="ml-auto font-mono text-xs text-gray-400">{runShort(runId)}</span>
         </div>
       </div>
-      {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
+      {/* Signed out or no server: the banner says it once, not each failed call again. */}
+      {error && !d.blocked && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {!view && !error && <Spinner />}
 
       {going && (live || view) && (
@@ -134,7 +142,12 @@ export default function RunPage() {
       )}
 
       {/* A run of one tail: that tail's page right here (what it found, settling it, its history). */}
-      {view?.result && tails.length === 1 && <TailPage embedded={{ tailId: tails[0].cable_end.id, runId, onChanged: () => void load() }} />}
+      {view?.result && tails.length === 1 && (
+        // Signed out or no server: shown, but nothing to tap that could only fail.
+        <fieldset disabled={!!d.blocked} className="m-0 min-w-0 border-0 p-0">
+          <TailPage embedded={{ tailId: tails[0].cable_end.id, runId, onChanged: () => void load() }} />
+        </fieldset>
+      )}
 
       {view?.result && tails.length !== 1 && (
         <>
@@ -157,6 +170,8 @@ export default function RunPage() {
               ✓ All settled: the site shows the cables.
             </div>
           )}
+          {/* Signed out or no server: the cards stay, their buttons cannot be tapped (the banner says why). */}
+          <fieldset disabled={!!d.blocked} className="m-0 min-w-0 space-y-4 border-0 p-0">
           {[...open, ...settled].map((e) => (
             <TailCard
               key={e.cable_end.id}
@@ -172,6 +187,7 @@ export default function RunPage() {
               base={base}
             />
           ))}
+          </fieldset>
           {tails.length === 0 && <p className="text-sm text-gray-500">This run has no tails.</p>}
         </>
       )}
@@ -180,9 +196,14 @@ export default function RunPage() {
       {view?.state === 'done' && owner && matchedOpen.length >= 2 && (
         <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2.5 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
           <div className="mx-auto max-w-xl">
-            <Button className="w-full" loading={busy === 'all'} onClick={() => void confirmAll()}>
+            <Button className="w-full" loading={busy === 'all'} disabled={!!d.blocked} onClick={() => void confirmAll()}>
               ✓ Confirm {matchedOpen.length} found heads
             </Button>
+            {d.blocked && (
+              <p className="mt-1 text-center text-xs text-gray-500 dark:text-gray-400">
+                {d.blocked === 'signed_out' ? 'Signed out: get a new token to settle.' : 'No server: settling waits until it answers.'}
+              </p>
+            )}
           </div>
         </div>
       )}
