@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
-import type { Site, VerdictKind, VerdictSummary } from '../../api/types';
+import { misplacedText, type Site, type VerdictKind, type VerdictSummary } from '../../api/types';
 import { appBase, runStateLabel, when } from '../../app/results';
 import { TONE_TEXT, VERDICT, VerdictCounts } from '../../app/Verdicts';
 import { failureName } from '../../app/explain';
@@ -83,7 +83,18 @@ export function SiteRuns({ site }: { site: Site }) {
                     )}
                   </td>
                   <td className="py-2 pr-4 font-mono text-xs">{v.tail_device_ids.length}</td>
-                  <td className="py-2 pr-4">{v.counts ? <VerdictCounts counts={v.counts} /> : <span className="text-xs text-gray-500" title={v.unjudged}>{v.error ?? 'Not judged'}</span>}</td>
+                  <td className="py-2 pr-4">
+                    {v.counts ? <VerdictCounts counts={v.counts} /> : <span className="text-xs text-gray-500" title={v.unjudged}>{v.error ?? 'Not judged'}</span>}
+                    {(v.installed_wrong?.length ?? 0) > 0 && (
+                      // The verdict follows the real clamp; this says the install itself is wrong.
+                      <span
+                        className="ml-1.5 rounded-full bg-warning-50 px-2 py-0.5 text-xs font-medium text-warning-700 dark:bg-warning-500/15 dark:text-warning-300"
+                        title={v.installed_wrong!.map(misplacedText).join('\n')}
+                      >
+                        {v.installed_wrong!.length} installed wrong
+                      </span>
+                    )}
+                  </td>
                   <td className="py-2 text-xs whitespace-nowrap">
                     <Link className="text-brand-600 hover:underline dark:text-brand-400" to={`${appBase(v.user.id, site.external_id)}/runs/${encodeURIComponent(v.run_id)}`}>
                       Open as {v.user.name ?? v.user.id} →

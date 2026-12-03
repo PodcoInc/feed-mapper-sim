@@ -3,6 +3,7 @@ package verdict
 import (
 	"context"
 	"errors"
+	"sort"
 	"sync"
 	"time"
 
@@ -31,6 +32,50 @@ type RunVerdict struct {
 	Counts        map[string]int    `json:"counts"`
 	Ends          []EndVerdict      `json:"ends"`
 	Records       map[string]Record `json:"records,omitempty"`
+	// InstalledWrong: the run's devices whose CT was on another cable end
+	// than the app's assignment says (the verdict follows the real clamp).
+	InstalledWrong []Misplaced `json:"installed_wrong,omitempty"`
+}
+
+// Misplaced is a device clamped on another cable end than the one the app
+// assigned it to.
+type Misplaced struct {
+	DeviceID string `json:"device_id"`
+	Name     string `json:"name,omitempty"`
+	// CableEnd: where the app says it is; ClampedOn: where its CT really is
+	// ("" when on nothing).
+	CableEnd  string `json:"cable_end"`
+	ClampedOn string `json:"clamped_on"`
+}
+
+// InstalledWrong lists the devices of a run whose CT was on another cable
+// end than assigned (one entry per device, by MAC). A CT on another slot of
+// the same cable end is not counted here: that is a phase order, which the
+// run itself shows.
+func InstalledWrong(recs map[string]Record) []Misplaced {
+	macs := make([]string, 0, len(recs))
+	for m := range recs {
+		macs = append(macs, m)
+	}
+	sort.Strings(macs)
+	var out []Misplaced
+	for _, m := range macs {
+		r := recs[m]
+		for _, c := range r.Channels {
+			if c.Assigned == nil {
+				continue
+			}
+			on := ""
+			if c.Clamp != nil {
+				on = c.Clamp.Terminal
+			}
+			if on != c.Assigned.Terminal {
+				out = append(out, Misplaced{DeviceID: m, Name: r.Label, CableEnd: c.Assigned.Terminal, ClampedOn: on})
+				break
+			}
+		}
+	}
+	return out
 }
 
 // Service works verdicts out when asked, and keeps those of ended runs
@@ -71,6 +116,7 @@ func (s *Service) Run(ctx context.Context, domain, runID string) (*RunVerdict, e
 		return nil, &NotDone{State: run.State}
 	}
 	v.Counts = Count(v.Ends)
+	v.InstalledWrong = InstalledWrong(recs)
 	s.mu.Lock()
 	if s.cache == nil {
 		s.cache = map[string]*RunVerdict{}
@@ -89,7 +135,9 @@ type Summary struct {
 	TailDeviceIDs []string       `json:"tail_device_ids"`
 	FailureReason *string        `json:"failure_reason,omitempty"`
 	Counts        map[string]int `json:"counts,omitempty"`
-	Error         string         `json:"error,omitempty"`
+	// InstalledWrong: as in RunVerdict.
+	InstalledWrong []Misplaced `json:"installed_wrong,omitempty"`
+	Error          string      `json:"error,omitempty"`
 	// Unjudged: the simulated devices recorded nothing for the run (it
 	// failed or was cancelled before the capture): there is nothing to judge.
 	Unjudged string `json:"unjudged,omitempty"`
@@ -115,7 +163,7 @@ func (s *Service) Domain(ctx context.Context, domain string, limit int) ([]Summa
 			continue
 		}
 		if v, err := s.Run(ctx, domain, r.ID); err == nil {
-			sum.State, sum.Counts = v.State, v.Counts
+			sum.State, sum.Counts, sum.InstalledWrong = v.State, v.Counts, v.InstalledWrong
 		} else if nd := (*NotDone)(nil); !errors.As(err, &nd) {
 			sum.Error = err.Error()
 		}

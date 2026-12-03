@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
-import type { Site, SimDevice, VerdictKind, VerdictSummary } from '../../api/types';
+import { misplacedText, type Site, type SimDevice, type VerdictKind, type VerdictSummary } from '../../api/types';
 import { deviceStateLabel, runStateLabel, when } from '../../app/results';
 import { VERDICT } from '../../app/Verdicts';
 import { failureName } from '../../app/explain';
@@ -102,6 +102,37 @@ export function SiteSummary({
         <Tile label="Devices" value={mine.length} note={mine.length ? `${online} online` : 'none installed'} />
         <Tile label="Cable ends" value={site.terminals.length} note={`${heads} head · ${tails} tail · ${site.instances.length} line${site.instances.length === 1 ? '' : 's'}`} />
       </div>
+
+      {/* A device installed on another cable end than the app says (the latest judged run): the
+          verdict follows the real clamp, so only this says the install is wrong. */}
+      {(() => {
+        // Each device as its newest judged run found it: a tail by the newest run that tested it,
+        // a head (in every run) by the newest judged run.
+        const wrong: NonNullable<VerdictSummary['installed_wrong']> = [];
+        const seen = new Set<string>();
+        let newest = true;
+        for (const v of runs ?? []) {
+          if (!v.counts) continue;
+          for (const m of v.installed_wrong ?? []) if (!seen.has(m.device_id) && (newest || v.tail_device_ids.includes(m.device_id))) wrong.push(m);
+          v.tail_device_ids.forEach((id) => seen.add(id));
+          if (newest) (v.installed_wrong ?? []).forEach((m) => seen.add(m.device_id));
+          newest = false;
+        }
+        return wrong.length > 0 ? (
+          <div className="rounded-xl border border-warning-300 bg-warning-50 px-4 py-2.5 text-sm text-warning-800 dark:border-warning-500/40 dark:bg-warning-500/15 dark:text-warning-200">
+            <b>
+              Installed wrong: {wrong.length} device{wrong.length === 1 ? '' : 's'} ({wrong.map((m) => m.name || m.device_id).join(', ')})
+            </b>
+            <ul className="mt-0.5 list-disc pl-5 text-xs">
+              {wrong.map((m) => (
+                <li key={m.device_id} title={m.device_id}>
+                  {misplacedText(m)}: move the CT, or install it on {m.clamped_on || 'its cable end'} in the app.
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null;
+      })()}
 
       <AnswerKey site={site} />
 

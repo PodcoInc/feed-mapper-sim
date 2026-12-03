@@ -309,5 +309,21 @@ export interface VerdictSummary {
   error?: string;
   /** The simulated devices recorded nothing for it (it ended before the capture): nothing to judge. */
   unjudged?: string;
+  /** Its devices whose CT was on another cable end than the app's assignment says. */
+  installed_wrong?: Misplaced[];
 }
+
+/** A device clamped on another cable end than the one the app assigned it to. */
+export interface Misplaced {
+  device_id: string;
+  name?: string;
+  /** Where the app says it is. */
+  cable_end: string;
+  /** Where its CT really is ('' = on nothing). */
+  clamped_on: string;
+}
+
+/** "XT3 is on DB-3 in the app, clamped on DB-1" (or "… clamped on nothing"). */
+export const misplacedText = (m: Misplaced) =>
+  `${m.name || m.device_id} is on ${m.cable_end} in the app, clamped on ${m.clamped_on || 'nothing'}`;
 

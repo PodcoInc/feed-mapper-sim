@@ -24,7 +24,8 @@ const CT_KEY = 'feed_mapper_sim_last_ct';
 const BOX = 'rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900';
 
 /** One step of installing: its number and title, a hint beside them, then its content. */
-function Step({ n, title, hint, children }: { n: number; title: string; hint?: string; children: React.ReactNode }) {
+/** `status`: a word at the right of its title, e.g. "Saved". */
+function Step({ n, title, hint, status, children }: { n: number; title: string; hint?: string; status?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className={`${BOX} p-3.5`}>
       <div className="mb-2.5 flex items-baseline gap-2">
@@ -32,6 +33,7 @@ function Step({ n, title, hint, children }: { n: number; title: string; hint?: s
           {n} · {title}
         </b>
         {hint && <span className="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400">{hint}</span>}
+        {status && <span className="ml-auto shrink-0 text-xs font-semibold text-success-700 dark:text-success-400">{status}</span>}
       </div>
       {children}
     </section>
@@ -51,7 +53,7 @@ const PORT_OFF = 'border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900
  * tap assigns it, each later change updates the assignment. Watching its current shows whether each
  * CT reads a current; the watch is the device's (app-api.html "Live current"): whoever started it,
  * it shows here and anyone may stop it; leaving the page does not stop it. Done keeps the device
- * (and stops the watch); Cancel takes it off again.
+ * (and stops the watch); Take off removes it again.
  */
 export default function InstallPage() {
   const { user = '', site = '' } = useParams();
@@ -71,11 +73,13 @@ export default function InstallPage() {
   const [ports, setPorts] = useState<boolean[]>([false, false, false]);
   const [ct, setCt] = useState('');
   const [assigned, setAssigned] = useState<Assignment | null>(null);
-  /** Assigned during this visit (Cancel takes it off again), not one being checked. */
+  /** Assigned during this visit, not one being checked. */
   const [fresh, setFresh] = useState(false);
   // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
   const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
+  // Each tap saves at once: "Saved" says so until the next change.
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     // Again when the server answers again (it may have failed while it did not).
@@ -131,6 +135,7 @@ export default function InstallPage() {
     if (channels.length === 0) return;
     setBusy(true);
     setError(null);
+    setSaved(false);
     try {
       const a = await d.api.assign(m, {
         domain: { external_id: site, name: siteRec?.name ?? site },
@@ -139,6 +144,7 @@ export default function InstallPage() {
       });
       if (!assigned) setFresh(true);
       setAssigned(a);
+      setSaved(true);
       // The site as it is now: the device is on it (Step 3 sees it online, Map shows it).
       void d.reload();
       try {
@@ -306,6 +312,19 @@ export default function InstallPage() {
                         type="button"
                         disabled={busy || watching || c.state !== 'active'}
                         onClick={() => {
+                          // Installed already: another CT model changes every port's CT, so ask first.
+                          if (assigned && used.some(Boolean) && c.model !== ct) {
+                            void confirm({
+                              title: `Change ${term.name || term.id}'s CT to ${c.model}?`,
+                              message: 'Every port with a CT on this cable end takes the new model.',
+                              confirm: 'Change',
+                            }).then((ok) => {
+                              if (!ok) return;
+                              setCt(c.model);
+                              void assign(mac, used, c.model);
+                            });
+                            return;
+                          }
                           setCt(c.model);
                           if (used.some(Boolean)) void assign(mac, used, c.model);
                         }}
@@ -326,7 +345,7 @@ export default function InstallPage() {
                 </div>
               </Step>
 
-              <Step n={2} title="Clamp the CTs" hint={watching ? 'stop watching to change it' : ct ? 'tap a port to put its CT on the cable' : 'choose the CT model first'}>
+              <Step n={2} title="Clamp the CTs" status={saved && !busy ? '✓ Saved' : undefined} hint={watching ? 'stop watching to change it' : ct ? 'tap a port to put its CT on the cable' : 'choose the CT model first'}>
                 {siteRec && (
                   <CtBinding
                     term={term}
@@ -361,9 +380,10 @@ export default function InstallPage() {
                   <Button className="flex-1 py-2.5 text-base" disabled={busy || !assigned} onClick={done}>
                     Done
                   </Button>
-                  {changeable ? (
-                    <Button variant="secondary" className="py-2.5" loading={busy} onClick={() => void takeOff(() => navigate(back))} title="Take it off again">
-                      Cancel
+                  {changeable && !assigned ? (
+                    // Nothing saved yet: back to the site, nothing to undo (each tap saves at once).
+                    <Button variant="secondary" className="py-2.5" disabled={busy} onClick={() => navigate(back)}>
+                      Back
                     </Button>
                   ) : (
                     <Button
@@ -371,7 +391,13 @@ export default function InstallPage() {
                       className="py-2.5"
                       loading={busy}
                       onClick={() =>
-                        void confirm({ title: `Take ${mac} off ${term.name || term.id}?`, message: 'Its assignment is deleted; its results stay.', confirm: 'Take off', danger: true }).then((ok) => {
+                        void confirm({
+                          // The device by its name, as the page shows it (its MAC only when it has none).
+                          title: `Take ${all?.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac} off ${term.name || term.id}?`,
+                          message: 'Its assignment is deleted; its results stay.',
+                          confirm: 'Take off',
+                          danger: true,
+                        }).then((ok) => {
                           if (ok) void takeOff(() => navigate(back));
                         })
                       }
