@@ -133,6 +133,10 @@ export interface Me {
   target: string;
   /** The portal, for links to it. */
   portal_url: string;
+  /** Whether mapper-server answered the sim-server's last probe (every 10 s). */
+  target_ok?: boolean;
+  /** Since when it has not answered. */
+  target_down_since?: string;
 }
 
 /** One entry of the message log (trace.Entry). */
@@ -172,6 +176,8 @@ export interface AppUser {
   token: {
     expires_at: string;
     auto_renew: boolean;
+    /** The last automatic renewal failed (it is tried again). */
+    renew_error?: string;
   } | null;
 }
 
@@ -246,7 +252,8 @@ export interface Site {
   terminals: Terminal[];
   created_at: string;
   /** What a run should conclude for each tail terminal, with every head in it. */
-  answers?: { terminal: string; expected: Expected }[];
+  /** `with`: other tails on the same line: the answer is for this tail run alone; together, Cannot tell. */
+  answers?: { terminal: string; expected: Expected; with?: string[] }[];
   lines?: Line[];
 }
 

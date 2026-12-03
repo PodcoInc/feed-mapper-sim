@@ -592,7 +592,7 @@ function Editor({
           <Section n={1} title="Waveform: sine">
             <div className="flex flex-wrap items-end gap-3">
               <Num label="Base current (A rms, at 100 % load)" value={draft.rms_a} step={1} onChange={(v) => setDraft({ ...draft, rms_a: v })} />
-              <Num label="Frequency (Hz)" value={draft.freq_hz} step={0.01} onChange={(v) => setDraft({ ...draft, freq_hz: v })} />
+              <Num label="Frequency (Hz)" value={draft.freq_hz} step={0.01} min={40} max={70} onChange={(v) => setDraft({ ...draft, freq_hz: v })} />
               <Num label="Phase angle (°)" value={draft.phase_deg} step={5} onChange={(v) => setDraft({ ...draft, phase_deg: v })} />
               <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
                 Phases
@@ -1262,8 +1262,11 @@ function Chip({ onClick, children }: { onClick: () => void; children: React.Reac
 }
 
 /** A number that takes effect as it is typed (once it is a number). */
-function Num({ label, value, step, onChange }: { label: string; value: number; step: number; onChange: (v: number) => void }) {
+function Num({ label, value, step, min, max, onChange }: { label: string; value: number; step: number; min?: number; max?: number; onChange: (v: number) => void }) {
   const [text, setText] = useState(String(value));
+  const n = Number(text);
+  // Out of range (when it has one): marked, the range said, and not taken.
+  const bad = text.trim() !== '' && Number.isFinite(n) && ((min !== undefined && n < min) || (max !== undefined && n > max));
   useEffect(() => {
     if (Number(text) !== value) setText(String(value));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1273,16 +1276,25 @@ function Num({ label, value, step, onChange }: { label: string; value: number; s
       {label}
       <input
         type="number"
-        className={`${inputClass} w-28`}
+        aria-invalid={bad}
+        className={`${inputClass} w-28 ${bad ? '!border-error-500' : ''}`}
         step={step}
+        min={min}
+        max={max}
         value={text}
         onChange={(e) => {
           setText(e.target.value);
-          const n = Number(e.target.value);
-          if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(n);
+          const v = Number(e.target.value);
+          const inRange = (min === undefined || v >= min) && (max === undefined || v <= max);
+          if (e.target.value.trim() !== '' && Number.isFinite(v) && inRange) onChange(v);
         }}
-        onBlur={() => setText(String(value))}
+        onBlur={() => !bad && setText(String(value))}
       />
+      {bad && (
+        <span className="text-error-600 dark:text-error-400">
+          {min}…{max}
+        </span>
+      )}
     </label>
   );
 }

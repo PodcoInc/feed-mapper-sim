@@ -25,6 +25,8 @@ export function summary(e: TraceEntry): string {
     const s = JSON.stringify(rest);
     return s === '{}' ? '' : s;
   }
+  // No answer at all (the sim-server could not reach mapper-server): said so, not "undefined".
+  if (e.method && !e.status && e.kind === 'error') return `${e.method} ${e.path} → no answer (mapper-server not reachable)`;
   if (e.method) return `${e.method} ${e.path} → ${e.status}${e.ms !== undefined ? ` (${e.ms} ms)` : ''}`;
   return e.note ?? '';
 }

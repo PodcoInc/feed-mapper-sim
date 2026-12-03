@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AppError, type CableEnd, type DeviceView, type Issue, type ResultRow } from '../../api/app';
-import { errorText, sim } from '../../api/client';
+import { ApiError, errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
 import { appBase, runStateLabel, who } from '../../app/results';
 import { useSite } from '../../app/SiteLayout';
@@ -26,6 +26,8 @@ export default function SitePage() {
   const navigate = useNavigate();
   const d = useSite();
   const [siteRec, setSiteRec] = useState<Site | null>(null);
+  // The site is not there (deleted, or a wrong address): nothing but that, and the way back.
+  const [gone, setGone] = useState(false);
   const [results, setResults] = useState<ResultRow[]>([]);
   // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
   const [error, setError] = useState<ReactNode>(null);
@@ -40,9 +42,13 @@ export default function SitePage() {
       .site(site)
       .then((r) => {
         setSiteRec(r);
+        setGone(false);
         setError(null);
       })
-      .catch((e) => setError(errorText(e)));
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 404) setGone(true);
+        else setError(errorText(e));
+      });
   }, [site, d.blocked]);
   const state = d.state;
   const ownRun = d.run && d.run.run.domain === site && d.run.run.user.id === user ? d.run : null;
@@ -84,6 +90,18 @@ export default function SitePage() {
   };
 
   useTokenRenewed(d.reconnect);
+  if (gone)
+    return (
+      <div className="mx-auto max-w-xl space-y-3">
+        <Link to={`/app/u/${encodeURIComponent(user)}/sites`} className="text-sm text-brand-600 hover:underline dark:text-brand-400">
+          ‹ Sites
+        </Link>
+        <div className="rounded-xl border border-gray-200 bg-white p-4 text-sm dark:border-gray-800 dark:bg-gray-900">
+          <p className="font-medium text-gray-900 dark:text-white">No such site: {site}</p>
+          <p className="mt-1 text-gray-600 dark:text-gray-300">It may have been deleted. Choose a site from the list.</p>
+        </div>
+      </div>
+    );
   return (
     <div className="mx-auto max-w-xl pb-40">
       <SiteHeader user={user} site={site} tab="map" badge={<ConnBadge conn={d.conn} blocked={d.blocked} />} refresh={results} banner={!boxed} />

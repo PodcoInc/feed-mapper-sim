@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -60,7 +61,12 @@ func (s *Server) meBody(name string) gin.H {
 	if name == "" {
 		who = nil
 	}
-	return gin.H{"name": who, "auth": mode, "target": s.Target, "portal_url": s.PortalURL}
+	ok, since := s.Probe.Status()
+	h := gin.H{"name": who, "auth": mode, "target": s.Target, "portal_url": s.PortalURL, "target_ok": ok}
+	if !ok {
+		h["target_down_since"] = since
+	}
+	return h
 }
 
 // me: name is null when the sign-in is on and nobody is signed in.
@@ -193,6 +199,21 @@ func (s *Server) patchSite(c *gin.Context) {
 }
 
 func (s *Server) deleteSite(c *gin.Context) {
+	// Devices still assigned there on mapper-server would stay stuck in a domain no site leads
+	// to: take them off first (?force=true deletes anyway, for scripts).
+	if c.Query("force") != "true" && s.Mapper != nil {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+		d, err := s.Mapper.Domain(ctx, c.Param("id"))
+		cancel()
+		if err == nil && d.Devices > 0 {
+			c.AbortWithStatusJSON(http.StatusConflict, gin.H{"error": gin.H{
+				"code":    "site_has_devices",
+				"message": fmt.Sprintf("%d device%s still assigned to %s on mapper-server: take them off first", d.Devices, map[bool]string{true: "s are", false: " is"}[d.Devices != 1], c.Param("id")),
+				"count":   d.Devices,
+			}})
+			return
+		}
+	}
 	if err := s.Sites.Delete(c.Param("id")); err != nil {
 		failSites(c, err)
 		return

@@ -84,10 +84,22 @@ func main() {
 		log.Fatal().Err(err).Msg("runs.jsonl")
 	}
 	resolver := verdict.Resolver{At: siteStore.At, Twins: siteStore.Twins}
+	// Whether mapper-server answers, for the pages to say so when it does not.
+	probe := api.NewProbe(cfg.Target)
+	go probe.Run(context.Background())
 	mgr.OnCapture = func(runID string, cfg simdevice.Config, durationMs uint32) {
 		if err := answers.Capture(runID, cfg, durationMs, resolver); err != nil {
 			log.Error().Err(err).Str("run", runID).Msg("recording the answer key")
 		}
+		// As it ends: what changed meanwhile (a clamp moved, a line switched) makes it unjudgeable.
+		mac := cfg.MAC
+		time.AfterFunc(time.Duration(durationMs)*time.Millisecond, func() {
+			if now, ok := mgr.Config(mac); ok {
+				if err := answers.CaptureEnd(runID, now, resolver); err != nil {
+					log.Error().Err(err).Str("run", runID).Msg("recording the capture's end")
+				}
+			}
+		})
 	}
 	if err := mgr.Load(); err != nil {
 		log.Fatal().Err(err).Msg("devices")
@@ -117,7 +129,7 @@ func main() {
 			Devices: mgr, Sources: srcs, Hub: hub, Auth: signIn, Users: users, Sites: siteStore, Mapper: client,
 			Verdicts: &verdict.Service{Log: answers, Mapper: client}, Resolver: resolver,
 			Proxy:  &proxy.Proxy{Target: cfg.Target, Users: users, Hub: hub, Log: log, Client: &http.Client{Timeout: 30 * time.Second}, OnSuccess: mgr.AppCall},
-			Target: cfg.Target, PortalURL: cfg.PortalURL, Log: log,
+			Target: cfg.Target, PortalURL: cfg.PortalURL, Log: log, Probe: probe,
 		}).Router(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

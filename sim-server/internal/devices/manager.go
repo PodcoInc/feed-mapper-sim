@@ -165,6 +165,15 @@ func (m *Manager) save() {
 	}
 }
 
+// Config is a device's configuration now (its clamps where they are).
+func (m *Manager) Config(mac string) (simdevice.Config, bool) {
+	d, err := m.get(mac)
+	if err != nil {
+		return simdevice.Config{}, false
+	}
+	return d.Snapshot().Config, true
+}
+
 func (m *Manager) get(mac string) (*simdevice.Device, error) {
 	norm, ok := simdevice.NormalizeMAC(mac)
 	if !ok {

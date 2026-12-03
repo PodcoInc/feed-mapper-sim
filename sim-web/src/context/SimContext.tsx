@@ -42,6 +42,11 @@ export function SimProvider({ children }: { children: ReactNode }) {
     sim.me().then(setMe).catch(() => setMe(null));
   }, []);
   useEffect(() => reloadMe(), [reloadMe]);
+  // Whether mapper-server answers changes on its own: read again every 15 s.
+  useEffect(() => {
+    const t = setInterval(reloadMe, 15_000);
+    return () => clearInterval(t);
+  }, [reloadMe]);
 
   useEffect(() => {
     let stopped = false;

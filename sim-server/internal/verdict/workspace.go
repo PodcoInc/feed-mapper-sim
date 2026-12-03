@@ -12,6 +12,10 @@ import (
 type Answer struct {
 	Terminal string   `json:"terminal"`
 	Expected Expected `json:"expected"`
+	// With: the other tail terminals on the same line (names). The answer is
+	// for this tail run alone; run together (the same user's run records all
+	// their tails) the run cannot tell which tail goes with the head.
+	With []string `json:"with,omitempty"`
 }
 
 // Answers is the answer key of a site's workspace (shown under it).
@@ -57,5 +61,36 @@ func Answers(site sites.Site, res Resolver) []Answer {
 		}
 		out = append(out, Answer{Terminal: t.ID, Expected: expectEnd(rc.tails[t.ID], rc, recs)})
 	}
+	// Tails that share a line with another tail.
+	lines := func(id string) map[string]bool {
+		keys := map[string]bool{}
+		for _, c := range recs[id].Channels {
+			if c.Line != nil {
+				keys[c.Line.Key] = true
+			}
+		}
+		return keys
+	}
+	for i := range out {
+		mine := lines(out[i].Terminal)
+		for _, t := range site.Terminals {
+			if t.Side != "tail" || t.ID == out[i].Terminal {
+				continue
+			}
+			for k := range lines(t.ID) {
+				if mine[k] {
+					out[i].With = append(out[i].With, nameOr(t.Name, t.ID))
+					break
+				}
+			}
+		}
+	}
 	return out
+}
+
+func nameOr(name, id string) string {
+	if name != "" {
+		return name
+	}
+	return id
 }

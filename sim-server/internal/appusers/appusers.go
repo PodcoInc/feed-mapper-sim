@@ -46,12 +46,16 @@ type token struct {
 	autoRenew bool
 	// renewFailed: the last automatic renewal failed then; tried again 30 s later.
 	renewFailed time.Time
+	// renewErr: why it failed (shown until a renewal works).
+	renewErr string
 }
 
 // TokenView is what the browser sees of a token: never the token itself.
 type TokenView struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	AutoRenew bool      `json:"auto_renew"`
+	// RenewError: the last automatic renewal failed (it is tried again).
+	RenewError string `json:"renew_error,omitempty"`
 }
 
 // View is one user with their token, if any.
@@ -107,7 +111,7 @@ func (s *Store) saveLocked() error {
 func (s *Store) viewLocked(u *User) View {
 	v := View{User: *u}
 	if t, ok := s.tokens[u.ID]; ok {
-		v.Token = &TokenView{ExpiresAt: t.expiresAt, AutoRenew: t.autoRenew}
+		v.Token = &TokenView{ExpiresAt: t.expiresAt, AutoRenew: t.autoRenew, RenewError: t.renewErr}
 	}
 	return v
 }
@@ -260,6 +264,7 @@ func (s *Store) RenewLoop(ctx context.Context) {
 				s.mu.Lock()
 				if cur, ok := s.tokens[d.ID]; ok {
 					cur.renewFailed = time.Now()
+					cur.renewErr = "renewing failed: trying again (" + err.Error() + ")"
 				}
 				s.mu.Unlock()
 				continue

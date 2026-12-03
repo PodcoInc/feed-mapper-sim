@@ -57,10 +57,14 @@ const STEPS: { label: string; states: SimDevice['state'][] }[] = [
   { label: 'Online', states: ['online'] },
 ];
 
-/** Every fault, by when it happens, with what it does; the late ones take a delay (s). */
-const FAULTS: { stage: string; list: [string, string, boolean?][] }[] = [
+/**
+ * Every fault, by when it happens, with what it does; the late ones take a delay (s); `fails`: the
+ * run fails with it (mapper-server cannot do without that device's part).
+ */
+const FAULTS: { stage: string; note?: string; list: [string, string, boolean?, string?][] }[] = [
   {
     stage: 'CT settings (ct_config)',
+    note: 'Happens when the CT settings change (an install, a CT change), not in a run.',
     list: [
       ['no_ct_ack', 'does not answer'],
       ['refuse_ct', 'refuses the CT range'],
@@ -72,25 +76,25 @@ const FAULTS: { stage: string; list: [string, string, boolean?][] }[] = [
     list: [
       ['no_prepare_ack', 'does not answer'],
       ['prepare_busy', 'busy, try again'],
-      ['prepare_fail', 'storage full'],
+      ['prepare_fail', 'storage full', false, 'fails the run'],
       ['late_prepare_ack', 'answers after', true],
     ],
   },
   {
     stage: 'Capture (capture_start)',
     list: [
-      ['no_start', 'never starts'],
-      ['no_capture_started', 'records, its reply lost'],
-      ['fail', 'fails: busy'],
-      ['lost_config', 'its settings were lost'],
-      ['late', 'starts after', true],
+      ['no_start', 'never starts', false, 'fails the run'],
+      ['no_capture_started', 'records, its reply lost', false, 'fails the run'],
+      ['fail', 'fails: busy', false, 'fails the run'],
+      ['lost_config', 'its settings were lost', false, 'fails the run'],
+      ['late', 'starts after', true, 'fails the run from 2 s: mapper-server waits 2 s for each start'],
       ['wrong_clock', 'first-sample time 10 s off'],
     ],
   },
   {
     stage: 'Upload',
     list: [
-      ['no_upload', 'records, never uploads'],
+      ['no_upload', 'records, never uploads', false, 'fails the run'],
       ['bad_crc', 'first try corrupt'],
       ['lost_upload_ok', 'upload_ok lost: sends again'],
       ['drop_mid_upload', 'drops halfway: sends again'],
@@ -154,11 +158,16 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
   const [q, setQ] = useState('');
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const shown = list.filter((d) => !q.trim() || `${d.label ?? ''} ${d.mac}`.toLowerCase().includes(q.trim().toLowerCase()));
-  const waiting = (d: SimDevice) => d.power && (d.state === 'awaiting_approval' || d.state === 'rejected');
+  // Waiting for an admin, and those an admin rejected (they ask again by themselves), apart.
+  const waiting = (d: SimDevice) => d.power && d.state === 'awaiting_approval';
+  const rejected = (d: SimDevice) => d.power && d.state === 'rejected';
   const groups: { key: string; title: string; hint?: string; items: SimDevice[] }[] = [];
   const need = shown.filter(waiting);
   if (need.length) groups.push({ key: '!', title: 'Needs approval', items: need });
-  const rest = shown.filter((d) => !waiting(d));
+  const turnedDown = shown.filter(rejected);
+  if (turnedDown.length)
+    groups.push({ key: '!r', title: 'Rejected', hint: 'An admin rejected it in the portal; it asks again in 10 minutes', items: turnedDown });
+  const rest = shown.filter((d) => !waiting(d) && !rejected(d));
   const siteIds = [...new Set(rest.map(siteOf).filter(Boolean))].sort();
   for (const id of siteIds) {
     const name = sites.find((s) => s.external_id === id)?.name;
@@ -166,6 +175,23 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
   }
   const none = rest.filter((d) => !siteOf(d));
   if (none.length) groups.push({ key: '', title: 'Not assigned', items: none });
+  // The chosen device (a link's ?d= too) is shown: its group open, its row scrolled to.
+  const chosenGroup = groups.find((g) => g.items.some((d) => d.mac === chosen))?.key;
+  useEffect(() => {
+    if (!chosen || chosenGroup === undefined) return;
+    setClosed((c) => {
+      if (!c.has(chosenGroup)) return c;
+      const n = new Set(c);
+      n.delete(chosenGroup);
+      return n;
+    });
+    // Out of sight (or under the top bar or the message log at the bottom): brought to the middle.
+    requestAnimationFrame(() => {
+      const row = document.getElementById(`dev-${chosen}`);
+      const r = row?.getBoundingClientRect();
+      if (row && r && (r.top < 80 || r.bottom > window.innerHeight - 60)) row.scrollIntoView({ block: 'center' });
+    });
+  }, [chosen, chosenGroup]);
   const toggle = (k: string) =>
     setClosed((c) => {
       const n = new Set(c);
@@ -188,13 +214,14 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
             title={g.hint}
             className={[
               'flex w-full cursor-pointer items-center gap-1.5 bg-gray-50 px-3 py-1.5 text-left text-[13px] font-semibold dark:bg-white/[0.03]',
-              g.key === '!' ? 'text-warning-600 dark:text-warning-400' : g.key ? 'text-gray-900 dark:text-white' : 'text-sky-600 dark:text-sky-400',
+              g.key === '!' ? 'text-warning-600 dark:text-warning-400' : g.key === '!r' ? 'text-error-600 dark:text-error-400' : g.key ? 'text-gray-900 dark:text-white' : 'text-sky-600 dark:text-sky-400',
             ].join(' ')}
           >
             <span className={['transition-transform', closed.has(g.key) ? '' : 'rotate-90'].join(' ')}>▸</span>
             <span className="truncate">{g.title}</span>
             <span className="ml-auto text-xs font-medium text-gray-500 dark:text-gray-400">{g.items.length}</span>
           </button>
+          {g.key === '!r' && !closed.has(g.key) && <p className="px-3 pt-1 text-[11px] text-gray-600 dark:text-gray-300">{g.hint}</p>}
           {!closed.has(g.key) &&
             g.items.map((d) => {
               const st = stateOf(d);
@@ -202,6 +229,7 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
               return (
                 <button
                   key={d.mac}
+                  id={`dev-${d.mac}`}
                   type="button"
                   onClick={() => onChoose(d.mac)}
                   className={['grid w-full cursor-pointer grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-2 border-l-[3px] py-1.5 pr-3 pl-[17px] text-left',
@@ -414,10 +442,13 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
           <div className="space-y-1.5">
             {FAULTS.map((g) => (
               <div key={g.stage} className="flex gap-2">
-                <span className="w-44 shrink-0 pt-1.5 text-xs text-gray-500 dark:text-gray-400">{g.stage}</span>
+                <span className="w-44 shrink-0 pt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                  {g.stage}
+                  {g.note && <span className="mt-0.5 block text-[11px] text-gray-600 dark:text-gray-300">{g.note}</span>}
+                </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {g.list.map(([f, says, delayed]) => (
-                    <FaultButton key={f} kind={f} says={says} delayed={Boolean(delayed)} onQueue={(delayS) => void act('fault', () => sim.pushFault(d.mac, f, delayS))} />
+                  {g.list.map(([f, says, delayed, fails]) => (
+                    <FaultButton key={f} kind={f} says={says} fails={fails} delayed={Boolean(delayed)} onQueue={(delayS) => void act('fault', () => sim.pushFault(d.mac, f, delayS))} />
                   ))}
                 </div>
               </div>
@@ -452,7 +483,7 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
 }
 
 /** A fault to queue; a late one with its delay (s, tenths allowed) beside it, queued with it. */
-function FaultButton({ kind, says, delayed, onQueue }: { kind: string; says: string; delayed: boolean; onQueue: (delayS?: number) => void }) {
+function FaultButton({ kind, says, fails, delayed, onQueue }: { kind: string; says: string; fails?: string; delayed: boolean; onQueue: (delayS?: number) => void }) {
   const [delay, setDelay] = useState('1.5');
   const v = Number(delay);
   const ok = !delayed || (delay.trim() !== '' && Number.isFinite(v) && v >= 0.1 && v <= 60);
@@ -461,6 +492,7 @@ function FaultButton({ kind, says, delayed, onQueue }: { kind: string; says: str
       <button type="button" disabled={!ok} onClick={() => onQueue(delayed ? v : undefined)} className="cursor-pointer px-2.5 py-1 text-left disabled:cursor-not-allowed">
         <span className="font-mono">{kind}</span>
         <span className="block text-[11px] text-gray-500 dark:text-gray-400">{says}</span>
+        {fails && <span className="block max-w-44 text-[11px] font-medium text-error-600 dark:text-error-400">{fails}</span>}
       </button>
       {delayed && (
         <label className="flex items-center gap-1 border-l border-gray-300 px-2 text-[11px] text-gray-500 dark:border-gray-700 dark:text-gray-400" title="Seconds, 0.1–60">
@@ -816,17 +848,21 @@ function LabelInput({ d, onSave }: { d: SimDevice; onSave: (label: string) => Pr
 
 function NumberInput({ label, value, min, max, step, onSave }: { label: string; value: number; min: number; max: number; step: number; onSave: (v: number) => Promise<void> }) {
   const [draft, setDraft] = useDraft(String(value));
+  const n = Number(draft);
+  // Out of range: kept as typed, marked, with the range said; nothing is saved until it fits.
+  const bad = draft.trim() !== '' && (!Number.isFinite(n) || n < min || n > max);
   const save = () => {
-    const v = Number(draft);
-    if (Number.isFinite(v) && v >= min && v <= max && v !== value) void onSave(v);
-    else setDraft(String(value));
+    if (bad) return;
+    if (draft.trim() === '') setDraft(String(value));
+    else if (n !== value) void onSave(n);
   };
   return (
-    <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+    <label className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
       {label}
       <input
         type="number"
-        className={`${inputClass} w-20`}
+        aria-invalid={bad}
+        className={`${inputClass} w-20 ${bad ? '!border-error-500 !ring-error-500/20' : ''}`}
         min={min}
         max={max}
         step={step}
@@ -835,6 +871,11 @@ function NumberInput({ label, value, min, max, step, onSave }: { label: string; 
         onBlur={save}
         onKeyDown={(e) => e.key === 'Enter' && save()}
       />
+      {bad && (
+        <span className="text-error-600 dark:text-error-400">
+          {min}…{max}
+        </span>
+      )}
     </label>
   );
 }

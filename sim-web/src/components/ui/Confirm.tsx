@@ -10,6 +10,8 @@ export interface ConfirmAsk {
   confirm?: string;
   /** It deletes or removes something: the button is red. */
   danger?: boolean;
+  /** Nothing to confirm (it cannot be done now): only Cancel. */
+  cancelOnly?: boolean;
 }
 
 type Ask = (a: ConfirmAsk) => Promise<boolean>;
@@ -44,9 +46,11 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           <Button variant="secondary" size="sm" onClick={() => close(false)}>
             Cancel
           </Button>
-          <Button size="sm" className={ask?.danger ? '!bg-error-500 hover:!bg-error-600' : ''} onClick={() => close(true)} autoFocus>
-            {ask?.confirm ?? 'OK'}
-          </Button>
+          {!ask?.cancelOnly && (
+            <Button size="sm" className={ask?.danger ? '!bg-error-500 hover:!bg-error-600' : ''} onClick={() => close(true)} autoFocus>
+              {ask?.confirm ?? 'OK'}
+            </Button>
+          )}
         </div>
       </Modal>
     </Ctx.Provider>

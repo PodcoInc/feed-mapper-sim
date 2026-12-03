@@ -55,7 +55,31 @@ func (c *Client) get(ctx context.Context, path string) (*http.Response, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.key)
-	return c.http.Do(req)
+	resp, err := c.http.Do(req)
+	return resp, reached(ctx, err)
+}
+
+// Unreachable: mapper-server did not answer (not running, or no network); the cause is in Err.
+type Unreachable struct{ Err error }
+
+func (e *Unreachable) Error() string { return "mapper-server not reachable" }
+func (e *Unreachable) Unwrap() error { return e.Err }
+
+// cause is what made a request fail: an Unreachable's own error, else err.
+func cause(err error) error {
+	var u *Unreachable
+	if errors.As(err, &u) {
+		return u.Err
+	}
+	return err
+}
+
+// reached turns a failed request into Unreachable, unless the caller gave up (its context ended).
+func reached(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	return &Unreachable{Err: err}
 }
 
 // CheckMappingKey makes sure the key is accepted and is not an admin key: the
@@ -63,7 +87,7 @@ func (c *Client) get(ctx context.Context, path string) (*http.Response, error) {
 func (c *Client) CheckMappingKey(ctx context.Context) error {
 	resp, err := c.get(ctx, "/ct-types")
 	if err != nil {
-		return fmt.Errorf("cannot reach mapper-server at %s: %w", c.base, err)
+		return fmt.Errorf("cannot reach mapper-server at %s: %w", c.base, cause(err))
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -71,7 +95,7 @@ func (c *Client) CheckMappingKey(ctx context.Context) error {
 	}
 	resp, err = c.get(ctx, "/admin/domains")
 	if err != nil {
-		return fmt.Errorf("cannot reach mapper-server at %s: %w", c.base, err)
+		return fmt.Errorf("cannot reach mapper-server at %s: %w", c.base, cause(err))
 	}
 	resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
@@ -165,7 +189,7 @@ func (c *Client) IssueToken(ctx context.Context, r TokenRequest) (*TokenResponse
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, reached(ctx, err)
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -252,7 +276,7 @@ func (c *Client) RenameDomain(ctx context.Context, externalID, name string) erro
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return reached(ctx, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

@@ -117,6 +117,12 @@ function TokenBadge({ u }: { u: AppUser }) {
   const now = useNow();
   if (!u.token) return <Badge tone="error">no token</Badge>;
   const ms = Date.parse(u.token.expires_at) - now;
+  if (u.token.renew_error)
+    return (
+      <Badge tone={ms <= 0 ? 'error' : 'warning'} title={u.token.renew_error}>
+        renewing failed: trying again
+      </Badge>
+    );
   if (ms <= 0) return <Badge tone="error">token expired</Badge>;
   return (
     <Badge tone={ms < 120000 && !u.token.auto_renew ? 'warning' : 'success'}>

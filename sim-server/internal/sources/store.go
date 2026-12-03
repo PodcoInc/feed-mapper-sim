@@ -179,6 +179,11 @@ func (s *Store) Update(name string, patch json.RawMessage) (Source, error) {
 		return Source{}, err
 	}
 	next.Name = name
+	// A frequency given as 0 is a mistake to say, not a field left out (Defaults would make it 50).
+	if next.FreqHz == 0 {
+		s.mu.Unlock()
+		return Source{}, errors.New("freq_hz: 40–70")
+	}
 	next.Defaults()
 	if err := next.Validate(); err != nil {
 		s.mu.Unlock()

@@ -5,6 +5,7 @@ package verdict
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"sync"
 	"time"
@@ -81,6 +82,10 @@ type Record struct {
 	Errors   simdevice.Errors `json:"errors"`
 	// DurationMs: how long the capture recorded.
 	DurationMs uint32 `json:"duration_ms,omitempty"`
+	// Changed: what changed on its channels between the capture's start and
+	// its end (a clamp moved, a line switched): the run's answer key no
+	// longer says what the device recorded.
+	Changed []string `json:"changed,omitempty"`
 }
 
 // Log is runs.jsonl, kept in memory by run.
@@ -134,6 +139,48 @@ func (l *Log) Capture(runID string, cfg simdevice.Config, durationMs uint32, res
 		}
 		r.Channels[i] = cr
 	}
+	l.mu.Lock()
+	l.put(r)
+	l.mu.Unlock()
+	return l.st.Append(logName, r)
+}
+
+// CaptureEnd looks at a device's channels again as its capture ends (cfg: its
+// configuration now) and records what changed since the start, if anything.
+func (l *Log) CaptureEnd(runID string, cfg simdevice.Config, res Resolver) error {
+	l.mu.Lock()
+	r, ok := l.runs[runID][cfg.MAC]
+	l.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	var changed []string
+	for i, c := range cfg.Clamps {
+		was := r.Channels[i]
+		label := fmt.Sprintf("ch%d", i+1)
+		switch {
+		case (c == nil) != (was.Clamp == nil) || (c != nil && *c != *was.Clamp):
+			changed = append(changed, label+": its CT was moved")
+			continue
+		case c == nil:
+			continue
+		}
+		_, ln, _ := res.At(c.Site, c.Terminal, c.Slot)
+		switch {
+		case (ln == nil) != (was.Line == nil) || (ln != nil && ln.Key != was.Line.Key):
+			changed = append(changed, label+": its slot was wired to another line")
+		case ln != nil && ln.On != was.Line.On:
+			state := "off"
+			if ln.On {
+				state = "on"
+			}
+			changed = append(changed, fmt.Sprintf("%s: %s was switched %s", label, ln.Name, state))
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	r.Changed = changed
 	l.mu.Lock()
 	l.put(r)
 	l.mu.Unlock()

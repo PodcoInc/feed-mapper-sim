@@ -2,6 +2,7 @@ package verdict
 
 import (
 	"fmt"
+	"strings"
 
 	"feed-mapper-sim/internal/mapper"
 )
@@ -65,7 +66,45 @@ func Judge(run *mapper.Run, recs map[string]Record) []EndVerdict {
 			sortPairs(v.Pairs)
 		}
 		judge(&v)
+		// Something changed on the tail's device or a head it went with while it recorded: the
+		// answer key is the world at the start, the recording is not; nothing to judge by.
+		if ch := changedDuring(rc, id, &v, recs); len(ch) > 0 {
+			v.Verdict, v.ChannelOK = Unknown, nil
+			v.Note = "changed during the capture: " + strings.Join(ch, "; ")
+		}
 		out = append(out, v)
+	}
+	return out
+}
+
+// changedDuring: what changed during the capture on the tail's devices, the
+// expected head's and the matched head's, each said with its device.
+func changedDuring(rc runChannels, tail string, v *EndVerdict, recs map[string]Record) []string {
+	devs := []string{}
+	for _, k := range rc.tails[tail] {
+		devs = append(devs, k.mac)
+	}
+	if v.Expected.Head != nil {
+		devs = append(devs, v.Expected.Head.DeviceID)
+	}
+	if v.MatchedEnd != nil {
+		devs = append(devs, v.MatchedEnd.DeviceID)
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, d := range devs {
+		if seen[d] {
+			continue
+		}
+		seen[d] = true
+		r := recs[d]
+		name := r.Label
+		if name == "" {
+			name = d
+		}
+		for _, c := range r.Changed {
+			out = append(out, name+" "+c)
+		}
 	}
 	return out
 }

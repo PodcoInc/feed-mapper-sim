@@ -42,7 +42,9 @@ type Server struct {
 	Resolver  verdict.Resolver
 	Target    string
 	PortalURL string
-	Log       zerolog.Logger
+	// Probe: whether mapper-server answers (nil: not probed).
+	Probe *Probe
+	Log   zerolog.Logger
 }
 
 // Router builds the routes.

@@ -158,9 +158,16 @@ export function Layout() {
           >
             ☰
           </button>
-          <span className="truncate text-xs text-gray-500 dark:text-gray-400" title="The mapper-server this simulator talks to">
-            {me ? `mapper-server: ${me.target}` : 'sim-server not reachable'}
-          </span>
+          {me && me.target_ok === false ? (
+            // mapper-server does not answer: said where every page shows it.
+            <span className="truncate rounded-md bg-error-50 px-2 py-0.5 text-xs font-medium text-error-700 dark:bg-error-500/15 dark:text-error-300" title={me.target}>
+              mapper-server not reachable{me.target_down_since ? ` since ${new Date(me.target_down_since).toLocaleTimeString()}` : ''}
+            </span>
+          ) : (
+            <span className="truncate text-xs text-gray-500 dark:text-gray-400" title="The mapper-server this simulator talks to">
+              {me ? `mapper-server: ${me.target}` : 'sim-server not reachable'}
+            </span>
+          )}
           <div className="ml-auto flex items-center gap-2">
             {me?.auth === 'on' && me.name && (
               <button type="button" className="cursor-pointer text-xs text-gray-600 hover:underline dark:text-gray-300" onClick={() => void sim.logout().finally(reloadMe)} title="Sign out of the simulator">

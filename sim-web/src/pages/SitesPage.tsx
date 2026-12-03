@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSim } from '../context/SimContext';
 import { runStateLabel } from '../app/results';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
@@ -111,6 +112,8 @@ function SiteList({ sites, chosen, onChoose, onFold }: { sites: Site[]; chosen?:
 }
 
 function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () => void }) {
+  // mapper-server does not answer: its domain cannot be read, and that is said.
+  const targetDown = useSim().me?.target_ok === false;
   const [domain, setDomain] = useState<SiteDomain | null>(null);
   const [last, setLast] = useState<VerdictSummary | null | undefined>(undefined);
   useEffect(() => {
@@ -144,7 +147,13 @@ function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () =
       <div className="flex items-center gap-2">
         <span className={['truncate text-sm', on ? 'font-semibold text-brand-700 dark:text-white' : 'font-medium'].join(' ')}>{site.name || site.external_id}</span>
         <span className="ml-auto shrink-0">
-          {domain === null ? null : domain.exists ? <Badge tone="success">domain</Badge> : <Badge tone="gray">no domain yet</Badge>}
+          {domain === null ? (
+            targetDown ? <Badge tone="error">Cannot reach mapper-server</Badge> : null
+          ) : domain.exists ? (
+            <Badge tone="success">domain</Badge>
+          ) : (
+            <Badge tone="gray">no domain yet</Badge>
+          )}
         </span>
       </div>
       <div className="font-mono text-[11px] text-gray-500 dark:text-gray-400">{site.external_id}</div>

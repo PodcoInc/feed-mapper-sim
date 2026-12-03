@@ -80,7 +80,7 @@ export function SiteDetail({
         )}
         <span className="font-mono text-xs text-gray-500 dark:text-gray-400">{id}</span>
         {domain === null ? (
-          <Badge tone="gray">domain: ?</Badge>
+          <Badge tone="error" title="The site's domain could not be read">Cannot reach mapper-server</Badge>
         ) : domain.exists ? (
           <Badge tone="success" title={`config_version ${domain.config_version}`}>
             domain on mapper-server · {domain.devices} device{domain.devices === 1 ? '' : 's'}

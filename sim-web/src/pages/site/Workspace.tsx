@@ -389,16 +389,31 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     // Show the new ones.
     window.setTimeout(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' }), 100);
   };
+  /** The first top at or below `y` where a block of height `h` overlaps none of `taken` ([top, height]). */
+  const freeY = (y: number, h: number, taken: [number, number][]) => {
+    const GAP = 8;
+    let top = y;
+    for (const [ty, th] of [...taken].sort((a, b) => a[0] - b[0])) {
+      if (top < ty + th + GAP && top + h + GAP > ty) top = ty + th + GAP;
+    }
+    return top;
+  };
   const add = (d: Extract<Drag, { mode: 'new' }>, y: number) => {
     if (d.what === 'source' && d.source) {
       const id = nextId('i', ws.instances.map((i) => i.id));
       const n = Math.max(0, ...ws.instances.filter((i) => i.source === d.source).map((i) => i.n)) + 1;
-      const i: Instance = { id, source: d.source, n, seed: 0, on: true, color: COLORS[ws.instances.length % COLORS.length], x: laneX('source', cw), y: Math.max(TOP, y - IH / 2) };
+      const src = sources.find((x) => x.name === d.source);
+      const h = instH(src?.phases ?? 1);
+      // Dropped onto another block: moved down to the first free place.
+      const top = freeY(Math.max(TOP, y - IH / 2), h, ws.instances.map((x) => [x.y, instH(phases(x))]));
+      const i: Instance = { id, source: d.source, n, seed: 0, on: true, color: COLORS[ws.instances.length % COLORS.length], x: laneX('source', cw), y: top };
       change({ ...ws, instances: [...ws.instances, i] });
       setSel({ kind: 'instance', id });
     } else if (d.what !== 'source') {
       const id = nextId(d.what === 'head' ? 'CB-' : 'DB-', ws.terminals.map((t) => t.id));
-      const t: Terminal = { id, name: id, side: d.what, channels: 1, slots: [{ instance: '' }], x: laneX(d.what, cw), y: Math.max(TOP, y - 20) };
+      const draft: Terminal = { id, name: id, side: d.what, channels: 1, slots: [{ instance: '' }], x: laneX(d.what, cw), y: 0 };
+      const top = freeY(Math.max(TOP, y - 20), termH(draft), ws.terminals.filter((x) => x.side === d.what).map((x) => [x.y, termH(x)]));
+      const t: Terminal = { ...draft, y: top };
       change({ ...ws, terminals: [...ws.terminals, t] });
       setSel({ kind: 'terminal', id });
     }
@@ -618,6 +633,8 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   }, [sel, wires.map((w) => w.key + w.inst + w.cond).join()]);
   // The answer key: each tail's, its counts, and what to light up.
   const answers = useMemo(() => new Map((site.answers ?? []).map((a) => [a.terminal, a.expected])), [site.answers]);
+  // Tails sharing a line with another tail: their answer holds run alone; run together, Cannot tell.
+  const sharing = useMemo(() => new Map((site.answers ?? []).filter((a) => a.with?.length).map((a) => [a.terminal, a.with!])), [site.answers]);
   const counts = useMemo(() => {
     const m = new Map<ExpectedKey, number>();
     for (const e of answers.values()) m.set(expectedKey(e), (m.get(expectedKey(e)) ?? 0) + 1);
@@ -739,6 +756,11 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                         {' · '}
                         {alikeCount > 0 ? `same current on ${alikeCount} other head${alikeCount === 1 ? '' : 's'}` : e?.why}
                       </span>
+                      {sharing.has(why) && e && expectedKey(e) === 'found' && (
+                        <span className="font-medium text-warning-700 dark:text-warning-400">
+                          {' · '}if run alone; Cannot tell with {sharing.get(why)!.join(', ')} (same line)
+                        </span>
+                      )}
                     </span>
                   );
                 })()}
@@ -1440,7 +1462,8 @@ function TerminalNode({
             >
               <StatusIcon status={EXPECTED[expectedKey(expected)].icon} className="size-2.5" />
               {expectedKey(expected) === 'found' ? (
-                <span className="truncate">→ {expectedDetail(expected)}</span>
+                // The head it should find; its channel pairs (cut on a narrow block) in the title.
+                <span className="truncate">→ {expected.head?.name ?? expectedDetail(expected)}</span>
               ) : (
                 <span className="whitespace-nowrap">{EXPECTED[expectedKey(expected)].label}</span>
               )}
@@ -1478,9 +1501,18 @@ function TerminalNode({
               {i ? (
                 <>
                   <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: i.color }} />
-                  <span className="truncate">
-                    {label(i)}
-                    {phases(i) > 1 ? ` L${s.conductor ?? 1}` : ''}
+                  {/* Three-phase: which instance and phase first (#1 L2), the source after (may be cut). */}
+                  <span className="truncate" title={`${label(i)}${phases(i) > 1 ? ` L${s.conductor ?? 1}` : ''}`}>
+                    {phases(i) > 1 ? (
+                      <>
+                        <b>
+                          #{i.n} L{s.conductor ?? 1}
+                        </b>{' '}
+                        {i.source}
+                      </>
+                    ) : (
+                      label(i)
+                    )}
                     {adj && <span className="text-gray-500">{adj}</span>}
                   </span>
                   <button

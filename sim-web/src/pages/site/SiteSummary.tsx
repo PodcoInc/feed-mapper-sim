@@ -224,6 +224,16 @@ function Identity({ site, onSaved, onDeleted }: { site: Site; onSaved: (s: Site)
     }
   };
   const remove = async () => {
+    // Devices still assigned there on mapper-server: they come off first (the sim-server refuses).
+    const d = await sim.siteDomain(site.external_id).catch(() => null);
+    if (d?.exists && d.devices > 0) {
+      await confirm({
+        title: `Site ${site.external_id} cannot be deleted yet`,
+        message: `${d.devices} device${d.devices === 1 ? ' is' : 's are'} still assigned to ${site.external_id} on mapper-server: take ${d.devices === 1 ? 'it' : 'them'} off first.`,
+        cancelOnly: true,
+      });
+      return;
+    }
     const ok = await confirm({
       title: `Delete site ${site.external_id}?`,
       message: "Only the simulator's record goes: on mapper-server its domain, assignments and results stay.",
