@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import type { Site, SimDevice, VerdictKind, VerdictSummary } from '../../api/types';
 import { when } from '../../app/results';
+import { VERDICT } from '../../app/Verdicts';
 import { Button, ErrorBanner, inputClass, Spinner } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
 import { AnswerKey } from './Workspace';
@@ -12,20 +13,16 @@ import { AnswerKey } from './Workspace';
  * went, who ran them, why some failed, and its devices. Deleting it is here too.
  */
 
-/** Verdicts drawn on the runs chart, by what they say: right, not settled, wrong; status colours, each named. */
+/**
+ * Verdicts drawn on the runs chart, by colour as the verdict table has them (app/Verdicts.tsx):
+ * right (green), to look at (orange), got wrong (red); each named with the verdicts' own words.
+ */
+const group = (key: string, kinds: VerdictKind[]) => ({ key, kinds, label: kinds.map((k) => VERDICT[k].label).join(' or '), color: VERDICT[kinds[0]].color });
 const GROUPS: { key: string; label: string; kinds: VerdictKind[]; color: string }[] = [
-  { key: 'correct', label: 'correct', kinds: ['correct'], color: 'var(--color-success-500)' },
-  { key: 'open', label: 'missed or not decided', kinds: ['missed', 'undecided', 'unexpected'], color: 'var(--color-warning-500)' },
-  { key: 'wrong', label: 'wrong answer', kinds: ['wrong'], color: 'var(--color-error-500)' },
+  group('correct', ['correct']),
+  group('open', ['undecided', 'unexpected']),
+  group('wrong', ['wrong', 'missed']),
 ];
-const KIND_LABEL: Record<VerdictKind, string> = {
-  wrong: 'wrong answer',
-  missed: 'missed',
-  undecided: 'not decided',
-  unexpected: 'not as expected',
-  correct: 'correct',
-  unknown: 'cannot judge',
-};
 const SHOWN_RUNS = 40;
 
 export function SiteSummary({
@@ -340,7 +337,7 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
                   .filter(([, n]) => n)
                   .map(([k, n]) => (
                     <div key={k} className="flex justify-between text-gray-700 dark:text-gray-200">
-                      <span>{KIND_LABEL[k]}</span>
+                      <span>{VERDICT[k].label}</span>
                       <span className="font-medium">{n}</span>
                     </div>
                   ))}

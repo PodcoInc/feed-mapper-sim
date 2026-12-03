@@ -4,6 +4,7 @@ import { errorText, sim } from '../api/client';
 import type { Site, SiteDomain, VerdictSummary } from '../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../components/ui';
 import { SiteDetail, type SiteTab } from './SiteDetailPage';
+import { runTone, TONE_TEXT, verdictLine } from '../app/Verdicts';
 
 /**
  * Sites (design §6), like Devices and Signal sources: the app backend's sites on the left, the
@@ -167,10 +168,7 @@ function LastRun({ v }: { v: VerdictSummary | null | undefined }) {
   if (v === null) return <span>no runs yet</span>;
   if (v.state === 'failed') return <span className="text-error-600 dark:text-error-400">last run: failed{v.failure_reason ? ` · ${v.failure_reason}` : ''}</span>;
   if (v.state !== 'done') return <span>last run: {v.state}</span>;
-  const c = v.counts ?? ({} as Record<string, number>);
-  const parts = (['wrong', 'missed', 'undecided', 'correct', 'unexpected'] as const).filter((k) => c[k]).map((k) => `${c[k]} ${k}`);
-  const bad = Boolean(c.wrong || c.missed || c.unexpected);
-  return <span className={bad ? 'text-error-600 dark:text-error-400' : 'text-success-600 dark:text-success-400'}>last run: {parts.join(' · ') || 'no ends'}</span>;
+  return <span className={TONE_TEXT[runTone(v.state, v.counts)]}>last run: {verdictLine(v.counts ?? {}) || 'no ends'}</span>;
 }
 
 function NewSite({ onCancel, onCreated }: { onCancel: () => void; onCreated: (s: Site) => void }) {

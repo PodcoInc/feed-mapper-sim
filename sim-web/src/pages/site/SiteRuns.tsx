@@ -3,16 +3,12 @@ import { Link } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import type { Site, VerdictKind, VerdictSummary } from '../../api/types';
 import { appBase, when } from '../../app/results';
-import { VerdictCounts } from '../../app/Verdicts';
+import { TONE_TEXT, VERDICT, VerdictCounts } from '../../app/Verdicts';
 import { Badge, Card, ErrorBanner, Spinner } from '../../components/ui';
 import { useSim } from '../../context/SimContext';
 
-const CARDS: { k: VerdictKind; label: string; tone: string }[] = [
-  { k: 'wrong', label: 'Wrong answers', tone: 'text-error-600 dark:text-error-400' },
-  { k: 'missed', label: 'Missed', tone: 'text-warning-600 dark:text-warning-400' },
-  { k: 'undecided', label: 'Not decided', tone: 'text-warning-600 dark:text-warning-400' },
-  { k: 'correct', label: 'Correct', tone: 'text-success-600 dark:text-success-400' },
-];
+/** The totals shown as cards, in the verdict table's words and colours. */
+const CARDS: VerdictKind[] = ['wrong', 'missed', 'undecided', 'correct'];
 
 /**
  * The site's runs with the simulator's verdicts (the app's run list has none): totals as the
@@ -44,10 +40,10 @@ export function SiteRuns({ site }: { site: Site }) {
     <div className="space-y-4">
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {CARDS.map((c) => (
-          <div key={c.k} className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-            <div className="text-xs text-gray-500 dark:text-gray-400">{c.label}</div>
-            <div className={['mt-1 text-2xl font-semibold', (totals[c.k] ?? 0) > 0 ? c.tone : 'text-gray-800 dark:text-white/90'].join(' ')}>{totals[c.k] ?? 0}</div>
+        {CARDS.map((k) => (
+          <div key={k} className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+            <div className="text-xs text-gray-500 dark:text-gray-400">{VERDICT[k].label}</div>
+            <div className={['mt-1 text-2xl font-semibold', (totals[k] ?? 0) > 0 ? TONE_TEXT[VERDICT[k].tone] : 'text-gray-800 dark:text-white/90'].join(' ')}>{totals[k] ?? 0}</div>
           </div>
         ))}
       </div>

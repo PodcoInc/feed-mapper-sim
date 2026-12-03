@@ -6,6 +6,7 @@ import { left, useNow } from '../app/UserBar';
 import { Badge, Button, ErrorBanner, inputClass, Spinner, Toggle } from '../components/ui';
 import { useConfirm } from '../components/ui/Confirm';
 import { when } from '../app/results';
+import { runTone, TONE_TEXT, verdictLine } from '../app/Verdicts';
 
 /**
  * App users, like Devices and Sites: the users on the left (their token at a glance), the chosen
@@ -129,10 +130,7 @@ function TokenBadge({ u }: { u: AppUser }) {
 function verdictWords(v: VerdictSummary): { text: string; tone: 'success' | 'error' | 'warning' | 'gray' } {
   if (v.state === 'failed') return { text: `failed${v.failure_reason ? ` · ${v.failure_reason}` : ''}`, tone: 'error' };
   if (v.state !== 'done') return { text: v.state, tone: 'gray' };
-  const c = v.counts ?? ({} as Record<string, number>);
-  const parts = (['wrong', 'missed', 'undecided', 'correct', 'unexpected'] as const).filter((k) => c[k]).map((k) => `${c[k]} ${k}`);
-  const bad = Boolean(c.wrong || c.missed || c.unexpected);
-  return { text: parts.join(' · ') || 'no ends', tone: bad ? 'error' : c.undecided ? 'warning' : 'success' };
+  return { text: verdictLine(v.counts ?? {}) || 'no ends', tone: runTone(v.state, v.counts) as 'success' | 'error' | 'warning' | 'gray' };
 }
 
 function UserList({
@@ -183,7 +181,7 @@ function UserList({
                 {n} tail{n === 1 ? '' : 's'} installed
               </span>
               {w ? (
-                <span className={w.tone === 'error' ? 'text-error-600 dark:text-error-400' : w.tone === 'success' ? 'text-success-600 dark:text-success-400' : ''}>
+                <span className={TONE_TEXT[w.tone]}>
                   last run: {w.text}
                 </span>
               ) : (

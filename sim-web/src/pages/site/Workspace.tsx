@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { endBox } from '../../app/cableEnd';
+import { EXPECTED, EXPECTED_ORDER, ExpectedChip, expectedDetail, expectedKey, expectedText, type ExpectedKey } from '../../app/expected';
+import { STATUS, StatusIcon } from '../../app/StatusChip';
 import type { Expected, Instance, ListedSource, SimDevice, Site, Slot, Terminal } from '../../api/types';
-import { Badge, Button, Card, ErrorBanner, inputClass, Toggle, toneClasses } from '../../components/ui';
+import { Badge, Button, Card, ErrorBanner, inputClass, Toggle } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
 import { Spark as SourceSpark } from '../sources/Scopes';
 import { loadWord, loadWords, useTrend } from '../sources/trend';
@@ -162,15 +164,6 @@ export const TailIcon = () => (
 );
 
 /** What a run should find for a tail, in a word or two: the groups the answer key is counted by. */
-export const expectedGroup = (e: Expected) =>
-  e.kind === 'match' ? 'match' : e.kind === 'no_match' ? 'no head' : e.kind === 'inconclusive' ? (e.why.includes('no current') ? 'no current' : 'cannot tell') : 'cannot judge';
-export const expectedTone = (g: string): 'success' | 'warning' | 'gray' => (g === 'match' ? 'success' : g === 'cannot tell' ? 'warning' : 'gray');
-const expectedText = (e: Expected) => {
-  if (e.kind !== 'match') return expectedGroup(e);
-  const p = e.pairs ?? [];
-  const show = p.length > 1 || p.some(([a, b]) => a !== b);
-  return `→ ${e.head?.name ?? '?'}${show ? ` (${p.map(([a, b]) => `${a}→${b}`).join(', ')})` : ''}`;
-};
 /** How a block shows in a lit-up answer: on its path, with the same current as it (alike), or not lit. */
 type Mark = 'ok' | 'warn' | 'alike' | 'on' | 'hop';
 const markClass = (m: Mark | undefined, dim: boolean) =>
@@ -626,12 +619,13 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   // The answer key: each tail's, its counts, and what to light up.
   const answers = useMemo(() => new Map((site.answers ?? []).map((a) => [a.terminal, a.expected])), [site.answers]);
   const counts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const e of answers.values()) m.set(expectedGroup(e), (m.get(expectedGroup(e)) ?? 0) + 1);
-    return m;
+    const m = new Map<ExpectedKey, number>();
+    for (const e of answers.values()) m.set(expectedKey(e), (m.get(expectedKey(e)) ?? 0) + 1);
+    // In the platform's order, word first and number after.
+    return new Map(EXPECTED_ORDER.filter((k) => m.has(k)).map((k) => [k, m.get(k)!]));
   }, [answers]);
   const marks = useMemo(() => {
-    const tails = why ? [why] : only ? [...answers.entries()].filter(([, e]) => expectedGroup(e) === only).map(([t]) => t) : [];
+    const tails = why ? [why] : only ? [...answers.entries()].filter(([, e]) => expectedKey(e) === only).map(([t]) => t) : [];
     if (tails.length === 0) return null;
     const terms = new Map<string, Mark>();
     const insts = new Map<string, Mark>();
@@ -642,7 +636,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       const e = answers.get(id);
       if (!t || !e) continue;
       // One tail: green on a match, orange when it cannot be told apart (and its look-alikes dashed).
-      const m: Mark = !why ? 'on' : e.kind === 'match' ? 'ok' : expectedGroup(e) === 'cannot tell' ? 'warn' : 'on';
+      const m: Mark = !why ? 'on' : e.kind === 'match' ? 'ok' : ['cannot_tell', 'phases_unclear'].includes(expectedKey(e)) ? 'warn' : 'on';
       const own = linesOf(t);
       terms.set(id, m);
       for (const i of own) insts.set(i, m);
@@ -721,16 +715,14 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                     key={g}
                     type="button"
                     className={['cursor-pointer rounded-full', only === g ? 'ring-2 ring-brand-500' : ''].join(' ')}
-                    title={only === g ? 'Show every tail again' : `Light up the tails that should find: ${g}`}
+                    title={only === g ? 'Show every tail again' : `Light up the tails a run should conclude for: ${EXPECTED[g].label}`}
                     onClick={() => {
                       setWhy(null);
                       setSel(null);
                       setOnly(only === g ? null : g);
                     }}
                   >
-                    <Badge tone={expectedTone(g)}>
-                      {n} {g}
-                    </Badge>
+                    <ExpectedChip k={g} count={n} />
                   </button>
                 ))}
               </span>
@@ -739,12 +731,10 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
               <span className="flex shrink-0 items-center gap-1 rounded-full border border-gray-300 px-1 py-0.5 text-xs whitespace-nowrap dark:border-gray-600">
                 {(() => {
                   const e = answers.get(why);
-                  const g = e ? expectedGroup(e) : '';
                   return (
-                    <span className="pl-1.5" title={e?.why}>
-                      <b className={g === 'match' ? 'text-success-600 dark:text-success-400' : g === 'cannot tell' ? 'text-warning-700 dark:text-warning-400' : ''}>
-                        {why}: {e ? expectedText(e) : '?'}
-                      </b>
+                    <span className="flex items-center gap-1.5 pl-1.5" title={e?.why}>
+                      <b>{why}:</b>
+                      {e ? <ExpectedChip k={expectedKey(e)} detail={expectedDetail(e)} /> : '?'}
                       <span className="text-gray-600 dark:text-gray-300">
                         {' · '}
                         {alikeCount > 0 ? `same current on ${alikeCount} other head${alikeCount === 1 ? '' : 's'}` : e?.why}
@@ -1428,7 +1418,7 @@ function TerminalNode({
       style={{ left: t.x, top: t.y, width: TW, height: termH(t) }}
       onPointerDown={(e) => onPointerDown(e)}
     >
-      <div className="flex items-center gap-1.5 px-2" style={{ height: TH }}>
+      <div className="flex items-center gap-1 px-2" style={{ height: TH }}>
         {head ? <HeadIcon /> : <TailIcon />}
         <b className="max-w-[65%] shrink-0 truncate text-[13px]" title={t.name !== t.id ? t.name : undefined}>
           {t.id}
@@ -1436,15 +1426,24 @@ function TerminalNode({
         {expected ? (
           <button
             type="button"
-            className="ml-auto min-w-0 cursor-pointer"
+            className={['ml-auto cursor-pointer', expectedKey(expected) === 'found' ? 'min-w-0' : 'shrink-0'].join(' ')}
             title={`${expectedText(expected)}: ${expected.why} (click: show it)`}
             onPointerDown={(e) => {
               e.stopPropagation();
               onExpected();
             }}
           >
-            <span className={['block truncate rounded-full px-1.5 text-[11px] leading-[18px] font-semibold', toneClasses[expectedTone(expectedGroup(expected))]].join(' ')}>
-              {expectedText(expected)}
+            {/* The head it should find ("→ CB-1"), or the word, in the kind's chip colours; tight, so a
+                status word fits whole beside the id (neither is cut; a found head's name may be). */}
+            <span
+              className={['flex min-w-0 items-center gap-0.5 rounded-full px-1 text-[10px] leading-[18px] font-semibold', STATUS[EXPECTED[expectedKey(expected)].look].chip].join(' ')}
+            >
+              <StatusIcon status={EXPECTED[expectedKey(expected)].icon} className="size-2.5" />
+              {expectedKey(expected) === 'found' ? (
+                <span className="truncate">→ {expectedDetail(expected)}</span>
+              ) : (
+                <span className="whitespace-nowrap">{EXPECTED[expectedKey(expected)].label}</span>
+              )}
             </span>
           </button>
         ) : (
@@ -1867,9 +1866,10 @@ function InstanceEditor({
 export function AnswerKey({ site }: { site: Site }) {
   const [, setParams] = useSearchParams();
   const answers = site.answers ?? [];
-  const counts = new Map<string, number>();
-  for (const a of answers) counts.set(expectedGroup(a.expected), (counts.get(expectedGroup(a.expected)) ?? 0) + 1);
-  const open = (g?: string) => setParams(g ? { tab: 'workspace', expected: g } : { tab: 'workspace' });
+  const n = new Map<ExpectedKey, number>();
+  for (const a of answers) n.set(expectedKey(a.expected), (n.get(expectedKey(a.expected)) ?? 0) + 1);
+  const counts = new Map(EXPECTED_ORDER.filter((k) => n.has(k)).map((k) => [k, n.get(k)!]));
+  const open = (g?: ExpectedKey) => setParams(g ? { tab: 'workspace', expected: g } : { tab: 'workspace' });
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-200 bg-white px-5 py-3 shadow-sm dark:border-gray-800 dark:bg-gray-900">
       <span className="font-medium">What a run should find</span>
@@ -1881,10 +1881,8 @@ export function AnswerKey({ site }: { site: Site }) {
             {answers.length} tail{answers.length === 1 ? '' : 's'}:
           </span>
           {[...counts.entries()].map(([g, n]) => (
-            <button key={g} type="button" className="cursor-pointer" title={`See them in the workspace: ${g}`} onClick={() => open(g)}>
-              <Badge tone={expectedTone(g)}>
-                {n} {g}
-              </Badge>
+            <button key={g} type="button" className="cursor-pointer" title={`See them in the workspace: ${EXPECTED[g].label}`} onClick={() => open(g)}>
+              <ExpectedChip k={g} count={n} />
             </button>
           ))}
           <button type="button" className="ml-auto cursor-pointer text-xs text-brand-600 hover:underline dark:text-brand-400" onClick={() => open()}>

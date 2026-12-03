@@ -2,38 +2,64 @@ import { useEffect, useState } from 'react';
 import { errorText, sim } from '../api/client';
 import type { EndVerdict, RunVerdict, VerdictKind } from '../api/types';
 import { Badge, Card, ErrorBanner, Spinner, type Tone } from '../components/ui';
+import { ExpectedChip, expectedDetail, expectedKey } from './expected';
 
 export const VERDICTS: VerdictKind[] = ['wrong', 'missed', 'undecided', 'unexpected', 'correct', 'unknown'];
 
-const LABEL: Record<VerdictKind, string> = {
-  wrong: 'wrong answer',
-  missed: 'missed',
-  undecided: 'not decided',
-  unexpected: 'not as expected',
-  correct: 'correct',
-  unknown: 'cannot judge',
+/**
+ * The simulator's verdicts, the one place for their words and colours (every simulator page reads
+ * this): wrong and missed are the run getting it wrong (red; a wrong answer also ✖ and a ring), not
+ * decided and not as expected need a look (orange), correct is green, cannot judge grey.
+ */
+export const VERDICT: Record<VerdictKind, { label: string; tone: Tone; color: string }> = {
+  wrong: { label: 'Wrong answer', tone: 'error', color: 'var(--color-error-500)' },
+  missed: { label: 'Missed', tone: 'error', color: 'var(--color-error-500)' },
+  undecided: { label: 'Not decided', tone: 'warning', color: 'var(--color-warning-500)' },
+  unexpected: { label: 'Not as expected', tone: 'warning', color: 'var(--color-warning-500)' },
+  correct: { label: 'Correct', tone: 'success', color: 'var(--color-success-500)' },
+  unknown: { label: 'Cannot judge', tone: 'gray', color: 'var(--color-gray-400)' },
 };
 
 export function verdictTone(v: VerdictKind): Tone {
-  if (v === 'wrong') return 'error';
-  if (v === 'correct') return 'success';
-  if (v === 'unknown') return 'gray';
-  return 'warning';
+  return VERDICT[v].tone;
 }
+
+/**
+ * How a run went, as one colour: red when it failed or got an answer wrong or missed one, orange
+ * when one is not decided or not as expected, green when every answer was right.
+ */
+export function runTone(state: string, counts: Partial<Record<VerdictKind, number>> | null | undefined): Tone {
+  if (state === 'failed') return 'error';
+  if (state !== 'done') return 'gray';
+  const c = counts ?? {};
+  if (c.wrong || c.missed) return 'error';
+  if (c.undecided || c.unexpected) return 'warning';
+  return 'success';
+}
+
+/** A tone as text colour (for a line of words). */
+export const TONE_TEXT: Record<Tone, string> = {
+  error: 'text-error-600 dark:text-error-400',
+  warning: 'text-warning-700 dark:text-warning-400',
+  success: 'text-success-600 dark:text-success-400',
+  gray: 'text-gray-600 dark:text-gray-300',
+  brand: 'text-brand-600 dark:text-brand-400',
+  violet: 'text-violet-600 dark:text-violet-400',
+};
 
 export function VerdictBadge({ v }: { v: VerdictKind }) {
   return (
     <Badge tone={verdictTone(v)} className={v === 'wrong' ? 'font-bold ring-2 ring-error-500' : ''}>
       {v === 'wrong' ? '✖ ' : ''}
-      {LABEL[v]}
+      {VERDICT[v].label}
     </Badge>
   );
 }
 
-/** Non-zero counts in one line, wrong answers first: "1 wrong answer · 3 correct". */
+/** Non-zero counts in one line, wrong answers first, word then number: "Wrong answer 1 · Correct 3". */
 export function verdictLine(counts: Partial<Record<VerdictKind, number>>): string {
   return VERDICTS.filter((k) => (counts[k] ?? 0) > 0)
-    .map((k) => `${counts[k]} ${LABEL[k]}`)
+    .map((k) => `${VERDICT[k].label} ${counts[k]}`)
     .join(' · ');
 }
 
@@ -45,7 +71,7 @@ export function VerdictCounts({ counts }: { counts: Partial<Record<VerdictKind, 
     <span className="inline-flex flex-wrap gap-1">
       {shown.map((k) => (
         <Badge key={k} tone={verdictTone(k)} className={k === 'wrong' ? 'font-bold ring-2 ring-error-500' : ''}>
-          {LABEL[k]} {counts[k]}
+          {VERDICT[k].label} {counts[k]}
         </Badge>
       ))}
     </span>
@@ -54,12 +80,6 @@ export function VerdictCounts({ counts }: { counts: Partial<Record<VerdictKind, 
 
 const pairs = (p?: [number, number][]) => (p && p.length ? p.map(([h, t]) => `${h}→${t}`).join(', ') : '');
 
-function expectedText(e: EndVerdict['expected']): string {
-  if (e.kind === 'match') return `${e.head?.name ?? '?'}${e.pairs && e.pairs.length > 1 ? ` (ch ${pairs(e.pairs)})` : ''}${e.either ? ', or cannot tell' : ''}`;
-  if (e.kind === 'no_match') return e.either ? 'no head, or cannot tell' : 'no head';
-  if (e.kind === 'inconclusive') return 'cannot be told apart';
-  return 'unknown';
-}
 
 function serverText(v: EndVerdict): string {
   if (v.outcome === 'matched') return `${v.matched_end?.name ?? '?'}${v.pairs && v.pairs.length > 1 ? ` (ch ${pairs(v.pairs)})` : ''}`;
@@ -129,7 +149,9 @@ export function VerdictCard({ domain, runId, state }: { domain: string; runId: s
                 className={['border-t border-gray-100 align-top dark:border-gray-800', e.verdict === 'wrong' ? 'bg-error-50 dark:bg-error-500/15' : ''].join(' ')}
               >
                 <td className="py-1 pr-4 font-medium whitespace-nowrap">{e.cable_end.name}</td>
-                <td className="py-1 pr-4">{expectedText(e.expected)}</td>
+                <td className="py-1 pr-4">
+                  <ExpectedChip k={expectedKey(e.expected)} detail={expectedDetail(e.expected)} />
+                </td>
                 <td className="py-1 pr-4">{serverText(e)}</td>
                 <td className="py-1 pr-4">
                   <VerdictBadge v={e.verdict} />
