@@ -179,6 +179,14 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
   const { entries, names } = useSocketLog();
   const name = (mac: string) => names[mac] ?? mac;
   const [frequent, setFrequent] = useState(false);
+  // The page's own bottom bar (Run mapping, Done…), if it has one: the button sits just above it.
+  const [barH, setBarH] = useState(0);
+  useEffect(() => {
+    const measure = () => setBarH(document.querySelector<HTMLElement>('.app-bar')?.offsetHeight ?? 0);
+    measure();
+    const t = window.setInterval(measure, 500);
+    return () => window.clearInterval(t);
+  }, []);
   const [openSeq, setOpenSeq] = useState<number | null>(null);
   const ws = entries;
   const shown = useMemo(() => ws.filter((e) => frequent || !FREQUENT.has(e.kind)).slice(-SHOWN), [ws, frequent]);
@@ -211,7 +219,9 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
           onClick={() => setOpen(!open)}
           title={`Messages with the server (WebSocket): ${connected ? 'connected' : 'not connected'}`}
           aria-expanded={open}
-          className="fixed right-3 bottom-20 z-40 grid size-11 cursor-pointer place-items-center rounded-full border border-violet-300 bg-white text-violet-700 shadow-lg hover:bg-violet-50 dark:border-violet-500/50 dark:bg-gray-900 dark:text-violet-300 dark:hover:bg-violet-500/10"
+          // Small, and above the page's bottom bar (its height measured), so it covers as little as can be.
+          style={{ bottom: barH + 12 }}
+          className="fixed right-2 z-40 grid size-9 cursor-pointer place-items-center rounded-full border border-violet-300 bg-white text-violet-700 shadow-lg hover:bg-violet-50 dark:border-violet-500/50 dark:bg-gray-900 dark:text-violet-300 dark:hover:bg-violet-500/10"
         >
           <svg
             viewBox="0 0 24 24"

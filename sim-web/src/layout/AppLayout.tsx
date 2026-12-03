@@ -37,18 +37,19 @@ export function AppLayout() {
         </Link>
         <span className="hidden text-xs text-gray-500 sm:inline dark:text-gray-400">the app, as a field user sees it</span>
         {run && me?.portal_url && (
+          // On a phone it is in the user menu instead: the bar keeps the user's name on one line.
           <a
             href={`${me.portal_url}/runs/${run}`}
             target="_blank"
             rel="noreferrer"
             title="This run in the Feed Portal: its waveforms, scores and match graph (simulator only; the real app has no portal)"
-            className="rounded-full border border-violet-300 px-2 py-0.5 text-xs whitespace-nowrap text-violet-700 hover:bg-violet-50 dark:border-violet-500/50 dark:text-violet-300 dark:hover:bg-violet-500/10"
+            className="hidden rounded-full border border-violet-300 px-2 py-0.5 text-xs whitespace-nowrap text-violet-700 hover:bg-violet-50 sm:inline dark:border-violet-500/50 dark:text-violet-300 dark:hover:bg-violet-500/10"
           >
-            <span className="hidden sm:inline">Run in </span>portal ↗
+            Run in portal ↗
           </a>
         )}
         <div className="ml-auto flex items-center gap-2">
-          {user && <UserMenu user={user} />}
+          {user && <UserMenu user={user} portal={run && me?.portal_url ? `${me.portal_url}/runs/${run}` : undefined} />}
           <ThemeButton />
         </div>
       </header>

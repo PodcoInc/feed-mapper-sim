@@ -84,12 +84,13 @@ export function CableEndCard({
       title={issues.map((w) => issueSentence(w, () => name)).join('\n') || undefined}
       className={`${look} ${endBox(side)}`}
     >
-      <div className="flex items-center gap-1.5 px-2.5 pt-1.5">
+      {/* Whose tail: in the top right corner, or on a line of its own when the card is too narrow
+          for both (a phone): the name and the owner are never cut to a few letters. */}
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2.5 pt-1.5">
         {side === 'head' ? <HeadIcon /> : <TailIcon />}
         <b className="shrink-0 text-sm">{name}</b>
         {issues.length > 0 && <span className="text-warning-500">⚠</span>}
         <span className="ml-auto" />
-        {/* Whose tail: always in the top right corner. */}
         <OwnerTag end={end} user={user} />
       </div>
       <div className="px-2.5 pt-0.5 pb-1.5">
@@ -221,7 +222,7 @@ export function OwnerTag({ end, user }: { end?: Pick<CableEnd, 'side' | 'user'>;
     <span
       title={mine ? 'Your tail: on your device; you run its tests and settle its results' : `${name}'s tail: ${name} runs its tests and settles its results`}
       className={[
-        'inline-flex max-w-[60%] shrink items-center gap-1 rounded-full px-1.5 py-px text-[10.5px] font-semibold',
+        'inline-flex max-w-full min-w-0 items-center gap-1 rounded-full px-1.5 py-px text-[10.5px] font-semibold whitespace-nowrap',
         mine ? 'bg-brand-500/15 text-brand-600 dark:text-brand-300' : 'bg-gray-500/15 text-gray-600 dark:text-gray-300',
       ].join(' ')}
     >

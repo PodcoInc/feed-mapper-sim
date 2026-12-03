@@ -47,5 +47,7 @@ export function errorSentence(status: number, code: string, message: string): st
   if (status === 404 || code === 'not_found') return notFound(message);
   if (BY_CODE[code]) return BY_CODE[code];
   if (status === 422) return 'Something entered is not right: check it and try again.';
+  // A link with an id that is not one (cut short, mistyped).
+  if (status === 400) return 'This link is not right: go back and open it again from the list.';
   return 'This could not be done: try again, and if it keeps happening, report it.';
 }

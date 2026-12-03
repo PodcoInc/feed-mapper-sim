@@ -115,11 +115,12 @@ export default function RunPage() {
       <div>
         <SiteHeader user={user} site={site} tab="runs" refresh={view} />
         {/* Which run, under the site's tabs: back to the list, and who ran it when. */}
-        <div className="flex items-center gap-2 text-sm">
-          <Link to={`${base}/runs`} className="text-brand-600 hover:underline dark:text-brand-400">
+        {/* On a phone the run's id goes under the rest rather than cutting who ran it. */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+          <Link to={`${base}/runs`} className="shrink-0 whitespace-nowrap text-brand-600 hover:underline dark:text-brand-400">
             ‹ All runs
           </Link>
-          <span className="truncate text-gray-500 dark:text-gray-400">
+          <span className="text-gray-500 dark:text-gray-400">
             {view ? `${when(view.queued_at)} · ${who(view.user)}` : ''}
           </span>
           <span className="ml-auto font-mono text-xs text-gray-400">{runShort(runId)}</span>

@@ -72,7 +72,8 @@ export function useTokenRenewed(fn: () => void) {
  * last 2 min, red when gone). Tapping it opens the token's time left, Get a new token (as the
  * app's backend would), Switch user and Sign out.
  */
-export function UserMenu({ user }: { user: string }) {
+/** `portal`: this run in the portal (a simulator tool), offered in the menu so the bar stays short on a phone. */
+export function UserMenu({ user, portal }: { user: string; portal?: string }) {
   const { appUser, error, reload } = useAppUser(user);
   const now = useNow();
   const nav = useNavigate();
@@ -141,6 +142,17 @@ export function UserMenu({ user }: { user: string }) {
           <Button size="xs" variant="soft" className="mt-3 w-full" loading={busy} onClick={() => void renew()}>
             Get a new token
           </Button>
+          {portal && (
+            <a
+              href={portal}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 block text-xs text-violet-700 hover:underline dark:text-violet-300"
+              title="This run in the Feed Portal: its waveforms, scores and match graph (simulator only; the real app has no portal)"
+            >
+              This run in the portal ↗
+            </a>
+          )}
           <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-2 text-xs dark:border-gray-800">
             <Link to="/app" className="text-brand-600 hover:underline dark:text-brand-400" onClick={() => setOpen(false)}>
               Switch user
