@@ -57,7 +57,8 @@ export default function RunPage() {
   const settled = tails.filter((e) => e.standing !== 'waiting');
   // The run's matches that one tap confirms; the others need a look first (Review).
   const matchedOpen = open.filter((e) => confirmsAtOnce(e, details[e.cable_end.id], runId));
-  const n = (o: EndResult['outcome']) => tails.filter((e) => e.outcome === o).length;
+  const n = (o: EndResult['outcome'], phases?: boolean) =>
+    tails.filter((e) => e.outcome === o && (phases === undefined || (e.reason === 'channel_ambiguous') === phases)).length;
 
   /** Runs a settling action; a confirm that would clear someone's earlier result asks to replace it. */
   const act = async (key: string, fn: () => Promise<unknown>) => {
@@ -137,11 +138,16 @@ export default function RunPage() {
 
       {view?.result && tails.length !== 1 && (
         <>
-          <Summary parts={[
-            { status: 'to_confirm', label: 'found a head', n: n('matched') },
-            { status: 'cannot_tell', label: 'cannot tell', n: n('inconclusive') },
-            { status: 'no_head', label: 'no head', n: n('no_match') },
-          ]} />
+          {/* What this run found, as the portal's run page says it. */}
+          <Summary
+            total={tails.length}
+            parts={[
+              { status: 'to_confirm', label: 'found a head', n: n('matched') },
+              { status: 'cannot_tell', label: 'cannot tell', n: n('inconclusive', false) },
+              { status: 'phases_unclear', label: 'phases unclear', n: n('inconclusive', true) },
+              { status: 'no_head', label: 'no head', n: n('no_match') },
+            ]}
+          />
           {!owner && <p className="text-center text-xs text-gray-500">Only {who(view.user)}, who ran it, can settle these.</p>}
           {allDone && (
             <div className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">{allDone}</div>
@@ -186,7 +192,7 @@ export default function RunPage() {
 }
 
 /** What the run found, as one bar in the status colours and a line of counts. */
-function Summary({ parts }: { parts: { status: Status; label: string; n: number }[] }) {
+function Summary({ total, parts }: { total: number; parts: { status: Status; label: string; n: number }[] }) {
   const shown = parts.filter((p) => p.n > 0);
   return (
     <div>
@@ -196,6 +202,9 @@ function Summary({ parts }: { parts: { status: Status; label: string; n: number 
         ))}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-gray-500 dark:text-gray-400">
+        <span>
+          {total} tail{total === 1 ? '' : 's'}:
+        </span>
         {shown.map((p) => (
           <span key={p.status} className="flex items-center gap-1">
             <span className="h-2 w-2 rounded-full" style={{ background: STATUS[p.status].color }} />

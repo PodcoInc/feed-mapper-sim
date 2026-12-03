@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom';
 import { appApi } from '../api/app';
 import { sim } from '../api/client';
 import type { Site } from '../api/types';
-import { appBase } from './results';
+import { appBase, toSettle } from './results';
 
 export type SiteTab = 'map' | 'runs' | 'results';
 
 /**
  * The top of a site's pages in the app: back to the sites, the site's name, and Map · Runs ·
- * Results. Results carries how many tails wait for someone (to confirm, cannot tell, conflict).
+ * Results. Results carries how many of your tails are to settle (`toSettle`).
  */
 export function SiteHeader({ user, site, tab, badge, refresh }: { user: string; site: string; tab: SiteTab; badge?: ReactNode; refresh?: unknown }) {
   const api = useMemo(() => appApi(user), [user]);
@@ -20,8 +20,8 @@ export function SiteHeader({ user, site, tab, badge, refresh }: { user: string; 
   }, [site]);
   useEffect(() => {
     api
-      .results(site)
-      .then((r) => setWaiting(r.ends.filter((e) => e.cable_end.side === 'tail' && ['suggested', 'inconclusive', 'conflict'].includes(e.status)).length))
+      .results(site, { user })
+      .then((r) => setWaiting(toSettle(r.ends, user)))
       .catch(() => setWaiting(0));
   }, [api, site, refresh]);
 
@@ -56,7 +56,7 @@ export function SiteHeader({ user, site, tab, badge, refresh }: { user: string; 
           >
             {label}
             {k === 'results' && waiting > 0 && (
-              <span className="ml-1.5 inline-flex items-center gap-1 text-xs font-semibold text-warning-600 dark:text-warning-400" title={`${waiting} tail${waiting === 1 ? '' : 's'} to settle`}>
+              <span className="ml-1.5 inline-flex items-center gap-1 text-xs font-semibold text-warning-600 dark:text-warning-400" title={`${waiting} of your tails to settle`}>
                 <span className="h-1.5 w-1.5 rounded-full bg-warning-500" />
                 {waiting}
               </span>

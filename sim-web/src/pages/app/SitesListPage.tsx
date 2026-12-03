@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { appApi } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
+import { toSettle } from '../../app/results';
 import { useAppUser } from '../../app/UserBar';
 import { Card, ErrorBanner, Spinner } from '../../components/ui';
 
@@ -22,15 +23,13 @@ export default function SitesListPage() {
   const [standing, setStanding] = useState<Record<string, Standing>>({});
   useEffect(() => {
     for (const site of sites ?? [])
-      Promise.all([api.domain(site.external_id), api.runs(site.external_id, { user, limit: 5 })])
-        .then(async ([d, runs]) => {
-          // Your newest finished run: its tails that wait for you (a newer run outdates the older ones).
-          const last = runs.find((r) => r.state === 'done');
-          const view = last ? await api.run(site.external_id, last.id).catch(() => null) : null;
+      Promise.all([api.domain(site.external_id), api.results(site.external_id, { user })])
+        .then(([d, results]) => {
           const st: Standing = {
             installed: d.cable_ends.length,
             total: site.terminals.length,
-            toSettle: (view?.result?.ends ?? []).filter((e) => e.cable_end.side === 'tail' && e.standing === 'waiting').length,
+            // Your tails to settle, counted as the site's Results badge and the portal count them.
+            toSettle: toSettle(results.ends, user),
             running: d.active_run ? (d.active_run.user.id === user ? 'your run' : `${d.active_run.user.name ?? d.active_run.user.id}'s run`) : null,
           };
           setStanding((m) => ({ ...m, [site.external_id]: st }));

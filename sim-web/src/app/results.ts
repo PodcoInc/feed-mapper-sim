@@ -1,7 +1,18 @@
-import type { EndInfo, RunSummary, UserRef } from '../api/app';
+import type { EndInfo, ResultRow, RunSummary, UserRef } from '../api/app';
 import type { Tone } from '../components/ui';
 
 export const who = (u: UserRef | null | undefined) => (u ? (u.name ?? u.id) : '');
+
+/**
+ * A user's tails to settle (the same everywhere, as the portal counts them): tested by a run and
+ * without a confirmed result yet: to confirm, conflict, cannot tell / phases unclear, or no head not
+ * settled (Not connected ✓, or marked not right: run again). Settled + to settle + not tested = all.
+ */
+export function toSettle(rows: ResultRow[], user: string): number {
+  return rows.filter(
+    (r) => r.cable_end.side === 'tail' && r.cable_end.user?.id === user && !r.how && r.status !== 'untested' && r.status !== 'matched',
+  ).length;
+}
 
 export function endLabel(e: EndInfo): string {
   return e.name === e.external_id ? e.name : `${e.name} (${e.external_id})`;
