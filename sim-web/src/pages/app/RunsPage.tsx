@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { STANDING_LABEL } from '../../app/standing';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { appErrorText, type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
+import { type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { appBase, runShort, when, who } from '../../app/results';
 import { StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
@@ -11,6 +11,7 @@ import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
 import { SiteHeader } from '../../app/SiteHeader';
 import { useSite } from '../../app/SiteLayout';
+import { appErrorNode } from '../../app/ErrorText';
 import { useNow, useTokenRenewed } from '../../app/UserBar';
 import { Button, ErrorBanner, Spinner } from '../../components/ui';
 
@@ -28,7 +29,8 @@ export default function RunsPage() {
   const [mine, setMine] = useState(false);
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [more, setMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
+  const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<ResultRow[]>([]);
   const liveState = d.run?.run.state;
@@ -42,7 +44,7 @@ export default function RunsPage() {
         setMore(page.length === PAGE);
         setError(null);
       } catch (e) {
-        setError(appErrorText(e));
+        setError(appErrorNode(e));
       } finally {
         setBusy(false);
       }

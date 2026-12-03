@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AppError, appErrorText, type EndResult, type ResultDetail, type RunView } from '../../api/app';
+import { AppError, type EndResult, type ResultDetail, type RunView } from '../../api/app';
 import { SiteHeader } from '../../app/SiteHeader';
 import { confirmsAtOnce, saidByCard, TailCard } from '../../app/TailCard';
 import TailPage from './TailPage';
@@ -10,6 +10,7 @@ import { RunRing } from '../../app/RunRing';
 import { deviceWords, Explain } from '../../app/ExplainBox';
 import { explainFailure } from '../../app/explain';
 import { useSite } from '../../app/SiteLayout';
+import { appErrorNode } from '../../app/ErrorText';
 import { useTokenRenewed } from '../../app/UserBar';
 import { Button, ErrorBanner, Spinner } from '../../components/ui';
 
@@ -24,7 +25,8 @@ export default function RunPage() {
   const d = useSite();
   const [view, setView] = useState<RunView | null>(null);
   const [details, setDetails] = useState<Record<string, ResultDetail>>({});
-  const [error, setError] = useState<string | null>(null);
+  // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
+  const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // What Confirm all did, e.g. "Confirmed 2 · 1 needs a review".
   const [allDone, setAllDone] = useState<string | null>(null);
@@ -44,7 +46,7 @@ export default function RunPage() {
       });
       setDetails(m);
     } catch (e) {
-      setError(appErrorText(e));
+      setError(appErrorNode(e));
     }
   }, [d.api, site, runId]);
   useEffect(() => {
@@ -68,7 +70,7 @@ export default function RunPage() {
       await fn();
       await load();
     } catch (e) {
-      if (!saidByCard(e)) setError(appErrorText(e));
+      if (!saidByCard(e)) setError(appErrorNode(e));
       throw e;
     } finally {
       setBusy(null);
@@ -89,7 +91,7 @@ export default function RunPage() {
         if (err instanceof AppError && err.status === 409) {
           review += 1;
         } else {
-          setError(appErrorText(err));
+          setError(appErrorNode(err));
           break;
         }
       }

@@ -4,6 +4,7 @@ import { errorText, sim } from '../../api/client';
 import type { Site, SimDevice, VerdictKind, VerdictSummary } from '../../api/types';
 import { deviceStateLabel, runStateLabel, when } from '../../app/results';
 import { VERDICT } from '../../app/Verdicts';
+import { failureName } from '../../app/explain';
 import { Button, ErrorBanner, inputClass, Spinner } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
 import { AnswerKey } from './Workspace';
@@ -117,7 +118,7 @@ export function SiteSummary({
           )}
         </Panel>
         <Panel title="Why runs failed">
-          {stats.reasons.length === 0 ? <Empty>{stats.total ? 'No run failed.' : 'No runs yet.'}</Empty> : <Bars rows={stats.reasons.map(([r, n]) => ({ label: r, value: n, note: `${n}`, mono: true }))} />}
+          {stats.reasons.length === 0 ? <Empty>{stats.total ? 'No run failed.' : 'No runs yet.'}</Empty> : <Bars wide rows={stats.reasons.map(([r, n]) => ({ label: failureName(r === 'unknown' ? null : r), title: r, value: n, note: `${n}` }))} />}
         </Panel>
       </div>
 
@@ -330,7 +331,9 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
               by {h.user.name ?? h.user.id} · {h.tail_device_ids.length} tail device{h.tail_device_ids.length === 1 ? '' : 's'}
             </div>
             {h.state === 'failed' ? (
-              <div className="mt-1 text-error-600 dark:text-error-400">failed · {h.failure_reason ?? 'no reason given'}</div>
+              <div className="mt-1 text-error-600 dark:text-error-400" title={h.failure_reason ?? undefined}>
+                Failed: {failureName(h.failure_reason)}
+              </div>
             ) : (
               <div className="mt-1 space-y-0.5">
                 {(Object.entries(h.counts ?? {}) as [VerdictKind, number][])
@@ -352,13 +355,14 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
 }
 
 /** Horizontal bars of one measure, each labelled with its value. */
-function Bars({ rows }: { rows: { label: string; value: number; note: string; mono?: boolean }[] }) {
+/** `wide`: room for a few words as the label (why runs failed); `title`: shown on hover (a code). */
+function Bars({ rows, wide = false }: { rows: { label: string; value: number; note: string; mono?: boolean; title?: string }[]; wide?: boolean }) {
   const top = Math.max(1, ...rows.map((r) => r.value));
   return (
     <div className="space-y-2">
       {rows.map((r) => (
-        <div key={r.label} className="grid grid-cols-[8rem_minmax(0,1fr)] items-center gap-3 text-sm">
-          <span className={['truncate', r.mono ? 'font-mono text-xs' : ''].join(' ')} title={r.label}>
+        <div key={r.label} className={['grid items-center gap-3 text-sm', wide ? 'grid-cols-[14rem_minmax(0,1fr)]' : 'grid-cols-[8rem_minmax(0,1fr)]'].join(' ')}>
+          <span className={['truncate', r.mono ? 'font-mono text-xs' : ''].join(' ')} title={r.title ?? r.label}>
             {r.label}
           </span>
           <span className="flex items-center gap-2">

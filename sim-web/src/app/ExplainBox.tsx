@@ -1,14 +1,11 @@
+import { labeller } from './names';
 import type { DomainState } from '../api/app';
 import type { Explained } from './explain';
 
 /** A device in the words a field user knows it by: the cable ends it measures, else its name. */
 export function deviceWords(state: DomainState | null | undefined) {
-  return (mac: string) => {
-    const ends = (state?.cable_ends ?? []).filter((c) => c.device_id === mac).map((c) => c.name);
-    if (ends.length) return `the device on ${ends.join(' / ')}`;
-    const name = state?.devices.find((x) => x.device_id === mac)?.name;
-    return name ?? `device …${mac.slice(-5)}`;
-  };
+  // "QA-H2 on CB-2", as every page names a device (app/names.ts).
+  return labeller(state);
 }
 
 /**
@@ -24,9 +21,8 @@ export function Explain({ x, code, detail, more, tone = 'error' }: { x: Explaine
         <span className="shrink-0 font-semibold text-brand-600 dark:text-brand-300">Next</span>
         <span>{x.next}</span>
       </p>
-      {/* Only a code: a few characters, shown as they are. */}
-      {code && !more && detail == null && <div className="mt-1.5 font-mono text-[11px] text-gray-400 dark:text-gray-500">{code}</div>}
-      {(more || detail != null) && (
+      {/* The code is never printed under the words: only in Details. */}
+      {(code || more || detail != null) && (
         <details className="mt-2 text-xs text-gray-500 dark:text-gray-400">
           <summary className="cursor-pointer select-none">Details</summary>
           {code && <div className="mt-1 font-mono">{code}</div>}

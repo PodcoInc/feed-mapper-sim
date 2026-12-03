@@ -4,6 +4,7 @@ import { errorText, sim } from '../../api/client';
 import type { Site, VerdictKind, VerdictSummary } from '../../api/types';
 import { appBase, runStateLabel, when } from '../../app/results';
 import { TONE_TEXT, VERDICT, VerdictCounts } from '../../app/Verdicts';
+import { failureName } from '../../app/explain';
 import { Badge, Card, ErrorBanner, Spinner } from '../../components/ui';
 import { useSim } from '../../context/SimContext';
 
@@ -74,7 +75,12 @@ export function SiteRuns({ site }: { site: Site }) {
                   <td className="py-2 pr-4">{v.user.name ?? v.user.id}</td>
                   <td className="py-2 pr-4">
                     <Badge tone={v.state === 'done' ? 'success' : v.state === 'failed' ? 'error' : 'gray'}>{runStateLabel(v.state)}</Badge>
-                    {v.failure_reason && <span className="ml-1 text-xs text-error-600">{v.failure_reason}</span>}
+                    {v.failure_reason && (
+                      // Why, in words (as the app and the portal say it); the code on hover.
+                      <span className="ml-1.5 text-xs text-error-600 dark:text-error-400" title={v.failure_reason}>
+                        {failureName(v.failure_reason)}
+                      </span>
+                    )}
                   </td>
                   <td className="py-2 pr-4 font-mono text-xs">{v.tail_device_ids.length}</td>
                   <td className="py-2 pr-4">{v.counts ? <VerdictCounts counts={v.counts} /> : <span className="text-xs text-gray-500" title={v.unjudged}>{v.error ?? 'Not judged'}</span>}</td>

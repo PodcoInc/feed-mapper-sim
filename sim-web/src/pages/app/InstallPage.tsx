@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { appErrorText, type Assignment, type CtType, type DeviceListItem } from '../../api/app';
+import { type Assignment, type CtType, type DeviceListItem } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { SimDevice, Site, Terminal } from '../../api/types';
 import { lineOf } from '../../app/clamps';
@@ -8,6 +8,7 @@ import { chColor } from '../../app/channels';
 import { appBase } from '../../app/results';
 import { endBox } from '../../app/cableEnd';
 import { useSite } from '../../app/SiteLayout';
+import { appErrorNode } from '../../app/ErrorText';
 import { BlockedBanner, BlockedBox } from '../../app/Blocked';
 import { HeadIcon, TailIcon } from '../site/Workspace';
 import { useTokenRenewed } from '../../app/UserBar';
@@ -71,7 +72,8 @@ export default function InstallPage() {
   const [assigned, setAssigned] = useState<Assignment | null>(null);
   /** Assigned during this visit (Cancel takes it off again), not one being checked. */
   const [fresh, setFresh] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
+  const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -91,7 +93,7 @@ export default function InstallPage() {
         // The one used last, if it is still in use; else the user chooses.
         setCt((c) => c || (list.some((x) => x.model === last && x.state === 'active') ? last : ''));
       })
-      .catch((e) => setError(appErrorText(e)));
+      .catch((e) => setError(appErrorNode(e)));
     const loadAll = () => d.api.devices().then(setAll).catch(() => undefined);
     void loadAll();
     const t = window.setInterval(loadAll, 5000);
@@ -112,7 +114,7 @@ export default function InstallPage() {
         if (ce.channels[0]?.ct) setCt(ce.channels[0].ct);
         setAssigned(res);
       })
-      .catch((e) => setError(appErrorText(e)));
+      .catch((e) => setError(appErrorNode(e)));
     // Once, for the device in the address.
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -146,7 +148,7 @@ export default function InstallPage() {
       // The first device makes the domain: connect now.
       if (d.conn.kind !== 'open') d.reconnect();
     } catch (e) {
-      setError(appErrorText(e));
+      setError(appErrorNode(e));
     } finally {
       setBusy(false);
     }
@@ -181,7 +183,7 @@ export default function InstallPage() {
       }
       andThen();
     } catch (e) {
-      setError(appErrorText(e));
+      setError(appErrorNode(e));
     } finally {
       setBusy(false);
     }
@@ -593,7 +595,14 @@ function CurrentCheck({
       <div className="space-y-2">
         {state === 'refused' && reason !== 'offline' && (
           <div className="rounded-xl bg-warning-50 px-3 py-2 text-sm text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
-            {reason === 'in_run' ? 'A run is going here: the current cannot be watched now.' : `The current cannot be watched (${reason ?? 'refused'}).`}
+            {/* In words; the server's reason only on hover. */}
+            <span title={reason ?? undefined}>
+              {reason === 'in_run'
+                ? 'A run is going here: the current cannot be watched now.'
+                : reason === 'not_allowed'
+                  ? 'This device is someone else’s tail: only its owner can watch it.'
+                  : 'The current cannot be watched now: try again in a moment.'}
+            </span>
           </div>
         )}
         {state === 'stopped' && reason === 'timeout' && (

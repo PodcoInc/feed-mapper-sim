@@ -1,4 +1,5 @@
 import type { DomainState, Issue } from '../api/app';
+import { deviceLabel } from './names';
 
 /**
  * Whether this user's test can start now, worked out as the server checks it when the run is sent
@@ -17,15 +18,9 @@ export interface StartCheck {
 /** Names to say a device by: its cable ends' names and its own name. */
 type Names = (deviceId: string) => string;
 
-/** "CB-2's device (XH2)", "CB-2's device", or the device's id when nothing better is known. */
+/** "QA-H2 on CB-2" (deviceLabel), as every page names a device. */
 function namesOf(state: DomainState | null): Names {
-  return (id) => {
-    const dev = state?.devices.find((d) => d.device_id === id);
-    const ends = (state?.cable_ends ?? []).filter((c) => c.device_id === id).map((c) => c.name);
-    const name = dev?.name ?? null;
-    if (ends.length) return `${ends.join(' / ')}'s device${name ? ` (${name})` : ''}`;
-    return name ?? id;
-  };
+  return (id) => deviceLabel(state, id);
 }
 
 const chs = (i: Issue) => (i.channels?.length ? ` channel${i.channels.length === 1 ? '' : 's'} ${i.channels.join(', ')}` : '');

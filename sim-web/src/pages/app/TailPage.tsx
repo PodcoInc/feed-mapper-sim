@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { appApi, AppError, appErrorText, type CableEnd, type ChannelPair, type EndResult, type EndStatus, type ResultDetail, type ResultRow, type RunView } from '../../api/app';
+import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type EndStatus, type ResultDetail, type ResultRow, type RunView } from '../../api/app';
 import { appBase, runShort, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { StatusChip, statusOfEnd, statusOfOutcome } from '../../app/StatusChip';
 import { useSite } from '../../app/SiteLayout';
+import { appErrorNode } from '../../app/ErrorText';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { saidByCard, TailCard, Wiring } from '../../app/TailCard';
 import { useTokenRenewed } from '../../app/UserBar';
@@ -30,7 +31,8 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
   const [d, setD] = useState<ResultDetail | null>(null);
   const [run, setRun] = useState<RunView | null>(null);
   const [cableEnds, setCableEnds] = useState<CableEnd[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
+  const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -43,7 +45,7 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
       setRun(rid ? await api.run(site, rid).catch(() => null) : null);
       setError(null);
     } catch (e) {
-      setError(appErrorText(e));
+      setError(appErrorNode(e));
     }
   }, [api, site, tailId, from]);
   useEffect(() => {
@@ -74,7 +76,7 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
       if (e instanceof AppError && e.body.code === 'run_outdated') {
         setOutdatedBy(typeof e.body.newer_run_id === 'string' ? e.body.newer_run_id : '');
         void load();
-      } else if (!saidByCard(e)) setError(appErrorText(e));
+      } else if (!saidByCard(e)) setError(appErrorNode(e));
       throw e;
     } finally {
       setBusy(null);
@@ -173,7 +175,13 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
                     </span>
                   )}
                 </div>
-                <Pair row={row} d={d} cableEnds={cableEnds} />
+                <Pair row={row} d={d} cableEnds={cableEnds} rejectedHead={run?.result?.ends.find((x) => x.cable_end.id === tailId)?.matched_end?.name ?? null} />
+                {/* Marked not right: what to do next is a new run, from the site. */}
+                {row.rejected && row.status === 'no_match' && !row.how && (
+                  <Link to={base} className="mt-2 inline-block rounded-full bg-brand-500 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-600">
+                    Run again ›
+                  </Link>
+                )}
               </div>
               )}
             </>
@@ -207,7 +215,8 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
 }
 
 /** The tail and what it stands with, drawn: head ━ tail, or no head. */
-function Pair({ row, d, cableEnds }: { row: ResultRow; d: ResultDetail; cableEnds: CableEnd[] }) {
+/** `rejectedHead`: the head its latest run found, which its owner marked not right. */
+function Pair({ row, d, cableEnds, rejectedHead }: { row: ResultRow; d: ResultDetail; cableEnds: CableEnd[]; rejectedHead?: string | null }) {
   const head = d.confirmed ? d.confirmed.matched_end : row.matched_end;
   const pairs = d.confirmed?.channel_map?.map((p) => [p.head.channel, p.tail.channel]) ?? row.channel_pairs ?? null;
   // The currents and scores of the run the result was taken from, carried by the result.
@@ -222,7 +231,11 @@ function Pair({ row, d, cableEnds }: { row: ResultRow; d: ResultDetail; cableEnd
     suggested: 'A run found this head; it waits to be confirmed.',
     conflict: 'Another tail is on the same head channel.',
     inconclusive: 'The run could not tell which head: settle it from your latest run, or run the test again from the site.',
-    no_match: row.how ? `Confirmed not connected by ${who(row.decided_by)}.` : 'No head carries the same current.',
+    no_match: row.how
+      ? `Confirmed not connected by ${who(row.decided_by)}.`
+      : row.rejected
+        ? `You marked ${rejectedHead ?? 'the head the run found'} not right. Check the clamps, then run mapping again.`
+        : 'No head carries the same current.',
     untested: 'No run has tested this tail yet.',
   };
   return (

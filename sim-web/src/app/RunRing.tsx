@@ -1,6 +1,9 @@
 import type { DeviceProgress, RunProgress, RunSummary } from '../api/app';
 import { PHASE_COLOR, PHASES } from './phases';
 import { useNow } from './UserBar';
+import { deviceLabel } from './names';
+import { runProblem } from './explain';
+import { useSite } from './SiteLayout';
 
 const ORDER: RunSummary['state'][] = ['queued', 'preparing', 'capturing', 'uploading', 'matching', 'done'];
 const R = 44;
@@ -14,6 +17,8 @@ const SEG = LEN / 4 - GAP;
  * and one row per device with what it is doing (red with the reason when it has a problem).
  */
 export function RunRing({ run, progress }: { run: RunSummary; progress: RunProgress | null }) {
+  // The site's state: names each device "QA-H2 on CB-2".
+  const { state } = useSite();
   const now = useNow(100);
   const at = ORDER.indexOf(run.state);
   const cap = progress?.capture;
@@ -96,7 +101,7 @@ export function RunRing({ run, progress }: { run: RunSummary; progress: RunProgr
       {progress && progress.devices.length > 0 && (
         <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white px-3 dark:divide-gray-800 dark:border-gray-800 dark:bg-gray-900">
           {progress.devices.map((d) => (
-            <DeviceRow key={d.device_id} d={d} />
+            <DeviceRow key={d.device_id} d={d} label={deviceLabel(state, d.device_id, d.name)} />
           ))}
         </div>
       )}
@@ -104,7 +109,10 @@ export function RunRing({ run, progress }: { run: RunSummary; progress: RunProgr
   );
 }
 
-function DeviceRow({ d }: { d: DeviceProgress }) {
+/** A device getting ready, in words ("sent" → "getting ready"). */
+const PREPARE_WORDS: Record<string, string> = { sent: 'getting ready', retrying: 'getting ready, asked again', pending: 'waiting' };
+
+function DeviceRow({ d, label }: { d: DeviceProgress; label: string }) {
   const bad = d.problem || [d.prepare, d.capture, d.upload].includes('failed');
   const what: { t: string; c: string; color?: string } =
     d.upload === 'done'
@@ -117,13 +125,15 @@ function DeviceRow({ d }: { d: DeviceProgress }) {
             ? { t: '⬆ waiting to upload', c: 'text-gray-500' }
             : d.prepare === 'ok'
               ? { t: '✓ ready', c: 'text-gray-500' }
-              : { t: `⏳ ${d.prepare}`, c: '', color: PHASE_COLOR.preparing };
+              : { t: `⏳ ${PREPARE_WORDS[d.prepare] ?? 'getting ready'}`, c: '', color: PHASE_COLOR.preparing };
   return (
     <div className="flex items-center gap-2 py-2 text-sm">
       <span className={['h-2 w-2 rounded-full', bad ? 'bg-error-500' : 'bg-success-500'].join(' ')} />
-      <span className="truncate">{d.name ?? d.device_id}</span>
+      <span className="truncate" title={d.device_id}>
+        {label}
+      </span>
       <span className="text-xs text-gray-400">{d.side}</span>
-      <span className={['ml-auto text-xs', bad ? 'text-error-600 dark:text-error-400' : what.c].join(' ')} style={!bad && what.color ? { color: what.color } : undefined}>{bad ? `✕ ${d.problem ?? 'failed'}` : what.t}</span>
+      <span className={['ml-auto text-xs', bad ? 'text-error-600 dark:text-error-400' : what.c].join(' ')} style={!bad && what.color ? { color: what.color } : undefined}>{bad ? <span title={d.problem ?? undefined}>✕ {runProblem(d.problem)}</span> : what.t}</span>
     </div>
   );
 }

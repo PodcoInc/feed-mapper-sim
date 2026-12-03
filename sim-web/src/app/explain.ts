@@ -76,12 +76,73 @@ function failure(reason: string | null | undefined, detail: Detail, name: (id: s
       };
     case 'upload_timeout':
       return { title: `The recording of ${list(devs('missing'))} did not arrive`, why: 'The upload took too long.', next: CHECK_DEVICE };
+    case 'not_ready': {
+      // Its turn came and a device it needs was offline (or the site had no head any more).
+      const blocking = ((d.readiness as { blocking?: { kind: string; device_id?: string }[] } | undefined)?.blocking ?? []) as { kind: string; device_id?: string }[];
+      const off = blocking.filter((b) => b.kind === 'device_offline' && b.device_id).map((b) => name(b.device_id!));
+      if (blocking.some((b) => b.kind === 'no_heads')) return { title: 'The site had no head device when the run’s turn came', next: `Install a head, ${RUN_AGAIN}` };
+      return { title: `${off.length ? list(off) : 'A device'} was offline when the run’s turn came`, why: 'The run waited in the queue; by its turn a device it needs had gone.', next: CHECK_DEVICE };
+    }
+    case 'queue_timeout':
+      return { title: 'The run waited too long in the queue', why: 'Other runs on this site kept the devices busy.', next: 'Run mapping again when the site is free.' };
     case 'server_restart':
       return { title: 'The server restarted during the run', next: 'Run mapping again.' };
     case 'internal':
       return { title: 'Something went wrong on the server', next: 'Run mapping again. If it keeps happening, report the run.' };
     default:
       return { title: 'The run failed', next: 'Run mapping again. If it keeps happening, report the run.' };
+  }
+}
+
+/**
+ * A failure's short name with no device in it, for lists and charts that group runs by why they
+ * failed ("A device did not start recording"); the code stays for a title on hover.
+ */
+export function failureName(reason: string | null | undefined): string {
+  switch (reason) {
+    case 'device_offline':
+      return 'A device did not answer';
+    case 'missing_start':
+      return 'A device did not start recording';
+    case 'device_failed':
+      return 'A device stopped with an error';
+    case 'prepare_failed':
+      return 'A device could not get ready';
+    case 'start_spread':
+      return 'The devices did not start together';
+    case 'upload_timeout':
+      return 'A recording did not arrive';
+    case 'not_ready':
+      return 'A device was offline at its turn';
+    case 'queue_timeout':
+      return 'Waited too long in the queue';
+    case 'server_restart':
+      return 'The server restarted';
+    case 'internal':
+      return 'Something went wrong on the server';
+    default:
+      return reason ? 'Failed' : 'Failed, no reason given';
+  }
+}
+
+/**
+ * A device's problem in a run's progress (`devices[].problem`), in a few words for its row: the
+ * code stays for a title on hover.
+ */
+export function runProblem(code: string | null | undefined): string {
+  switch (code) {
+    case 'prepare_timeout':
+      return 'no answer while getting ready';
+    case 'prepare_failed':
+      return 'could not get ready';
+    case 'start_timeout':
+      return 'did not start in time';
+    case 'start_failed':
+      return 'could not start recording';
+    case 'upload_retry':
+      return 'sending its recording again';
+    default:
+      return 'failed';
   }
 }
 

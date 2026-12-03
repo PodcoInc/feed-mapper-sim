@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { appApi, appErrorText, type CableEnd, type DeviceView, type EndStatus, type ResultRow } from '../../api/app';
+import { appApi, type CableEnd, type DeviceView, type EndStatus, type ResultRow } from '../../api/app';
 import { CableEndCard, CableLines, ColumnTitle, EndPill, EndWire, fillPairs, LineLegend, linkedChannels, measureBoard, OwnerTag } from '../../app/CableEndCard';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { useSite } from '../../app/SiteLayout';
+import { appErrorNode } from '../../app/ErrorText';
 import { appBase, runShort, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { STATUS, STATUS_ORDER, StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
@@ -31,7 +32,8 @@ export default function ResultsPage() {
   const [mine, setMine] = useState(false);
   const [list, setList] = useState<ResultRow[] | null>(null);
   const [cableEnds, setCableEnds] = useState<CableEnd[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
+  const [error, setError] = useState<ReactNode>(null);
   const [only, setOnly] = useState<Status | null>(null);
   // The tail picked on the board or in the list: its block opened and lit.
   const [picked, setPicked] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export default function ResultsPage() {
       setList((await api.results(site, { user: mine ? user : undefined })).ends);
       setError(null);
     } catch (e) {
-      setError(appErrorText(e));
+      setError(appErrorNode(e));
     }
   }, [api, site, user, mine]);
   useEffect(() => {
@@ -303,10 +305,16 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
                   : r.status === 'suggested'
                     ? 'Not confirmed yet'
                     : notRight
-                      ? 'Check the clamps, then run mapping again'
+                      ? 'You marked its head not right: check the clamps, then run mapping again.'
                       : ''}
               </span>
               <StatusChip status={st} detail={notRight ? 'not right' : r.how && r.how !== 'confirmed' ? r.how : undefined} className="ml-auto shrink-0 !px-2 !py-0 text-[10.5px]" />
+              {notRight && r.cable_end.user?.id === user && (
+                // What to do next: a new run, from the site.
+                <Link to={base} onClick={(e) => e.stopPropagation()} className="shrink-0 rounded-full bg-brand-500 px-2.5 py-0.5 font-semibold text-white">
+                  Run again ›
+                </Link>
+              )}
               {waits && (
                 <Link
                   to={`${base}/tails/${r.cable_end.id}?run=${r.run_id}`}

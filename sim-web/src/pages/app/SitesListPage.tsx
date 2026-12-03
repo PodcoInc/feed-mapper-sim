@@ -56,7 +56,7 @@ export default function SitesListPage() {
       {sites?.length === 0 && (
         <Card>
           <p className="text-sm text-gray-500">
-            You are not a member of any site. Add {user} to a site in the simulator (Sites → a site → Settings), then sign in again.
+            No sites yet: create one in Simulator → Sites.
           </p>
         </Card>
       )}

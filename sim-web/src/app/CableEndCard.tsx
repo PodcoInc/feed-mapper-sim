@@ -6,6 +6,7 @@ import { type Status, STATUS, StatusChip } from './StatusChip';
 import { WatchTag } from './WatchTag';
 import { noteClass, readingOf } from './reading';
 import { useNow } from './UserBar';
+import { issueSentence } from './startCheck';
 
 /**
  * A cable end as a card, the same on the app's Map and Results: its icon and name, a status chip and
@@ -79,7 +80,8 @@ export function CableEndCard({
       type={onClick ? 'button' : undefined}
       data-end={id}
       onClick={onClick}
-      title={issues.map((w) => `${w.kind}${w.channels ? ` ch${w.channels.join(',')}` : ''}`).join('\n') || undefined}
+      // Its warnings in words (as the Run button's line says them), on hover.
+      title={issues.map((w) => issueSentence(w, () => name)).join('\n') || undefined}
       className={`${look} ${endBox(side)}`}
     >
       <div className="flex items-center gap-1.5 px-2.5 pt-1.5">

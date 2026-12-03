@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AppError, appErrorText, type CableEnd, type DeviceView, type Issue, type ResultRow } from '../../api/app';
+import { AppError, type CableEnd, type DeviceView, type Issue, type ResultRow } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
 import { appBase } from '../../app/results';
 import { useSite } from '../../app/SiteLayout';
+import { appErrorNode } from '../../app/ErrorText';
 import type { Blocked, Conn } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
 import { statusOfEnd } from '../../app/StatusChip';
-import { notReadySentences, startCheck } from '../../app/startCheck';
+import { issueSentence, notReadySentences, startCheck } from '../../app/startCheck';
 import { BlockedBox } from '../../app/Blocked';
 import { CableEndCard, CableLines, ColumnTitle, fillPairs, LineLegend, linkedChannels, measureBoard } from '../../app/CableEndCard';
 
@@ -26,7 +27,8 @@ export default function SitePage() {
   const d = useSite();
   const [siteRec, setSiteRec] = useState<Site | null>(null);
   const [results, setResults] = useState<ResultRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
+  const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState<'all' | 'in' | 'out'>('all');
   const base = appBase(user, site);
@@ -75,7 +77,7 @@ export default function SitePage() {
       d.setRun({ run: r, progress: null });
       navigate(`${base}/runs/${encodeURIComponent(r.id)}`);
     } catch (e) {
-      setError(e instanceof AppError && e.body.code === 'not_ready' && e.body.readiness ? notReadySentences(e.body.readiness, state).join(' ') : appErrorText(e));
+      setError(e instanceof AppError && e.body.code === 'not_ready' && e.body.readiness ? notReadySentences(e.body.readiness, state).join(' ') : appErrorNode(e));
     } finally {
       setBusy(false);
     }
@@ -320,8 +322,9 @@ function GeneralWarnings({ warnings }: { warnings: Issue[] }) {
   return (
     <div className="mt-3 flex flex-wrap gap-1.5">
       {general.map((w, i) => (
-        <Badge key={i} tone="warning">
-          {w.kind}
+        // In words, as the Run button's line says them; the code on hover.
+        <Badge key={i} tone="warning" title={w.kind}>
+          {issueSentence(w, (id) => id)}
         </Badge>
       ))}
     </div>

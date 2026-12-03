@@ -3,6 +3,7 @@
 
 import { csrfHeaders, wsUrl } from './client';
 import { notReadySentences } from '../app/startCheck';
+import { errorSentence } from '../app/errorWords';
 
 export interface UserRef {
   id: string;
@@ -412,19 +413,25 @@ export function appApi(user: string) {
 
 export type AppApi = ReturnType<typeof appApi>;
 
-/** One line for an error: the code, the message and every problem or blocker. */
+/**
+ * A refused call in one plain sentence with what to do next (app/errorWords.ts); a refused start
+ * says why device by device. The code and the server's own words are in appErrorDetails.
+ */
 export function appErrorText(e: unknown): string {
-  if (!(e instanceof AppError)) return e instanceof Error ? e.message : String(e);
+  if (!(e instanceof AppError)) return 'Something went wrong: try again.';
   const b = e.body;
   // A refused start says why in plain words, as the Map does before the tap.
   if (b.code === 'not_ready' && b.readiness) return notReadySentences(b.readiness, null).join(' ');
-  // Signed out or no server: say so in words, not as a code.
-  if (e.status === 401) return 'Signed out: get a new token to go on.';
-  if (e.status === 0) return 'Cannot reach the server: check the connection and try again.';
-  if (e.status >= 500) return 'The server had a problem: try again in a moment.';
-  const parts = [b.message];
-  for (const p of b.problems ?? []) parts.push(`${p.device_id ? `${p.device_id}` : ''}${p.channel ? ` ch${p.channel}` : ''}${p.device_id || p.channel ? ': ' : ''}${p.message}`);
+  return errorSentence(e.status, b.code, b.message ?? '');
+}
+
+/** The code, the server's message and every problem, for Details (not for the sentence). */
+export function appErrorDetails(e: unknown): string {
+  if (!(e instanceof AppError)) return e instanceof Error ? e.message : String(e);
+  const b = e.body;
+  const parts = [`${e.status || 'no answer'} ${b.code}: ${b.message}`];
+  for (const p of b.problems ?? []) parts.push(`${p.code}${p.device_id ? ` (${p.device_id})` : ''}${p.channel ? ` ch${p.channel}` : ''}: ${p.message}`);
   for (const p of b.readiness?.blocking ?? []) parts.push(`blocking ${p.kind}${p.device_id ? ` ${p.device_id}` : ''}${p.channels ? ` ch${p.channels.join(',')}` : ''}`);
   for (const p of b.readiness?.warnings ?? []) parts.push(`warning ${p.kind}${p.device_id ? ` ${p.device_id}` : ''}${p.channels ? ` ch${p.channels.join(',')}` : ''}`);
-  return parts.join(' · ');
+  return parts.join('\n');
 }
