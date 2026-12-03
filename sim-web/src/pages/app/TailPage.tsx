@@ -183,7 +183,11 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
               A later run disagrees: {d.disagreements.map((x) => `${who(x.run.user)}'s run suggests ${x.suggests.name}`).join(', ')}
             </p>
           )}
-          {d.config_changed && <p className="text-xs text-warning-600 dark:text-warning-400">The devices or channels changed since that run.</p>}
+          {d.config_changed && (
+            <p className="text-xs text-warning-600 dark:text-warning-400">
+              The device or its channels changed since this result: run mapping again to check its phases.
+            </p>
+          )}
 
 
         </div>
