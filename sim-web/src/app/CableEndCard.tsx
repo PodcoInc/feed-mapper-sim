@@ -2,9 +2,9 @@ import type { CableEnd, DeviceView, Issue } from '../api/app';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
 import { chColor } from './channels';
-import { type Status, StatusChip } from './StatusChip';
+import { type Status, STATUS, StatusChip } from './StatusChip';
 import { WatchTag } from './WatchTag';
-import { GoneChip, LegendLink, LineBadge, lineColor, lineDash, StateWire, type LineKey } from './lineStates';
+import { GoneChip, LegendLink, LineBadge, lineDash, StateWire, strokeOf, type LineKey } from './lineStates';
 import { noteClass, readingOf } from './reading';
 import { useNow } from './UserBar';
 import { issueSentence } from './startCheck';
@@ -251,7 +251,7 @@ export function OwnerTag({ end, user }: { end?: Pick<CableEnd, 'side' | 'user'>;
 export function LineLegend() {
   const line = (k: LineKey) => (
     <svg viewBox="0 0 36 16" className="h-4 w-9 shrink-0" aria-hidden>
-      <line x1="0" y1="8" x2="36" y2="8" stroke={lineColor(k)} strokeWidth={2.2} strokeDasharray={lineDash(k === 'cannot_tell' ? 'dashed' : 'solid')} />
+      <line x1="0" y1="8" x2="36" y2="8" stroke={k === 'conflict' ? STATUS.conflict.color : chColor(1)} strokeWidth={2.2} strokeDasharray={lineDash(k === 'cannot_tell' ? 'dashed' : 'solid')} />
       <LineBadge k={k} cx={18} cy={8} r={6.5} />
     </svg>
   );
@@ -260,9 +260,8 @@ export function LineLegend() {
       <span className="inline-flex items-center gap-1">{line('matched')} matched</span>
       <span className="inline-flex items-center gap-1">{line('to_confirm')} to confirm</span>
       <span className="inline-flex items-center gap-1">{line('conflict')} conflict</span>
-      {/* The channels' colours are on the cards' ports. */}
       <span className="inline-flex items-center gap-1">
-        ports:
+        line colour:
         {[1, 2, 3].map((c) => (
           <span key={c} className="inline-flex items-center gap-0.5">
             <span className="h-2 w-2 rounded-full" style={{ background: chColor(c) }} />
@@ -312,11 +311,12 @@ export const lineKeyOf = (status: Status): LineKey | null =>
 
 /**
  * The short line between a head and a tail in a line of text (head left, tail right, as on the board):
- * in its state's colour with its badge; dashed when the run could not tell, dotted when there is no head.
+ * in its (first) channel's colour with the state's badge; dashed when the run could not tell, dotted when
+ * there is no head.
  */
-export function EndWire({ status, className = 'w-5' }: { status: Status; className?: string }) {
+export function EndWire({ status, ch, className = 'w-5' }: { status: Status; ch?: number | null; className?: string }) {
   const k = lineKeyOf(status);
-  return <StateWire k={k} shape={!k ? 'none' : status === 'cannot_tell' || status === 'phases_unclear' ? 'dashed' : 'solid'} className={className} />;
+  return <StateWire k={k} ch={ch} shape={!k ? 'none' : status === 'cannot_tell' || status === 'phases_unclear' ? 'dashed' : 'solid'} className={className} />;
 }
 
 /** Where the cards and their channel rows are on a board, measured: `end id` and `end id|channel`. */
@@ -332,15 +332,16 @@ export function measureBoard(b: HTMLElement): Map<string, DOMRect> {
 
 /**
  * The lines of one cable between a head card and a tail card: one a channel pair, from the head's
- * channel row to the tail's, in the colour of how it stands (the channels' colours are on the ports),
- * with one badge in their middle. Without its channel pairs, one line card to card.
+ * channel row to the tail's, in the head channel's colour (a conflict red, phases unclear orange, as
+ * before), dashed when the run could not tell, with
+ * the state's badge in their middle. Without its channel pairs (several channels, which goes where
+ * unknown), one line card to card: orange dashed when the run could not tell, else neutral grey.
  */
 export function CableLines({ at, head, tail, pairs, status }: { at: Map<string, DOMRect>; head: string; tail: string; pairs: number[][] | null; status: Status }) {
   const h = at.get(head);
   const t = at.get(tail);
   if (!h || !t) return null;
   const k = lineKeyOf(status);
-  const stroke = lineColor(k);
   const dash = lineDash(status === 'cannot_tell' || status === 'phases_unclear' ? 'dashed' : 'solid');
   const path = (y1: number, y2: number, x1 = h.right, x2 = t.left) => `M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`;
   const rows = (pairs ?? []).map(([hc, tc]) => ({ hc, a: at.get(`${head}|${hc}`), b: at.get(`${tail}|${tc}`) }));
@@ -349,7 +350,7 @@ export function CableLines({ at, head, tail, pairs, status }: { at: Map<string, 
     const y2 = t.top + t.height / 2;
     return (
       <>
-        <path d={path(y1, y2)} fill="none" stroke={stroke} strokeWidth={2.5} strokeDasharray={dash} />
+        <path d={path(y1, y2)} fill="none" stroke={k === 'cannot_tell' || k === 'phases_unclear' ? STATUS.cannot_tell.color : 'var(--color-gray-400)'} strokeWidth={2.5} strokeDasharray={dash} />
         {k && <LineBadge k={k} cx={(h.right + t.left) / 2} cy={(y1 + y2) / 2} r={8} />}
       </>
     );
@@ -360,7 +361,7 @@ export function CableLines({ at, head, tail, pairs, status }: { at: Map<string, 
   return (
     <>
       {ends.map((e, i) => (
-        <path key={rows[i].hc} d={path(e.y1, e.y2, e.x1, e.x2)} fill="none" stroke={stroke} strokeWidth={2.2} strokeDasharray={dash} />
+        <path key={rows[i].hc} d={path(e.y1, e.y2, e.x1, e.x2)} fill="none" stroke={k === 'conflict' ? STATUS.conflict.color : strokeOf(k, rows[i].hc)} strokeWidth={2.2} strokeDasharray={dash} />
       ))}
       {k && <LineBadge k={k} cx={cx} cy={cy} r={8} />}
     </>

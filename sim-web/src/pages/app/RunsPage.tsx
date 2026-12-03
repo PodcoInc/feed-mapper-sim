@@ -5,7 +5,7 @@ import { ChannelPairs } from '../../app/ChannelPairs';
 import { appBase, runShort, when, who } from '../../app/results';
 import { StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
 import { EndPill } from '../../app/CableEndCard';
-import { GoneChip, goneKey, LINE, lineOfEnd, StateWire, type LineKey, type LineShape } from '../../app/lineStates';
+import { GoneChip, goneKey, LINE, lineOfEnd, StateWire, type LineKey, type LineLook } from '../../app/lineStates';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
@@ -160,7 +160,7 @@ interface Line {
   /** Where the tail stands: a status (with who), or where a run's answer went once it no longer counts. */
   now: { status: Status; detail?: string } | { gone: LineKey; title?: string };
   /** Its line as it stands now. */
-  wire: { key: LineKey | null; shape: LineShape };
+  wire: LineLook;
 }
 
 function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user: string): Line {
@@ -214,8 +214,8 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user:
       now = { gone: 'no_head' };
   }
   // Settled: as it was settled (the results say whether to a head); else as the run left it.
-  const l = settled ? (row?.matched_end ? { key: 'matched' as const, shape: 'solid' as const } : { key: null, shape: 'none' as const }) : lineOfEnd(e);
-  return { e, found, now, wire: conflict && l.key === 'to_confirm' ? { key: 'conflict', shape: l.shape } : l };
+  const l: LineLook = settled ? (row?.matched_end ? { key: 'matched', shape: 'solid' } : { key: null, shape: 'none' }) : lineOfEnd(e);
+  return { e, found, now, wire: conflict && l.key === 'to_confirm' ? { ...l, key: 'conflict' } : l };
 }
 
 
@@ -373,7 +373,7 @@ function RunCard({
                       <EndPill side="head" name={l.found.text} unsure={l.found.kind === 'pick'} />
                     </span>
                   )}
-                  <StateWire k={l.found.kind === 'none' ? null : l.wire.key} shape={l.found.kind === 'none' ? 'none' : l.wire.shape} className="min-w-6 flex-1" />
+                  <StateWire k={l.found.kind === 'none' ? null : l.wire.key} shape={l.found.kind === 'none' ? 'none' : l.wire.shape} ch={l.found.pairs?.[0]?.[0]} phases={!!l.wire.phases} className="min-w-6 flex-1" />
                 </span>
                 <EndPill side="tail" name={l.e.cable_end.name} />
                 {l.found.pairs && <ChannelPairs pairs={l.found.pairs} />}

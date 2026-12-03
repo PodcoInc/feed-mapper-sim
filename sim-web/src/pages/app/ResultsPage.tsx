@@ -295,7 +295,7 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
                           : 'no head'}
                   </span>
                 )}
-                <EndWire status={st} className="min-w-3 flex-1" />
+                <EndWire status={st} ch={r.channel_pairs?.[0]?.[0]} className="min-w-3 flex-1" />
               </span>
               <EndPill side="tail" name={r.cable_end.name} />
               <span className="ml-auto" />

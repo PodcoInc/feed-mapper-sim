@@ -11,7 +11,7 @@ import { waitingInConflict, when, who } from './results';
 import { Explain } from './ExplainBox';
 import { explainReason } from './explain';
 import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
-import { GoneChip, goneKey, LINE, LineBadge, lineColor, lineDash, lineOfEnd, type LineKey, type LineShape } from './lineStates';
+import { GoneChip, goneKey, LINE, LineBadge, lineDash, lineOfEnd, strokeOf, type LineKey, type LineLook, type LineShape } from './lineStates';
 
 /** What a person can give as how they know, when they decide or replace (the server keeps it as the note). */
 const BASES = { heads: ['Seen on site', 'CT labels', 'Asked the electrician'], phases: ['Phase marks', 'Seen on site'] };
@@ -274,6 +274,7 @@ export function TailCard({
         tail={e.cable_end.name}
         channels={miniChs}
         k={miniHeads.length ? line.key : null}
+        phases={!!line.phases}
         shape={miniHeads.length ? line.shape : 'none'}
         gone={gone}
       />
@@ -375,7 +376,7 @@ export function TailCard({
           pairs={drawn}
           amps={amps}
           dashed={!settled && e.outcome !== 'matched'}
-          line={drawn ? { key: line.key, shape: line.shape } : undefined}
+          line={drawn ? line : undefined}
           gone={gone}
           editable={false}
           onChange={setPairs}
@@ -528,8 +529,8 @@ function PhasePicker({ pairs, onChange }: { pairs: number[][]; onChange: (p: num
 
 /**
  * The list's small drawing: the head (or each head it could not tell apart, or "no head") and the
- * tail as cable ends, a dot per channel, and the line between them in its state's colour and shape
- * with its badge in the middle (a dotted grey stub for no head). `gone`: no longer counts, the ends
+ * tail as cable ends, a dot per channel, and a line per channel in its colour, in the state's shape,
+ * with the state's badge in the middle (a dotted grey stub for no head). `gone`: no longer counts, the ends
  * drawn as dashed grey cards.
  */
 function MiniWiring({
@@ -539,6 +540,7 @@ function MiniWiring({
   k,
   shape,
   gone,
+  phases = false,
 }: {
   heads: string[];
   tail: string;
@@ -546,6 +548,8 @@ function MiniWiring({
   k: LineKey | null;
   shape: LineShape;
   gone: boolean;
+  /** The run's answer was phases unclear: orange, live or not. */
+  phases?: boolean;
 }) {
   const chs = channels.length ? channels : [1];
   const dots = (right = false) => (
@@ -556,7 +560,6 @@ function MiniWiring({
     </div>
   );
   const box = (side: 'head' | 'tail') => (gone ? goneBox(side) : endBox(side));
-  const color = lineColor(k);
   const many = heads.length > 1;
   return (
     <div className="mt-1.5 flex items-stretch">
@@ -578,7 +581,7 @@ function MiniWiring({
           <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
             {heads.map((h, i) => {
               const y = ((i + 0.5) / heads.length) * 100;
-              return <path key={h} d={`M0,${y} C50,${y} 50,50 100,50`} fill="none" stroke={color} strokeWidth={2} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />;
+              return <path key={h} d={`M0,${y} C50,${y} 50,50 100,50`} fill="none" stroke={strokeOf(k, chs[0], phases)} strokeWidth={2} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />;
             })}
           </svg>
         ) : (
@@ -586,7 +589,7 @@ function MiniWiring({
             <span
               key={c}
               className="block border-t-2"
-              style={{ borderColor: color, borderStyle: shape === 'solid' ? 'solid' : shape === 'dashed' ? 'dashed' : 'dotted' }}
+              style={{ borderColor: shape === 'none' ? 'var(--color-gray-400)' : strokeOf(k, c, phases), borderStyle: shape === 'solid' ? 'solid' : shape === 'dashed' ? 'dashed' : 'dotted' }}
             />
           ))
         )}
@@ -649,10 +652,10 @@ export function Wiring({
   /** Head channels whose line differs from what it is compared with: a "!" on the line. */
   flags?: number[];
   /**
-   * How the pair stands now: its lines in the state's colour and shape, with one badge in their
-   * middle. Without it (matching phases: a tool, not a state) each line is in its head channel's colour.
+   * How the pair stands now: its lines (each in its head channel's colour) in the state's shape, with
+   * one badge in their middle. Without it (matching phases: a tool, not a state): no badge.
    */
-  line?: { key: LineKey | null; shape: LineShape };
+  line?: LineLook;
   /** No longer counts: head and tail drawn as dashed grey cards. */
   gone?: boolean;
 }) {
@@ -747,7 +750,7 @@ export function Wiring({
                   <path
                     d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`}
                     fill="none"
-                    stroke={line ? lineColor(line.key) : chColor(h)}
+                    stroke={line ? strokeOf(line.key, h, line.phases) : chColor(h)}
                     strokeWidth={2.5}
                     strokeDasharray={line ? lineDash(line.shape) : dashed ? '5 4' : undefined}
                   />

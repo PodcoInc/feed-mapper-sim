@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { EndResult, ResultDetail, ResultRow } from '../api/app';
+import { chColor } from './channels';
 import { waitingInConflict } from './results';
 import { STATUS, StatusChip, type Status } from './StatusChip';
 
 /**
  * How a line between a head and a tail stands now, the same on every page of the app (and as the
- * portal's run graph says it):
- * - its colour: green in force, blue to confirm, red conflict, orange cannot tell / phases unclear,
- *   grey once it no longer counts (a newer run, replaced later, cleared, not right);
- * - its shape: solid for one head found, dashed for heads it could not tell apart, none for no head;
- * - a round badge in its middle: filled with a white mark while it counts, white with a grey ring
- *   once it no longer does.
+ * portal's run graph says it). The line keeps its channel's colour (phases unclear: orange, the
+ * channels' pairing is not known); the state is in:
+ * - a round badge in its middle, in the state's colour: green in force, blue to confirm, red
+ *   conflict, orange cannot tell / phases unclear, filled with a white mark; once it no longer counts
+ *   (a newer run, replaced later, cleared, not right), white with a grey ring and a grey mark;
+ * - its shape: solid for one head found, dashed for heads it could not tell apart, none for no head
+ *   (grey states keep the run's shape).
  */
 export type LineKey = 'matched' | 'to_confirm' | 'conflict' | 'cannot_tell' | 'phases_unclear' | 'newer_run' | 'replaced' | 'cleared' | 'not_right' | 'no_head';
 export type LineShape = 'solid' | 'dashed' | 'none';
@@ -52,28 +54,34 @@ export const LINE_STATES: LineState[] = [
 export const LINE: Record<LineKey, LineState> = Object.fromEntries(LINE_STATES.map((s) => [s.key, s])) as never;
 
 /** The line of a run's answer for a tail, as it stands now: `key` null when it has none to show. */
-export function lineOfEnd(e: EndResult, detail?: ResultDetail | null): { key: LineKey | null; shape: LineShape } {
+/** A line as drawn: its state, its shape, and whether the run's answer was phases unclear (orange, live or not). */
+export type LineLook = { key: LineKey | null; shape: LineShape; phases?: boolean };
+
+export function lineOfEnd(e: EndResult, detail?: ResultDetail | null): LineLook {
   const settled = e.standing === 'confirmed' || e.standing === 'decided';
   // Settled: as it was settled (a head, or not connected); otherwise as the run left it.
   const head = settled ? (detail?.confirmed ? !!detail.confirmed.matched_end : e.outcome === 'matched') : e.outcome === 'matched';
   const shape: LineShape = head ? 'solid' : !settled && e.outcome === 'inconclusive' ? 'dashed' : 'none';
   if (shape === 'none') return { key: null, shape };
+  // The line's colour comes from the run's answer: phases unclear stays orange once it no longer counts.
+  const phases = !settled && e.outcome === 'inconclusive' && e.reason === 'channel_ambiguous';
+  const look = (key: LineKey): LineLook => ({ key, shape, phases });
   switch (e.standing) {
     case 'confirmed':
     case 'decided':
-      return { key: 'matched', shape };
+      return look('matched');
     case 'outdated':
-      return { key: 'newer_run', shape };
+      return look('newer_run');
     case 'replaced':
-      return { key: 'replaced', shape };
+      return look('replaced');
     case 'cleared':
-      return { key: 'cleared', shape };
+      return look('cleared');
     case 'rejected':
-      return { key: 'not_right', shape };
+      return look('not_right');
     default:
-      if (waitingInConflict(e.standing, detail)) return { key: 'conflict', shape };
-      if (e.outcome === 'matched') return { key: 'to_confirm', shape };
-      return { key: e.reason === 'channel_ambiguous' ? 'phases_unclear' : 'cannot_tell', shape };
+      if (waitingInConflict(e.standing, detail)) return look('conflict');
+      if (e.outcome === 'matched') return look('to_confirm');
+      return look(e.reason === 'channel_ambiguous' ? 'phases_unclear' : 'cannot_tell');
   }
 }
 
@@ -97,7 +105,15 @@ export function goneKeyOfRow(r: ResultRow): LineKey | null {
   return null;
 }
 
-export const lineColor = (key: LineKey | null) => (key ? LINE[key].color : GREY);
+/** A short line's colour: its (first) channel's, or neutral grey without one or without a head. */
+export const wireColor = (ch?: number | null) => (ch ? chColor(ch) : GREY);
+
+/**
+ * A line's stroke, from the run's answer: its channel's colour, except phases unclear, orange (which
+ * channel goes where is not known), live or not: `phases` says the run's answer was phases unclear.
+ */
+export const strokeOf = (k: LineKey | null | undefined, ch?: number | null, phases = false) =>
+  k === 'phases_unclear' || phases ? LINE.phases_unclear.color : wireColor(ch);
 export const lineDash = (shape: LineShape, scale = 1) => (shape === 'dashed' ? `${6 * scale} ${4 * scale}` : undefined);
 
 /** The round badge in a line's middle, inside an svg: centred on (cx, cy); hovered, "<label>: <meaning>". */
@@ -156,14 +172,14 @@ export function LineChip({ k, className = '', detail }: { k: LineKey; className?
 }
 
 /**
- * The short line between a head and a tail in a line of text: the state's colour and shape with its
- * badge in the middle; dotted grey for no head.
+ * The short line between a head and a tail in a line of text: in its (first) channel's colour, in
+ * the state's shape, with its badge in the middle; dotted grey for no head.
  */
-export function StateWire({ k, shape, className = 'w-5' }: { k: LineKey | null; shape: LineShape; className?: string }) {
+export function StateWire({ k, shape, ch, phases = false, className = 'w-5' }: { k: LineKey | null; shape: LineShape; ch?: number | null; phases?: boolean; className?: string }) {
   const line = (
     <span
       className="block min-w-1 flex-1 border-t-2"
-      style={{ borderColor: lineColor(k), borderStyle: shape === 'solid' ? 'solid' : shape === 'dashed' ? 'dashed' : 'dotted' }}
+      style={{ borderColor: shape === 'none' ? GREY : strokeOf(k, ch, phases), borderStyle: shape === 'solid' ? 'solid' : shape === 'dashed' ? 'dashed' : 'dotted' }}
     />
   );
   if (!k || shape === 'none') return <span className={`${className} flex shrink-0 items-center`}>{line}</span>;
@@ -176,7 +192,7 @@ export function StateWire({ k, shape, className = 'w-5' }: { k: LineKey | null; 
   );
 }
 
-/** A state's line as drawn in the legend. */
+/** A state's line as drawn in the legend: in ch1's colour, with its badge. */
 function Sample({ s }: { s: LineState }) {
   return (
     <svg viewBox="0 0 56 20" className="h-5 w-14" aria-hidden>
@@ -184,7 +200,7 @@ function Sample({ s }: { s: LineState }) {
         <line x1={20} y1={10} x2={56} y2={10} stroke={GREY} strokeWidth={2} strokeDasharray="2 4" />
       ) : (
         <>
-          <line x1={0} y1={10} x2={56} y2={10} stroke={s.color} strokeWidth={2.5} strokeDasharray={lineDash(s.shape)} />
+          <line x1={0} y1={10} x2={56} y2={10} stroke={strokeOf(s.key, 1)} strokeWidth={2.5} strokeDasharray={lineDash(s.shape)} />
           <LineBadge k={s.key} cx={28} cy={10} r={8} />
         </>
       )}
@@ -220,7 +236,7 @@ export function LineLegend() {
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">Grey: does not count any more. Green, blue, red and orange are for what to look at or do now.</p>
+      <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">The line keeps its channel's colour; the badge on it says how it stands. Grey badge: does not count any more.</p>
     </>
   );
 }
