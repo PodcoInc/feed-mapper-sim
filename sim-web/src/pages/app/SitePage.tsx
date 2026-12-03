@@ -226,7 +226,7 @@ function SiteBoard({
     const r = rowOf.get(t.id);
     if (!r?.matched_end || (r.status !== 'matched' && r.status !== 'suggested' && r.status !== 'conflict')) return [];
     const h = heads.find((x) => x.id === r.matched_end!.external_id);
-    return [{ head: r.matched_end.external_id, tail: t.id, status: statusOfEnd(r.status, r.how), pairs: fillPairs(r.channel_pairs, h?.end?.channels, t.end?.channels) }];
+    return [{ head: r.matched_end.external_id, tail: t.id, status: statusOfEnd(r.status, r.how, r.reason), pairs: fillPairs(r.channel_pairs, h?.end?.channels, t.end?.channels) }];
   });
   const linked = linkedChannels(lines);
   const boardRef = useRef<HTMLDivElement>(null);
@@ -258,7 +258,7 @@ function SiteBoard({
         device={e.end ? devices.find((x) => x.device_id === e.end!.device_id) : undefined}
         user={user}
         // A tail with no line to a head: its status (cannot tell, no head, not connected).
-        status={r && (r.status === 'inconclusive' || r.status === 'no_match') ? statusOfEnd(r.status, r.how) : null}
+        status={r && (r.status === 'inconclusive' || r.status === 'no_match') ? statusOfEnd(r.status, r.how, r.reason) : null}
         issues={warnings.filter((w) => w.device_id && w.device_id === e.end?.device_id)}
         live={!!e.end && watching.includes(e.end.device_id)}
         linked={linked.get(e.id)}

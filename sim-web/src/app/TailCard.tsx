@@ -163,7 +163,8 @@ export function TailCard({
       ? { status: 'matched', detail: e.standing ?? undefined }
       : { status: 'not_connected' }
     : e.standing === 'rejected'
-      ? 'Not right'
+      ? // Marked not right: no head, as on every page, with why.
+        { status: 'no_head', detail: 'not right' }
       : e.standing === 'outdated'
         ? 'Taken over'
         : e.standing === 'replaced'

@@ -127,7 +127,7 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
         {/* Someone else's tail: whose (yours has the tag on its card). */}
         {row?.cable_end.user && row.cable_end.user.id !== user && <span className="text-xs text-gray-500 dark:text-gray-400">{who(row.cable_end.user)}&apos;s tail</span>}
         {/* While its run waits: what the run found; else what stands. */}
-        {row && <StatusChip status={settle ? statusOfOutcome(end.outcome, end.reason) : statusOfEnd(row.status, row.how)} className="ml-auto" />}
+        {row && <StatusChip status={settle ? statusOfOutcome(end.outcome, end.reason) : statusOfEnd(row.status, row.how, row.reason)} className="ml-auto" />}
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {outdatedBy !== null && (

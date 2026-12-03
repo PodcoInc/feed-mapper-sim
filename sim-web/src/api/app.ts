@@ -185,6 +185,10 @@ export type EndStatus = 'untested' | 'suggested' | 'matched' | 'conflict' | 'inc
 export interface ResultRow {
   cable_end: EndInfo;
   status: EndStatus;
+  /** When inconclusive: why (channel_ambiguous = phases unclear, ambiguous, no_current…). */
+  reason: string | null;
+  /** When inconclusive: the heads that run could not tell apart, best first. */
+  candidates: EndInfo[];
   matched_end: EndInfo | null;
   channel_pairs: number[][] | null;
   /** The pair's channel map in full: each channel pair's currents and scores, from its run. */

@@ -6,21 +6,14 @@ import { ChannelPairs } from '../../app/ChannelPairs';
 import { useSite } from '../../app/SiteLayout';
 import { appBase, runShort, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
-import { STATUS, StatusChip, statusOfEnd } from '../../app/StatusChip';
+import { STATUS, STATUS_ORDER, StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner, Toggle } from '../../components/ui';
 
-/** The kinds of result a tail can have, in the summary's order (the words and colours of StatusChip). */
-const GROUPS: { status: EndStatus; label: string; color: string }[] = (
-  [
-    ['matched', 'matched'],
-    ['suggested', 'to_confirm'],
-    ['inconclusive', 'cannot_tell'],
-    ['conflict', 'conflict'],
-    ['no_match', 'no_head'],
-    ['untested', 'not_tested'],
-  ] as const
-).map(([status, st]) => ({ status, label: STATUS[st].label, color: STATUS[st].color }));
+/** The kinds of result a tail can have: the 8 words of every page, in their order. */
+const GROUPS: { status: Status; label: string; color: string }[] = STATUS_ORDER.map((st) => ({ status: st, label: STATUS[st].label, color: STATUS[st].color }));
+/** A row's status word, as every page says it. */
+const statusOf = (r: ResultRow): Status => statusOfEnd(r.status, r.how, r.reason);
 const LINE: Partial<Record<EndStatus, { color: string; dash?: string }>> = {
   matched: { color: STATUS.matched.color },
   suggested: { color: STATUS.to_confirm.color, dash: '5 4' },
@@ -39,7 +32,7 @@ export default function ResultsPage() {
   const [list, setList] = useState<ResultRow[] | null>(null);
   const [cableEnds, setCableEnds] = useState<CableEnd[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [only, setOnly] = useState<EndStatus | null>(null);
+  const [only, setOnly] = useState<Status | null>(null);
   // The tail picked on the board or in the list: its block opened and lit.
   const [picked, setPicked] = useState<string | null>(null);
   // The site's live state (devices online, their currents), from its layout.
@@ -66,8 +59,8 @@ export default function ResultsPage() {
   const byId = (a: ResultRow, b: ResultRow) => a.cable_end.external_id.localeCompare(b.cable_end.external_id, undefined, { numeric: true });
   const heads = (list ?? []).filter((r) => r.cable_end.side === 'head').sort(byId);
   const allTails = (list ?? []).filter((r) => r.cable_end.side === 'tail').sort(byId);
-  const tails = allTails.filter((r) => !only || r.status === only);
-  const count = (s: EndStatus) => allTails.filter((r) => r.status === s).length;
+  const tails = allTails.filter((r) => !only || statusOf(r) === only);
+  const count = (s: Status) => allTails.filter((r) => statusOf(r) === s).length;
 
   useTokenRenewed(load);
   return (
@@ -91,7 +84,12 @@ export default function ResultsPage() {
             {allTails.length > 0 && (
               <div className="my-2 flex h-2 gap-0.5 overflow-hidden rounded-full">
                 {GROUPS.filter((g) => count(g.status) > 0).map((g) => (
-                  <span key={g.status} className={only && only !== g.status ? 'opacity-25' : ''} style={{ flex: count(g.status), background: g.color }} />
+                  // One group picked: the others turn grey.
+                  <span
+                    key={g.status}
+                    className={only && only !== g.status ? 'bg-gray-300 dark:bg-gray-600' : ''}
+                    style={{ flex: count(g.status), background: only && only !== g.status ? undefined : g.color }}
+                  />
                 ))}
               </div>
             )}
@@ -190,7 +188,7 @@ function Board({
       <div ref={ref} className="relative grid grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)]">
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
           {lines.map(({ t, head, pairs }) => (
-            <CableLines key={t.cable_end.id} at={geo.at} head={head} tail={t.cable_end.id} pairs={pairs} status={statusOfEnd(t.status, t.how)} />
+            <CableLines key={t.cable_end.id} at={geo.at} head={head} tail={t.cable_end.id} pairs={pairs} status={statusOf(t)} />
           ))}
         </svg>
         <div>
@@ -221,7 +219,7 @@ function Board({
               device={dev(r.cable_end.id)}
               user={user}
               linked={linked.get(r.cable_end.id)}
-              status={statusOfEnd(r.status, r.how)}
+              status={statusOf(r)}
               selected={selected === r.cable_end.id}
               faded={r.status === 'untested'}
               onClick={() => onOpen(r.cable_end.id)}
@@ -252,7 +250,9 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
       </div>
       {tails.map((r) => {
         const open = picked === r.cable_end.id;
-        const st = statusOfEnd(r.status, r.how);
+        const st = statusOf(r);
+        // Marked not right by its owner: no head, and what to do next.
+        const notRight = r.rejected && r.status === 'no_match' && !r.how;
         // Yours and waiting: settle it on its run (only a tail's owner settles it).
         const waits = (r.status === 'suggested' || r.status === 'inconclusive' || r.status === 'conflict') && r.run_id && r.cable_end.user?.id === user;
         const map = (r.channel_map ?? []).filter((p) => typeof p.r === 'number');
@@ -266,14 +266,28 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
             className={[
               'cursor-pointer rounded-xl border bg-white px-3 py-2 text-xs dark:bg-gray-800/70',
               open ? 'border-brand-400 ring-1 ring-brand-400' : 'border-gray-200 dark:border-gray-700',
-              r.status === 'untested' ? 'opacity-60' : '',
+              r.status === 'untested' ? 'border-dashed !bg-gray-50 dark:!bg-gray-800/40' : '',
             ].join(' ')}
           >
             <div className="flex items-center gap-1.5">
               {/* Head left, tail right, as on the board. */}
               {/* The head on the left; the line fills a set width, so the tails line up block to block. */}
               <span className="flex w-28 shrink-0 items-center gap-1.5">
-                {r.matched_end ? <EndPill side="head" name={r.matched_end.name} /> : <span className="text-gray-500 dark:text-gray-400">{r.status === 'untested' ? 'not tested' : 'no head'}</span>}
+                {r.matched_end ? (
+                  <EndPill side="head" name={r.matched_end.name} />
+                ) : (
+                  <span className="truncate text-gray-500 dark:text-gray-400">
+                    {r.status === 'untested'
+                      ? 'not tested'
+                      : r.status === 'inconclusive'
+                        ? r.candidates?.length
+                          ? `${r.candidates.map((c) => c.name).join(' / ')} ?`
+                          : 'head ?'
+                        : r.how
+                          ? 'not connected'
+                          : 'no head'}
+                  </span>
+                )}
                 <EndWire status={st} className="min-w-3 flex-1" />
               </span>
               <EndPill side="tail" name={r.cable_end.name} />
@@ -288,9 +302,11 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
                   ? `${r.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(r.decided_by)}${r.decided_by.id === user ? ' (you)' : ''} · ${when(r.decided_at)}`
                   : r.status === 'suggested'
                     ? 'Not confirmed yet'
-                    : ''}
+                    : notRight
+                      ? 'Check the clamps, then run mapping again'
+                      : ''}
               </span>
-              <StatusChip status={st} detail={r.how && r.how !== 'confirmed' ? r.how : undefined} className="ml-auto shrink-0 !px-2 !py-0 text-[10.5px]" />
+              <StatusChip status={st} detail={notRight ? 'not right' : r.how && r.how !== 'confirmed' ? r.how : undefined} className="ml-auto shrink-0 !px-2 !py-0 text-[10.5px]" />
               {waits && (
                 <Link
                   to={`${base}/tails/${r.cable_end.id}?run=${r.run_id}`}
