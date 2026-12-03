@@ -9,7 +9,7 @@ export const STANDING_LABEL: Record<Standing, string> = {
   confirmed: 'Confirmed',
   decided: 'Decided',
   rejected: 'Not right',
-  outdated: 'Not settled · a newer run',
+  outdated: 'Newer run',
   replaced: 'Replaced later',
   cleared: 'Cleared',
 };

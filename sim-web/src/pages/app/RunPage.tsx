@@ -7,6 +7,7 @@ import TailPage from './TailPage';
 import { STATUS, type Status } from '../../app/StatusChip';
 import { appBase, runShort, when, who } from '../../app/results';
 import { RunRing } from '../../app/RunRing';
+import { LegendLink } from '../../app/lineStates';
 import { deviceWords, Explain } from '../../app/ExplainBox';
 import { explainFailure } from '../../app/explain';
 import { useSite } from '../../app/SiteLayout';
@@ -190,6 +191,9 @@ export default function RunPage() {
               { status: 'no_head', label: 'no head', n: n('no_match') },
             ]}
           />
+          <div className="-mt-2 flex justify-end">
+            <LegendLink />
+          </div>
           {!owner && <p className="text-center text-xs text-gray-500">Only {who(view.user)}, who ran it, can settle these.</p>}
           {allDone && (
             <div className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">{allDone}</div>

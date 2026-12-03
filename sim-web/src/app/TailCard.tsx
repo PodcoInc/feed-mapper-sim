@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { STANDING_LABEL } from './standing';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { EndInfoLine, OwnerTag } from './CableEndCard';
 import { useSite } from './SiteLayout';
@@ -12,6 +11,7 @@ import { waitingInConflict, when, who } from './results';
 import { Explain } from './ExplainBox';
 import { explainReason } from './explain';
 import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
+import { GoneChip, goneKey, LINE, LineBadge, lineColor, lineDash, lineOfEnd, type LineKey, type LineShape } from './lineStates';
 
 /** What a person can give as how they know, when they decide or replace (the server keeps it as the note). */
 const BASES = { heads: ['Seen on site', 'CT labels', 'Asked the electrician'], phases: ['Phase marks', 'Seen on site'] };
@@ -105,7 +105,6 @@ export function TailCard({
   // Settled: drawn as it was settled (a cable, or not connected), not as the run left it.
   const kept = e.standing === 'confirmed' || e.standing === 'decided' ? detail?.confirmed : null;
   const settled = !!kept;
-  const gone = e.standing !== 'waiting' && !settled;
 
   const end = (x: EndInfo | null | undefined) => (x ? cableEnds.find((c) => c.id === x.id) : undefined);
   const tail = cableEnds.find((c) => c.id === id);
@@ -174,31 +173,26 @@ export function TailCard({
       }),
     );
 
-  // The status; a run's match is to confirm until someone settles it.
-  const chip: { status: Status; detail?: string } | string = settled
+  // The status; a run's match is to confirm until someone settles it. Once it no longer counts: only
+  // where it went (grey), never a status beside it.
+  const gk = goneKey(e.standing);
+  const line = lineOfEnd(e, detail);
+  const chip: { status: Status; detail?: string } | LineKey = settled
     ? kept!.matched_end
       ? { status: 'matched', detail: e.standing ?? undefined }
       : { status: 'not_connected' }
     : waitingInConflict(e.standing, detail)
       ? // Its suggestion clashes with someone's confirmed result: Conflict, for its owner as for everyone.
         { status: 'conflict' }
-      : e.standing === 'rejected'
-      ? // Marked not right: no head, as on every page, with why.
-        { status: 'no_head', detail: 'not right' }
-      : e.standing === 'outdated' || e.standing === 'replaced' || e.standing === 'cleared'
-        ? STANDING_LABEL[e.standing]
+      : gk
+        ? gk
         : { status: statusOfOutcome(e.outcome, e.reason) };
-  const chipEl =
-    typeof chip === 'string' ? (
-      <span className="rounded-full bg-gray-500/15 px-2 py-0.5 text-xs font-medium text-gray-600 dark:text-gray-300">{chip}</span>
-    ) : (
-      <StatusChip status={chip.status} detail={chip.detail} />
-    );
+  const chipEl = typeof chip === 'string' ? <GoneChip k={chip} /> : <StatusChip status={chip.status} detail={chip.detail} />;
   // The words under it in the sheet.
   const words = settled
     ? `${kept!.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(kept!.user)}${kept!.note ? `: “${kept!.note}”` : ''}`
     : e.standing === 'outdated'
-      ? 'A newer run decides this.'
+      ? LINE.newer_run.meaning
       : e.standing === 'replaced'
         ? `Replaced by ${who(detail?.replaced_by?.user)}.`
         : e.standing === 'rejected'
@@ -212,6 +206,7 @@ export function TailCard({
       ? explainReason(e.reason, { candidates: cands.map((c) => c.cable_end.name), head: cands[0]?.cable_end.name })
       : null;
   const stripe = typeof chip === 'string' ? 'var(--color-gray-400)' : STATUS[chip.status].color;
+  const gone = !!gk;
 
   // The list's one button: confirm what the run found, or open the sheet to choose.
   const stop = (f: () => void) => (ev: React.MouseEvent) => {
@@ -241,14 +236,18 @@ export function TailCard({
     </Button>
   ) : null;
 
-  // The small drawing: the head, or the heads it could not tell apart, and the tail.
-  const miniHead = settled
-    ? (kept!.matched_end?.name ?? null)
+  // The small drawing: the head, or each head it could not tell apart, and the tail.
+  const miniHeads: string[] = settled
+    ? kept!.matched_end
+      ? [kept!.matched_end.name]
+      : []
     : e.outcome === 'matched'
-      ? (e.matched_end?.name ?? null)
-      : decidable && cands.length
-        ? `${cands.map((c) => c.cable_end.name).join(' / ')} ?`
-        : null;
+      ? e.matched_end
+        ? [e.matched_end.name]
+        : []
+      : decidable
+        ? cands.map((c) => c.cable_end.name)
+        : [];
   // The tail's own channel numbers, so each dot and line is in its channel's colour (ch2 is pink).
   const miniChs = tail?.channels.map((c) => c.channel) ?? [1];
   const card = (
@@ -258,18 +257,26 @@ export function TailCard({
       onClick={openPage}
       onKeyDown={(ev) => ev.key === 'Enter' && openPage()}
       className={[
-        'cursor-pointer rounded-2xl border border-l-4 border-gray-200 px-3 py-2.5 shadow-sm hover:shadow-md dark:border-gray-700',
-        // Nothing left to do on it: a grey card and side bar, its chip says how it ended.
-        settled || gone ? 'bg-gray-50 dark:bg-gray-800/50' : 'bg-white dark:bg-gray-800',
+        'cursor-pointer rounded-2xl border border-l-4 px-3 py-2.5 shadow-sm hover:shadow-md',
+        // No longer counts: a dashed grey card on a light grey, in normal ink; its chip says where it
+        // went. Settled counts: white, with its status's stripe.
+        gone ? 'border-dashed border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800',
       ].join(' ')}
-      style={{ borderLeftColor: settled || gone ? 'var(--color-gray-400)' : stripe }}
+      style={{ borderLeftColor: gone ? 'var(--color-gray-400)' : stripe }}
     >
       <div className="flex min-h-7 items-center gap-2">
         <b className="text-[15px]">{e.cable_end.name}</b>
         {chipEl}
         <span className="ml-auto shrink-0">{quick}</span>
       </div>
-      <MiniWiring head={miniHead} tail={e.cable_end.name} channels={miniChs} kind={settled ? (miniHead ? 'solid' : 'dot') : miniHead ? 'dash' : 'dot'} />
+      <MiniWiring
+        heads={miniHeads}
+        tail={e.cable_end.name}
+        channels={miniChs}
+        k={miniHeads.length ? line.key : null}
+        shape={miniHeads.length ? line.shape : 'none'}
+        gone={gone}
+      />
       {now && (
         <div className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
           Now: {now.matched_end?.name ?? 'not connected'} ({who(now.user)}, {when(now.decided_at)})
@@ -314,6 +321,7 @@ export function TailCard({
               pairs={now.matched_end ? nowPairs : null}
               amps={{ head: {}, tail: {} }}
               dashed={false}
+              line={now.matched_end ? { key: 'matched', shape: 'solid' } : undefined}
               editable={false}
               onChange={() => undefined}
             />
@@ -367,6 +375,8 @@ export function TailCard({
           pairs={drawn}
           amps={amps}
           dashed={!settled && e.outcome !== 'matched'}
+          line={drawn ? { key: line.key, shape: line.shape } : undefined}
+          gone={gone}
           editable={false}
           onChange={setPairs}
         />
@@ -517,10 +527,26 @@ function PhasePicker({ pairs, onChange }: { pairs: number[][]; onChange: (p: num
 }
 
 /**
- * The list's small drawing: the head (or "no head") and the tail as cable ends, a dot per channel,
- * and a line per channel between them: solid when settled, dashed while it waits, dotted for no head.
+ * The list's small drawing: the head (or each head it could not tell apart, or "no head") and the
+ * tail as cable ends, a dot per channel, and the line between them in its state's colour and shape
+ * with its badge in the middle (a dotted grey stub for no head). `gone`: no longer counts, the ends
+ * drawn as dashed grey cards.
  */
-function MiniWiring({ head, tail, channels, kind }: { head: string | null; tail: string; channels: number[]; kind: 'solid' | 'dash' | 'dot' }) {
+function MiniWiring({
+  heads,
+  tail,
+  channels,
+  k,
+  shape,
+  gone,
+}: {
+  heads: string[];
+  tail: string;
+  channels: number[];
+  k: LineKey | null;
+  shape: LineShape;
+  gone: boolean;
+}) {
   const chs = channels.length ? channels : [1];
   const dots = (right = false) => (
     <div className={['flex gap-1 px-2 pb-0.5', right ? 'justify-end' : ''].join(' ')}>
@@ -529,32 +555,60 @@ function MiniWiring({ head, tail, channels, kind }: { head: string | null; tail:
       ))}
     </div>
   );
+  const box = (side: 'head' | 'tail') => (gone ? goneBox(side) : endBox(side));
+  const color = lineColor(k);
+  const many = heads.length > 1;
   return (
     <div className="mt-1.5 flex items-stretch">
-      {head ? (
-        <div className={`max-w-[45%] min-w-16 py-0.5 ${endBox('head')}`}>
-          <div className="truncate px-2 text-xs font-bold">{head}</div>
-          {dots()}
+      {heads.length ? (
+        <div className={['flex max-w-[45%] min-w-16 flex-col', many ? 'gap-1' : ''].join(' ')}>
+          {heads.map((h) => (
+            <div key={h} className={`py-0.5 ${box('head')} ${many ? '!border-dashed' : 'flex-1'}`}>
+              <div className="truncate px-2 text-xs font-bold">{h}</div>
+              {!many && dots()}
+            </div>
+          ))}
         </div>
       ) : (
-        <div className="min-w-16 rounded-md border-[1.5px] border-dashed border-gray-300 px-2 py-1 text-xs font-bold text-gray-400 dark:border-gray-600">no head</div>
+        <div className="min-w-16 rounded-md border-[1.5px] border-dashed border-gray-300 px-2 py-1 text-xs font-bold text-gray-500 dark:border-gray-600 dark:text-gray-400">no head</div>
       )}
-      <div className="flex min-w-6 flex-1 flex-col justify-center gap-1 px-0.5">
-        {chs.map((c) => (
-          <span
-            key={c}
-            className="block border-t-2"
-            style={{ borderColor: kind === 'dot' ? 'var(--color-gray-400)' : chColor(c), borderStyle: kind === 'solid' ? 'solid' : kind === 'dash' ? 'dashed' : 'dotted' }}
-          />
-        ))}
+      <div className="relative flex min-w-10 flex-1 flex-col justify-center gap-1 px-0.5">
+        {many ? (
+          // A dashed line from each head it could not tell apart, meeting at the tail.
+          <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+            {heads.map((h, i) => {
+              const y = ((i + 0.5) / heads.length) * 100;
+              return <path key={h} d={`M0,${y} C50,${y} 50,50 100,50`} fill="none" stroke={color} strokeWidth={2} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />;
+            })}
+          </svg>
+        ) : (
+          chs.map((c) => (
+            <span
+              key={c}
+              className="block border-t-2"
+              style={{ borderColor: color, borderStyle: shape === 'solid' ? 'solid' : shape === 'dashed' ? 'dashed' : 'dotted' }}
+            />
+          ))
+        )}
+        {k && shape !== 'none' && (
+          <svg width={20} height={20} viewBox="0 0 20 20" className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+            <LineBadge k={k} cx={10} cy={10} r={9} />
+          </svg>
+        )}
       </div>
-      <div className={`min-w-16 py-0.5 ${endBox('tail')}`}>
+      <div className={`min-w-16 py-0.5 ${box('tail')}`}>
         <div className="truncate px-2 text-right text-xs font-bold">{tail}</div>
         {dots(true)}
       </div>
     </div>
   );
 }
+
+/** A cable end of a pair that no longer counts: its shape and stripe, dashed, on a light grey. */
+const goneBox = (side: 'head' | 'tail') =>
+  side === 'head'
+    ? 'rounded-md border-[1.5px] border-l-[6px] border-dashed border-gray-300 border-l-brand-500 bg-gray-50 dark:border-gray-600 dark:border-l-brand-500 dark:bg-gray-800'
+    : 'rounded-2xl border-[1.5px] border-r-[6px] border-dashed border-gray-300 border-r-warning-500 bg-gray-50 dark:border-gray-600 dark:border-r-warning-500 dark:bg-gray-800';
 
 /** Head channel i goes with tail channel i, in channel order: the starting point to adjust. */
 function defaultPairs(ends: CableEnd[], head: string, tail: string): number[][] | null {
@@ -580,6 +634,8 @@ export function Wiring({
   editable,
   onChange,
   flags = [],
+  line,
+  gone = false,
 }: {
   head?: CableEnd;
   headName: string | null;
@@ -592,6 +648,13 @@ export function Wiring({
   onChange: (p: number[][]) => void;
   /** Head channels whose line differs from what it is compared with: a "!" on the line. */
   flags?: number[];
+  /**
+   * How the pair stands now: its lines in the state's colour and shape, with one badge in their
+   * middle. Without it (matching phases: a tool, not a state) each line is in its head channel's colour.
+   */
+  line?: { key: LineKey | null; shape: LineShape };
+  /** No longer counts: head and tail drawn as dashed grey cards. */
+  gone?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // The devices' live state and who is looking, from the site the page is in: the same second line
@@ -655,6 +718,16 @@ export function Wiring({
       {a !== undefined && <span className="ml-auto text-gray-500 dark:text-gray-400">{a.toFixed(1)} A</span>}
     </div>
   );
+  // One badge per cable: in the middle of its lines.
+  const mids = (pairs ?? [])
+    .map(([h, t]) => {
+      const a = geo.at.get(`h${h}`);
+      const b = geo.at.get(`t${t}`);
+      return a && b ? { x: (a.left + a.width / 2 + b.left + b.width / 2) / 2, y: (a.top + a.height / 2 + b.top + b.height / 2) / 2 } : null;
+    })
+    .filter((m): m is { x: number; y: number } => !!m);
+  const badgeAt = line?.key && mids.length ? { x: mids.reduce((n, m) => n + m.x, 0) / mids.length, y: mids.reduce((n, m) => n + m.y, 0) / mids.length } : null;
+  const box_ = (side: 'head' | 'tail') => (gone ? goneBox(side) : endBox(side));
   return (
     <div ref={box} className="relative mt-2.5 mb-1 grid grid-cols-[minmax(0,1fr)_minmax(40px,0.7fr)_minmax(0,1fr)] items-start select-none">
       <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
@@ -671,7 +744,13 @@ export function Wiring({
               const mx = (x1 + x2) / 2;
               return (
                 <g key={h}>
-                  <path d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} fill="none" stroke={chColor(h)} strokeWidth={2.5} strokeDasharray={dashed ? '5 4' : undefined} />
+                  <path
+                    d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`}
+                    fill="none"
+                    stroke={line ? lineColor(line.key) : chColor(h)}
+                    strokeWidth={2.5}
+                    strokeDasharray={line ? lineDash(line.shape) : dashed ? '5 4' : undefined}
+                  />
                   {flags.includes(h) && (
                     <>
                       <circle cx={x2 - 18} cy={y2} r={7} className="fill-white dark:fill-gray-900" stroke="var(--color-warning-500)" strokeWidth={1.5} />
@@ -690,9 +769,10 @@ export function Wiring({
               const y = b.top + b.height / 2;
               return <path key={t} d={`M${a.right + 1},${y} H${b.left + b.width / 2}`} fill="none" stroke="var(--color-gray-400)" strokeWidth={2} strokeDasharray="2 4" />;
             })}
+        {badgeAt && line?.key && <LineBadge k={line.key} cx={badgeAt.x} cy={badgeAt.y} r={10} />}
       </svg>
       {headName ? (
-        <div className={`min-w-0 py-1 ${endBox('head')}`}>
+        <div className={`min-w-0 py-1 ${box_('head')}`}>
           <div className="flex items-center gap-1 px-2 pb-0.5 text-[13px] font-bold">
             <HeadIcon />
             {/* The whole name, wrapped: never cut at 390. */}
@@ -711,7 +791,7 @@ export function Wiring({
         </div>
       )}
       <div />
-      <div className={`min-w-0 py-1 ${endBox('tail')}`}>
+      <div className={`min-w-0 py-1 ${box_('tail')}`}>
         <div className="flex items-center gap-1 px-2 pb-0.5 text-[13px] font-bold">
           <TailIcon />
           <span className="min-w-0 break-words">{tailName}</span>

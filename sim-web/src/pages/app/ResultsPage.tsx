@@ -9,12 +9,15 @@ import { appBase, runShort, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { STATUS, STATUS_ORDER, StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
 import { useTokenRenewed } from '../../app/UserBar';
+import { GoneChip, goneKeyOfRow } from '../../app/lineStates';
 import { ErrorBanner, Spinner, Toggle } from '../../components/ui';
 
 /** The kinds of result a tail can have: the 8 words of every page, in their order. */
 const GROUPS: { status: Status; label: string; color: string }[] = STATUS_ORDER.map((st) => ({ status: st, label: STATUS[st].label, color: STATUS[st].color }));
 /** A row's status word, as every page says it. */
 const statusOf = (r: ResultRow): Status => statusOfEnd(r.status, r.how, r.reason);
+/** Not right, replaced or cleared, with nothing of its own standing: grey, where it went (card and row alike). */
+const goneOf = (r: ResultRow) => ((r.rejected && r.status === 'no_match' && !r.how) || r.status === 'untested' ? goneKeyOfRow(r) : null);
 const LINE: Partial<Record<EndStatus, { color: string; dash?: string }>> = {
   matched: { color: STATUS.matched.color },
   suggested: { color: STATUS.to_confirm.color, dash: '5 4' },
@@ -222,6 +225,7 @@ function Board({
               user={user}
               linked={linked.get(r.cable_end.id)}
               status={statusOf(r)}
+              gone={goneOf(r)}
               selected={selected === r.cable_end.id}
               faded={r.status === 'untested'}
               onClick={() => onOpen(r.cable_end.id)}
@@ -255,6 +259,7 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
         const st = statusOf(r);
         // Marked not right by its owner: no head, and what to do next.
         const notRight = r.rejected && r.status === 'no_match' && !r.how;
+        const gone = goneOf(r);
         // Yours and waiting: settle it on its run (only a tail's owner settles it).
         const waits = (r.status === 'suggested' || r.status === 'inconclusive' || r.status === 'conflict') && r.run_id && r.cable_end.user?.id === user;
         const map = (r.channel_map ?? []).filter((p) => typeof p.r === 'number');
@@ -315,7 +320,12 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
                           : 'Replaced by someone else: tap it to see by whom, then run mapping again to check.'
                         : ''}
               </span>
-              <StatusChip status={st} detail={notRight ? 'not right' : r.how && r.how !== 'confirmed' ? r.how : undefined} className="ml-auto shrink-0 !px-2 !py-0 text-[10.5px]" />
+              {/* One chip: its status, or (nothing of its own stands) where its result went. */}
+              {gone ? (
+                <GoneChip k={gone} className="ml-auto shrink-0 !px-2 !py-0 text-[10.5px]" />
+              ) : (
+                <StatusChip status={st} detail={r.how && r.how !== 'confirmed' ? r.how : undefined} className="ml-auto shrink-0 !px-2 !py-0 text-[10.5px]" />
+              )}
               {notRight && r.cable_end.user?.id === user && (
                 // What to do next: a new run, from the site.
                 <Link to={base} onClick={(e) => e.stopPropagation()} className="shrink-0 rounded-full bg-brand-500 px-2.5 py-0.5 font-semibold text-white">

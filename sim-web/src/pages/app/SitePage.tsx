@@ -300,6 +300,8 @@ function SiteBoard({
         user={user}
         // A tail with no line to a head: its status (cannot tell, no head, not connected).
         status={r && (r.status === 'inconclusive' || r.status === 'no_match') ? statusOfEnd(r.status, r.how, r.reason) : null}
+        // Marked not right by its owner: "✕ Not right", as on every page.
+        gone={r && r.rejected && r.status === 'no_match' && !r.how ? 'not_right' : null}
         issues={warnings.filter((w) => w.device_id && w.device_id === e.end?.device_id)}
         live={!!e.end && watching.includes(e.end.device_id)}
         linked={linked.get(e.id)}

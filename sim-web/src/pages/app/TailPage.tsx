@@ -9,6 +9,7 @@ import { appErrorNode } from '../../app/ErrorText';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { saidByCard, TailCard, Wiring } from '../../app/TailCard';
 import { useTokenRenewed } from '../../app/UserBar';
+import { GoneChip, goneKey, LegendLink, LINE, lineOfEnd, lineOfRow } from '../../app/lineStates';
 import { ErrorBanner, Spinner } from '../../components/ui';
 
 /**
@@ -163,6 +164,11 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
         {/* While its run waits: what the run found; else what stands. */}
         {row && <StatusChip status={settle ? (waitingInConflict(end.standing, d) ? 'conflict' : statusOfOutcome(end.outcome, end.reason)) : statusOfEnd(row.status, row.how, row.reason)} className="ml-auto" />}
       </div>
+      {row && (
+        <div className="-mt-1 flex justify-end">
+          <LegendLink />
+        </div>
+      )}
       {/* Signed out or no server: the banner says it once, not each failed call again. */}
       {error && !blocked && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {outdatedBy !== null && (
@@ -292,6 +298,7 @@ function Pair({ row, d, cableEnds, viewer, rejectedHead }: { row: ResultRow; d: 
           pairs={head ? pairs : null}
           amps={amps}
           dashed={!row.how}
+          line={head ? lineOfRow(statusOfEnd(row.status, row.how, row.reason)) : undefined}
           editable={false}
           onChange={() => undefined}
         />
@@ -312,7 +319,7 @@ const STANDING_WORDS: Record<string, string> = {
   confirmed: 'confirmed from this run',
   decided: 'decided from this run',
   rejected: 'marked not right',
-  outdated: 'not settled: a newer run tested it',
+  outdated: LINE.newer_run.meaning,
   replaced: 'replaced later',
   cleared: 'cleared in Feed Portal',
 };
@@ -349,9 +356,13 @@ function ThisRun({ run, e, d, cableEnds }: { run: RunView; e: EndResult; d: Resu
           // Settled from this run: what it was settled as (a run that could not tell may be decided to a head).
           <StatusChip status={(now?.matched_end ?? e.matched_end) ? 'matched' : 'not_connected'} detail={e.standing} className="!px-2 !py-0 text-[11px]" />
         ) : (
-          <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
-            {e.outcome === 'matched' ? `found ${e.matched_end?.name ?? ''}` : e.outcome === 'no_match' ? 'found no head' : 'could not tell'} ·
-          </span>
+          // No longer counts: where it went, then what it had found.
+          <>
+            {goneKey(e.standing) && <GoneChip k={goneKey(e.standing)!} className="!px-2 !py-0 text-[11px]" />}
+            <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
+              {e.outcome === 'matched' ? `found ${e.matched_end?.name ?? ''}` : e.outcome === 'no_match' ? 'found no head' : 'could not tell'}
+            </span>
+          </>
         )}
         <span className="text-xs text-gray-500 dark:text-gray-400">{STANDING_WORDS[e.standing ?? ''] ?? ''}</span>
         {/* Not settled here: the newer run, where it is settled now. */}
@@ -377,6 +388,8 @@ function ThisRun({ run, e, d, cableEnds }: { run: RunView; e: EndResult; d: Resu
           pairs={pairs}
           amps={amps}
           dashed={e.standing !== 'confirmed' && e.standing !== 'decided'}
+          line={lineOfEnd(e, d)}
+          gone={!!goneKey(e.standing)}
           editable={false}
           onChange={() => undefined}
         />

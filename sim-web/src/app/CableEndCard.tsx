@@ -2,8 +2,9 @@ import type { CableEnd, DeviceView, Issue } from '../api/app';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
 import { chColor } from './channels';
-import { type Status, STATUS, StatusChip } from './StatusChip';
+import { type Status, StatusChip } from './StatusChip';
 import { WatchTag } from './WatchTag';
+import { GoneChip, LegendLink, LineBadge, lineColor, lineDash, StateWire, type LineKey } from './lineStates';
 import { noteClass, readingOf } from './reading';
 import { useNow } from './UserBar';
 import { issueSentence } from './startCheck';
@@ -28,6 +29,7 @@ export function CableEndCard({
   action,
   selected = false,
   faded = false,
+  gone = null,
   onClick,
 }: {
   side: 'head' | 'tail';
@@ -41,6 +43,8 @@ export function CableEndCard({
   /** Who is looking: their own tail gets the tag. */
   user: string;
   status?: Status | null;
+  /** Nothing of its own stands (not right, replaced, cleared): where it went, in place of the status. */
+  gone?: LineKey | null;
   /** The device's warnings: a ⚠ with them on hover. */
   issues?: Issue[];
   /** Someone watches its device's current (`watched`): a WATCHING tag after its device. */
@@ -69,7 +73,7 @@ export function CableEndCard({
       <Tag type={onClick ? 'button' : undefined} data-end={id} onClick={onClick} className={`${look} px-3 py-2 ${idleBox(side)}`}>
         <div className="flex items-center gap-1.5">
           <span className="text-sm font-semibold text-gray-500 dark:text-gray-400">{name}</span>
-          {status && <StatusChip status={status} className="!px-1.5 !py-0 text-[10px]" />}
+          {gone ? <GoneChip k={gone} className="!px-1.5 !py-0 text-[10px]" /> : status && <StatusChip status={status} className="!px-1.5 !py-0 text-[10px]" />}
           <span className="ml-auto shrink-0">{action}</span>
         </div>
         <div className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">no device yet</div>
@@ -104,7 +108,11 @@ export function CableEndCard({
               {reading.note.text}
             </span>
           )}
-          {status && <StatusChip status={status} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />}
+          {gone ? (
+            <GoneChip k={gone} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />
+          ) : (
+            status && <StatusChip status={status} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />
+          )}
         </div>
         <Amps
           title={reading.title}
@@ -241,18 +249,20 @@ export function OwnerTag({ end, user }: { end?: Pick<CableEnd, 'side' | 'user'>;
  * is the channel's.
  */
 export function LineLegend() {
-  const line = (stroke: string, dash?: string) => (
-    <svg viewBox="0 0 18 6" className="h-1.5 w-[18px] shrink-0" aria-hidden>
-      <line x1="0" y1="3" x2="18" y2="3" stroke={stroke} strokeWidth={2.2} strokeDasharray={dash} />
+  const line = (k: LineKey) => (
+    <svg viewBox="0 0 36 16" className="h-4 w-9 shrink-0" aria-hidden>
+      <line x1="0" y1="8" x2="36" y2="8" stroke={lineColor(k)} strokeWidth={2.2} strokeDasharray={lineDash(k === 'cannot_tell' ? 'dashed' : 'solid')} />
+      <LineBadge k={k} cx={18} cy={8} r={6.5} />
     </svg>
   );
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-      <span className="inline-flex items-center gap-1">{line('var(--color-gray-400)')} matched</span>
-      <span className="inline-flex items-center gap-1">{line('var(--color-gray-400)', '4 3')} to confirm</span>
-      <span className="inline-flex items-center gap-1">{line(STATUS.conflict.color)} conflict</span>
+      <span className="inline-flex items-center gap-1">{line('matched')} matched</span>
+      <span className="inline-flex items-center gap-1">{line('to_confirm')} to confirm</span>
+      <span className="inline-flex items-center gap-1">{line('conflict')} conflict</span>
+      {/* The channels' colours are on the cards' ports. */}
       <span className="inline-flex items-center gap-1">
-        line colour:
+        ports:
         {[1, 2, 3].map((c) => (
           <span key={c} className="inline-flex items-center gap-0.5">
             <span className="h-2 w-2 rounded-full" style={{ background: chColor(c) }} />
@@ -260,6 +270,7 @@ export function LineLegend() {
           </span>
         ))}
       </span>
+      <LegendLink />
     </div>
   );
 }
@@ -295,13 +306,17 @@ export function EndPill({ side, name, unsure = false }: { side: 'head' | 'tail';
   );
 }
 
+/** A status as the line of a pair that stands now (Results, the Map). */
+export const lineKeyOf = (status: Status): LineKey | null =>
+  status === 'matched' || status === 'to_confirm' || status === 'conflict' || status === 'cannot_tell' || status === 'phases_unclear' ? status : null;
+
 /**
  * The short line between a head and a tail in a line of text (head left, tail right, as on the board):
- * in its status colour; solid when settled, dashed while it waits, dotted when there is no head.
+ * in its state's colour with its badge; dashed when the run could not tell, dotted when there is no head.
  */
 export function EndWire({ status, className = 'w-5' }: { status: Status; className?: string }) {
-  const style = status === 'matched' || status === 'conflict' ? 'solid' : status === 'to_confirm' || status === 'cannot_tell' || status === 'phases_unclear' ? 'dashed' : 'dotted';
-  return <span className={`${className} shrink-0 border-t-2`} style={{ borderColor: STATUS[status].color, borderStyle: style }} />;
+  const k = lineKeyOf(status);
+  return <StateWire k={k} shape={!k ? 'none' : status === 'cannot_tell' || status === 'phases_unclear' ? 'dashed' : 'solid'} className={className} />;
 }
 
 /** Where the cards and their channel rows are on a board, measured: `end id` and `end id|channel`. */
@@ -317,30 +332,37 @@ export function measureBoard(b: HTMLElement): Map<string, DOMRect> {
 
 /**
  * The lines of one cable between a head card and a tail card: one a channel pair, from the head's
- * channel row to the tail's, in the head channel's colour (red for a conflict); solid when settled,
- * dashed while it waits. Without its channel pairs, one line card to card.
+ * channel row to the tail's, in the colour of how it stands (the channels' colours are on the ports),
+ * with one badge in their middle. Without its channel pairs, one line card to card.
  */
 export function CableLines({ at, head, tail, pairs, status }: { at: Map<string, DOMRect>; head: string; tail: string; pairs: number[][] | null; status: Status }) {
   const h = at.get(head);
   const t = at.get(tail);
   if (!h || !t) return null;
-  const dash = status === 'to_confirm' ? '5 4' : undefined;
+  const k = lineKeyOf(status);
+  const stroke = lineColor(k);
+  const dash = lineDash(status === 'cannot_tell' || status === 'phases_unclear' ? 'dashed' : 'solid');
   const path = (y1: number, y2: number, x1 = h.right, x2 = t.left) => `M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`;
   const rows = (pairs ?? []).map(([hc, tc]) => ({ hc, a: at.get(`${head}|${hc}`), b: at.get(`${tail}|${tc}`) }));
-  if (!rows.length || rows.some((r) => !r.a || !r.b))
-    return <path d={path(h.top + h.height / 2, t.top + t.height / 2)} fill="none" stroke={STATUS[status].color} strokeWidth={2.5} strokeDasharray={dash} />;
+  if (!rows.length || rows.some((r) => !r.a || !r.b)) {
+    const y1 = h.top + h.height / 2;
+    const y2 = t.top + t.height / 2;
+    return (
+      <>
+        <path d={path(y1, y2)} fill="none" stroke={stroke} strokeWidth={2.5} strokeDasharray={dash} />
+        {k && <LineBadge k={k} cx={(h.right + t.left) / 2} cy={(y1 + y2) / 2} r={8} />}
+      </>
+    );
+  }
+  const ends = rows.map(({ a, b }) => ({ x1: a!.left + a!.width / 2, y1: a!.top + a!.height / 2, x2: b!.left + b!.width / 2, y2: b!.top + b!.height / 2 }));
+  const cx = ends.reduce((n, e) => n + (e.x1 + e.x2) / 2, 0) / ends.length;
+  const cy = ends.reduce((n, e) => n + (e.y1 + e.y2) / 2, 0) / ends.length;
   return (
     <>
-      {rows.map(({ hc, a, b }) => (
-        <path
-          key={hc}
-          d={path(a!.top + a!.height / 2, b!.top + b!.height / 2, a!.left + a!.width / 2, b!.left + b!.width / 2)}
-          fill="none"
-          stroke={status === 'conflict' ? STATUS.conflict.color : chColor(hc)}
-          strokeWidth={2.2}
-          strokeDasharray={dash}
-        />
+      {ends.map((e, i) => (
+        <path key={rows[i].hc} d={path(e.y1, e.y2, e.x1, e.x2)} fill="none" stroke={stroke} strokeWidth={2.2} strokeDasharray={dash} />
       ))}
+      {k && <LineBadge k={k} cx={cx} cy={cy} r={8} />}
     </>
   );
 }

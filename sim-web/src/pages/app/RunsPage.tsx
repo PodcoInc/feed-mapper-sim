@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { STANDING_LABEL } from '../../app/standing';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { appBase, runShort, when, who } from '../../app/results';
 import { StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
-import { EndPill, EndWire } from '../../app/CableEndCard';
+import { EndPill } from '../../app/CableEndCard';
+import { GoneChip, goneKey, LINE, lineOfEnd, StateWire, type LineKey, type LineShape } from '../../app/lineStates';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
@@ -157,8 +157,10 @@ interface Line {
   /** What the run found: the head, or the heads it could not tell apart. */
   found: { kind: 'head' | 'pick' | 'none'; text: string; settled: boolean; pairs?: number[][] };
   /** What became of it. */
-  /** Where the tail stands: a status (with who), or words for a run's answer that no longer counts. */
-  now: { status: Status; detail?: string } | { text: string; tone: 'no' | 'gray' };
+  /** Where the tail stands: a status (with who), or where a run's answer went once it no longer counts. */
+  now: { status: Status; detail?: string } | { gone: LineKey; title?: string };
+  /** Its line as it stands now. */
+  wire: { key: LineKey | null; shape: LineShape };
 }
 
 function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user: string): Line {
@@ -179,12 +181,15 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user:
             ? { kind: 'pick', text: `${cands.map((c) => c.cable_end.name).join(' / ')} ?`, settled }
             : { kind: 'none', text: 'cannot tell', settled };
   const mine = run.user.id === user;
+  // Waiting against a confirmed result: the tail's row says so while it comes from this run.
+  const conflict = e.standing === 'waiting' && row?.run_id === run.id && row.status === 'conflict';
   const by = (u: ResultRow['decided_by']) => (u && u.id !== user ? `${who(u)} ` : '');
   let now: Line['now'];
   switch (e.standing) {
     case 'waiting': {
-      // To confirm, cannot tell, phases unclear or no head; someone else's run waits for them.
-      now = { status: statusOfOutcome(e.outcome, e.reason), detail: mine ? undefined : `for ${who(run.user)}` };
+      // To confirm, cannot tell, phases unclear or no head (in conflict when its suggestion is against
+      // a confirmed result); someone else's run waits for them.
+      now = { status: conflict ? 'conflict' : statusOfOutcome(e.outcome, e.reason), detail: mine ? undefined : `for ${who(run.user)}` };
       break;
     }
     case 'confirmed':
@@ -198,20 +203,19 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user:
       break;
     }
     case 'rejected':
-      now = { text: `${mine ? 'Not right' : `${who(run.user)}: not right`}`, tone: 'no' };
-      break;
     case 'replaced':
     case 'cleared':
-      now = { text: STANDING_LABEL[e.standing], tone: 'gray' };
-      break;
     case 'outdated': {
-      now = { text: STANDING_LABEL.outdated, tone: 'gray' };
+      const k = goneKey(e.standing)!;
+      now = { gone: k, title: e.standing === 'rejected' && !mine ? `${who(run.user)}: ${LINE[k].meaning}` : undefined };
       break;
     }
     default:
-      now = { text: '', tone: 'gray' };
+      now = { gone: 'no_head' };
   }
-  return { e, found, now };
+  // Settled: as it was settled (the results say whether to a head); else as the run left it.
+  const l = settled ? (row?.matched_end ? { key: 'matched' as const, shape: 'solid' as const } : { key: null, shape: 'none' as const }) : lineOfEnd(e);
+  return { e, found, now, wire: conflict && l.key === 'to_confirm' ? { key: 'conflict', shape: l.shape } : l };
 }
 
 
@@ -275,7 +279,7 @@ function RunCard({
     const newer = results.find((x) => ids.has(x.cable_end.id) && x.run_id && x.run_id !== r.id)?.run_id;
     const nr = newer ? runs.find((x) => x.id === newer) : undefined;
     sum = {
-      text: STANDING_LABEL.outdated,
+      text: `${LINE.newer_run.glyph} ${LINE.newer_run.label}`,
       tone: TONE.gray,
       stripe: 'border-l-gray-300 dark:border-l-gray-500',
       faded: true,
@@ -287,7 +291,7 @@ function RunCard({
     const parts = [
       settled && `${settled} settled`,
       n('rejected') && `${n('rejected')} not right`,
-      n('outdated') && `${n('outdated')} not settled (a newer run)`,
+      n('outdated') && `${n('outdated')} newer run`,
       n('replaced') && `${n('replaced')} replaced later`,
       n('cleared') && `${n('cleared')} cleared`,
     ].filter(Boolean);
@@ -304,7 +308,8 @@ function RunCard({
         sum.faded ? 'bg-gray-100 dark:bg-gray-800/50' : 'bg-white dark:bg-gray-800',
       ].join(' ')}
     >
-      <div className="flex items-center gap-2 text-sm">
+      {/* No room for the summary beside the time: it goes under it, right-aligned, never on top. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         {going && <MiniRing r={r} progress={progress} />}
         <div className="min-w-0">
           {/* When and who on one line: the time is never cut, a long name is (in full on hover). */}
@@ -360,8 +365,15 @@ function RunCard({
               <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-gray-500 dark:text-gray-400">
                 {/* The head on the left; the line fills a set width, so the tails line up row to row. */}
                 <span className="flex w-28 shrink-0 items-center gap-1.5">
-                  {l.found.kind === 'none' ? <span>{l.found.text}</span> : <EndPill side="head" name={l.found.text} unsure={l.found.kind === 'pick'} />}
-                  <EndWire status={l.found.kind === 'none' ? 'no_head' : l.found.settled ? 'matched' : l.found.kind === 'pick' ? 'cannot_tell' : 'to_confirm'} className="min-w-3 flex-1" />
+                  {/* A long head name is cut (in full on the tail's page), never the line and its badge. */}
+                  {l.found.kind === 'none' ? (
+                    <span>{l.found.text}</span>
+                  ) : (
+                    <span className="flex min-w-0" title={l.found.text}>
+                      <EndPill side="head" name={l.found.text} unsure={l.found.kind === 'pick'} />
+                    </span>
+                  )}
+                  <StateWire k={l.found.kind === 'none' ? null : l.wire.key} shape={l.found.kind === 'none' ? 'none' : l.wire.shape} className="min-w-6 flex-1" />
                 </span>
                 <EndPill side="tail" name={l.e.cable_end.name} />
                 {l.found.pairs && <ChannelPairs pairs={l.found.pairs} />}
@@ -369,7 +381,7 @@ function RunCard({
               {'status' in l.now ? (
                 <StatusChip status={l.now.status} detail={l.now.detail} className="justify-self-end !px-2 !py-0 text-[11px]" />
               ) : (
-                <span className={['text-right text-[11px] font-semibold whitespace-nowrap', TONE[l.now.tone]].join(' ')}>{l.now.text}</span>
+                <GoneChip k={l.now.gone} title={l.now.title} className="justify-self-end !px-2 !py-0 text-[11px]" />
               )}
             </div>
           ))}
