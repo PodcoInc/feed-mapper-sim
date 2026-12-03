@@ -273,9 +273,12 @@ function RunCard({
   const settled = n('confirmed') + n('decided');
 
   let sum: { text: string; tone: string; stripe: string; faded?: boolean; title?: string };
-  if (going) sum = { text: 'running', tone: 'text-brand-600 dark:text-brand-300', stripe: 'border-l-brand-500 dark:border-l-brand-500' };
-  else if (r.state === 'failed') sum = { text: 'failed', tone: TONE.no, stripe: 'border-l-error-500 dark:border-l-error-500' };
-  else if (r.state === 'cancelled') sum = { text: 'cancelled', tone: TONE.gray, stripe: 'border-l-gray-300 dark:border-l-gray-500', faded: true };
+  // Waiting its turn is not running: said apart, with its place in the queue.
+  if (r.state === 'queued')
+    sum = { text: `In the queue${r.queue_position ? ` · ${r.queue_position}` : ''}`, tone: 'text-brand-600 dark:text-brand-300', stripe: 'border-l-brand-500 dark:border-l-brand-500' };
+  else if (going) sum = { text: 'Running', tone: 'text-brand-600 dark:text-brand-300', stripe: 'border-l-brand-500 dark:border-l-brand-500' };
+  else if (r.state === 'failed') sum = { text: 'Failed', tone: TONE.no, stripe: 'border-l-error-500 dark:border-l-error-500' };
+  else if (r.state === 'cancelled') sum = { text: 'Cancelled', tone: TONE.gray, stripe: 'border-l-gray-300 dark:border-l-gray-500', faded: true };
   else if (!view) sum = { text: '', tone: '', stripe: 'border-l-gray-300 dark:border-l-gray-500' };
   else if (waiting) sum = { text: `${waiting} wait${waiting === 1 ? 's' : ''} for ${mine ? 'you' : who(r.user)}`, tone: TONE.wait, stripe: 'border-l-warning-500 dark:border-l-warning-500' };
   else if (lines.length && n('outdated') === lines.length) {

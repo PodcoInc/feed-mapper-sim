@@ -134,7 +134,33 @@ export default function RunPage() {
           <RunRing run={live?.run ?? view!} progress={live?.progress ?? null} />
           {!live && <p className="text-center text-xs text-gray-500">Step by step progress goes only to the user who started the run.</p>}
           <p className="text-center text-xs text-gray-500">You can leave this page: the site shows when it is done.</p>
+          {/* Still in the queue: its owner may take it out before it starts. */}
+          {state === 'queued' && owner && (
+            <div className="flex justify-center">
+              <Button
+                variant="secondary"
+                loading={busy === 'cancel'}
+                disabled={!!d.blocked}
+                onClick={() =>
+                  void act('cancel', async () => {
+                    await d.api.cancelQueued(site, runId);
+                  })
+                }
+              >
+                Cancel this run
+              </Button>
+            </div>
+          )}
         </>
+      )}
+
+      {view?.state === 'cancelled' && (
+        <div className="rounded-2xl border border-gray-300 bg-gray-50 p-4 text-sm dark:border-gray-700 dark:bg-gray-800/60">
+          <p className="font-medium text-gray-800 dark:text-gray-100">Cancelled: this run did not start.</p>
+          <Link to={base} className="mt-1 inline-block text-brand-600 hover:underline dark:text-brand-400">
+            ‹ Back to the site
+          </Link>
+        </div>
       )}
 
       {view?.state === 'failed' && (

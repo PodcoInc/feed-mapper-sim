@@ -306,7 +306,11 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
                     ? 'Not confirmed yet'
                     : notRight
                       ? 'You marked its head not right: check the clamps, then run mapping again.'
-                      : ''}
+                      : r.replaced
+                        ? r.cleared
+                          ? 'Cleared in Feed Portal: run mapping again to check.'
+                          : 'Replaced by someone else: tap it to see by whom, then run mapping again to check.'
+                        : ''}
               </span>
               <StatusChip status={st} detail={notRight ? 'not right' : r.how && r.how !== 'confirmed' ? r.how : undefined} className="ml-auto shrink-0 !px-2 !py-0 text-[10.5px]" />
               {notRight && r.cable_end.user?.id === user && (

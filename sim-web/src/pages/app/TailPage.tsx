@@ -60,7 +60,10 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
   );
 
   const runPage = from ? `${base}/runs/${from}` : null;
-  // Settled from a run: back to it; from Results: stay, with what stands now.
+  // Settled here, opened from a run that has more to settle: stay, and offer the next one.
+  const [settledHere, setSettledHere] = useState(false);
+  // Settled from a run: on to its next tail to settle, or back to it when none is left; from
+  // Results: stay, with what stands now.
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
     setError(null);
@@ -69,6 +72,9 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
       if (embedded) {
         await load();
         embedded.onChanged();
+      } else if (runPage && next) {
+        setSettledHere(true);
+        await load();
       } else if (runPage) navigate(runPage);
       else await load();
     } catch (e) {
@@ -127,6 +133,19 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
             </Link>
           )}
         </div>
+        {settledHere && next && (
+          <div className="mt-2 flex items-center gap-2 rounded-xl border border-success-300 bg-success-50 px-3 py-2 text-sm text-success-800 dark:border-success-500/40 dark:bg-success-500/10 dark:text-success-300">
+            ✓ Settled.
+            <Link
+              to={`${base}/tails/${next.cable_end.id}?run=${from}`}
+              replace
+              onClick={() => setSettledHere(false)}
+              className="ml-auto rounded-full bg-brand-500 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-600"
+            >
+              Next: {next.cable_end.name} ›
+            </Link>
+          </div>
+        )}
       </div>
       )}
 
@@ -176,6 +195,21 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
                   )}
                 </div>
                 <Pair row={row} d={d} cableEnds={cableEnds} rejectedHead={run?.result?.ends.find((x) => x.cable_end.id === tailId)?.matched_end?.name ?? null} />
+                {/* Its result was replaced or cleared by someone else: who, when, why, and what to do. */}
+                {d.replaced_by && (
+                  <div className="mt-2 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
+                    <p>
+                      {d.replaced_by.result ? `Replaced by ${who(d.replaced_by.user)}` : `Cleared in Feed Portal by ${who(d.replaced_by.user)}`} · {when(d.replaced_by.at)}
+                      {d.replaced_by.note ? ` · “${d.replaced_by.note}”` : ''}
+                    </p>
+                    {d.replaced_by.result && (
+                      <p>
+                        What stands: {who(d.replaced_by.result.user)}'s {d.replaced_by.result.cable_end.name} ↔ {d.replaced_by.result.matched_end?.name ?? 'not connected'}
+                      </p>
+                    )}
+                    <p className="mt-0.5 font-medium">Run mapping again to check{d.replaced_by.result ? `, or ask ${who(d.replaced_by.user)}` : ''}.</p>
+                  </div>
+                )}
                 {/* Marked not right: what to do next is a new run, from the site. */}
                 {row.rejected && row.status === 'no_match' && !row.how && (
                   <Link to={base} className="mt-2 inline-block rounded-full bg-brand-500 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-600">
@@ -191,9 +225,14 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
               {row.how ? `${who(run.user)}'s newer run waits to be settled by ${who(run.user)}.` : `Only ${who(run.user)}, who ran it, can settle this.`}
             </p>
           )}
-          {d.conflict_with.length > 0 && (
+          {/* The results in the way; not again the one the "Replaced by" block above already names. */}
+          {d.conflict_with.filter((c) => c.id !== d.replaced_by?.result?.id).length > 0 && (
             <p className="text-xs text-error-600 dark:text-error-400">
-              Conflicts with {d.conflict_with.map((c) => `${who(c.user)}'s ${c.cable_end.name} ↔ ${c.matched_end?.name ?? 'not connected'}`).join(', ')}
+              Conflicts with{' '}
+              {d.conflict_with
+                .filter((c) => c.id !== d.replaced_by?.result?.id)
+                .map((c) => `${who(c.user)}'s ${c.cable_end.name} ↔ ${c.matched_end?.name ?? 'not connected'}`)
+                .join(', ')}
             </p>
           )}
           {d.disagreements.length > 0 && (

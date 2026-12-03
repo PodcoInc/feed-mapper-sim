@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AppError, type CableEnd, type DeviceView, type Issue, type ResultRow } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
-import { appBase } from '../../app/results';
+import { appBase, runStateLabel, who } from '../../app/results';
 import { useSite } from '../../app/SiteLayout';
 import { appErrorNode } from '../../app/ErrorText';
 import type { Blocked, Conn } from '../../app/useDomain';
@@ -102,7 +102,7 @@ export default function SitePage() {
           className="mb-3 flex items-center gap-2 rounded-xl border border-brand-300 bg-brand-50 px-4 py-2.5 text-sm hover:bg-brand-100 dark:border-brand-500/40 dark:bg-brand-500/10 dark:hover:bg-brand-500/20"
         >
           <b>Your run</b>
-          <Badge tone={runState === 'done' ? 'success' : runState === 'failed' ? 'error' : 'brand'}>{runState}</Badge>
+          <Badge tone={runState === 'done' ? 'success' : runState === 'failed' ? 'error' : 'brand'}>{runStateLabel(runState ?? '')}</Badge>
           <span className="ml-auto text-brand-600 dark:text-brand-400">{runState === 'done' ? 'Results →' : 'Open →'}</span>
         </Link>
       )}
@@ -181,7 +181,9 @@ export default function SitePage() {
           ) : (
             <div className="mt-1.5 text-center text-xs text-gray-500 dark:text-gray-400">
               {runGoing
-                ? 'Your run is going: open it above.'
+                ? runState === 'queued' && d.state?.active_run
+                  ? `Your run waits for ${who(d.state.active_run.user)}'s run to end.`
+                  : 'Your run is going: open it above.'
                 : mine.length === 0
                   ? 'Install a tail first: tap + Install on one on the right.'
                   : missing

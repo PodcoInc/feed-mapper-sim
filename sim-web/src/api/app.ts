@@ -204,6 +204,8 @@ export interface ResultRow {
   disagrees: boolean;
   rejected: boolean;
   replaced: boolean;
+  /** Of `replaced`: cleared in Feed Portal (nothing took its place). */
+  cleared?: boolean;
 }
 
 export interface ResultList {

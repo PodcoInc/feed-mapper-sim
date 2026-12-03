@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { type Assignment, type CtType, type DeviceListItem } from '../../api/app';
+import { AppError, type Assignment, type CtType, type DeviceListItem } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { SimDevice, Site, Terminal } from '../../api/types';
 import { lineOf } from '../../app/clamps';
 import { chColor } from '../../app/channels';
 import { appBase } from '../../app/results';
+import { OwnerTag } from '../../app/CableEndCard';
 import { endBox } from '../../app/cableEnd';
 import { useSite } from '../../app/SiteLayout';
 import { appErrorNode } from '../../app/ErrorText';
@@ -183,7 +184,9 @@ export default function InstallPage() {
       }
       andThen();
     } catch (e) {
-      setError(appErrorNode(e));
+      // Another user's tail (an older page): the same sentence as the page says it.
+      if (e instanceof AppError && e.body.code === 'not_device_owner' && notYours) setError(notYours);
+      else setError(appErrorNode(e));
     } finally {
       setBusy(false);
     }
@@ -203,6 +206,11 @@ export default function InstallPage() {
   const chosen = !!mac;
   // A device picked here (not one being checked) may still be changed.
   const changeable = fresh || !assigned;
+  // Another user's tail: only its owner changes, takes off or watches it (the server refuses the
+  // rest); its owner is named and nothing that cannot be done is offered.
+  const placed = d.state?.cable_ends.find((c) => c.device_id === mac);
+  const owner = placed?.side === 'tail' && placed.user && placed.user.id !== user ? (placed.user.name ?? placed.user.id) : null;
+  const notYours = owner ? `This is ${owner}'s tail: only ${owner} can change or watch it.` : null;
 
   useTokenRenewed(d.reconnect);
   return (
@@ -213,7 +221,12 @@ export default function InstallPage() {
         </Link>
         <div>
           <h1 className="text-lg leading-tight font-semibold text-gray-900 dark:text-white">{term ? `${fresh || !assigned ? 'Install on' : 'Device on'} ${term.name || term.id}` : 'Install a device'}</h1>
-          {term && <div className="text-xs text-gray-500 dark:text-gray-400">{term.side === 'head' ? 'head · switchboard end' : 'tail · downstream end'}</div>}
+          {term && (
+            <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+              {term.side === 'head' ? 'head · switchboard end' : 'tail · downstream end'}
+              {owner && <OwnerTag end={placed} user={user} />}
+            </div>
+          )}
         </div>
       </div>
       {/* Signed out or no server: the banner or the box says it, not a failed call's error. */}
@@ -261,7 +274,7 @@ export default function InstallPage() {
                   {watching && <WatchTag state={watchState === 'paused' ? 'paused' : 'watching'} />}
                 </div>
               </div>
-              {changeable && (
+              {changeable && !owner && (
                 <button type="button" className="ml-auto cursor-pointer self-start text-sm text-brand-600 hover:underline dark:text-brand-400" onClick={() => void takeOff(() => (setMac(''), setAssigned(null), setFresh(false)))}>
                   change
                 </button>
@@ -269,91 +282,107 @@ export default function InstallPage() {
             </div>
           </section>
 
-          <Step n={1} title="CT model" hint={watching ? 'stop watching to change it' : 'the same for every port'}>
-            <div className="flex flex-wrap gap-1.5">
-              {cts
-                .filter((c) => c.state === 'active' || c.model === ct)
-                .map((c) => (
-                  <button
-                    key={c.model}
-                    type="button"
-                    disabled={busy || watching || c.state !== 'active'}
-                    onClick={() => {
-                      setCt(c.model);
-                      if (used.some(Boolean)) void assign(mac, used, c.model);
-                    }}
-                    className={[
-                      'cursor-pointer rounded-xl border-[1.5px] px-2.5 py-1.5 text-[13px] whitespace-nowrap disabled:cursor-default',
-                      ct === c.model
-                        ? 'border-brand-500 bg-brand-500 text-white shadow-md shadow-brand-500/30'
-                        : 'border-gray-300 enabled:hover:border-brand-400 dark:border-gray-600',
-                    ].join(' ')}
-                  >
-                    <b>
-                      {ct === c.model && '✓ '}
-                      {c.model}
-                    </b>{' '}
-                    <span className={ct === c.model ? 'text-white/85' : 'text-gray-500 dark:text-gray-400'}>{c.max_current} A</span>
-                  </button>
-                ))}
-            </div>
-          </Step>
+          {notYours ? (
+            // Not yours: what it is, nothing to change, take off or watch.
+            <>
+              <p className={`${BOX} p-3.5 text-sm text-gray-700 dark:text-gray-200`}>{notYours}</p>
+              <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
+                <div className="mx-auto flex max-w-xl gap-2">
+                  <Button className="flex-1 py-2.5 text-base" onClick={() => navigate(back)}>
+                    Back
+                  </Button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <Step n={1} title="CT model" hint={watching ? 'stop watching to change it' : 'the same for every port'}>
+                <div className="flex flex-wrap gap-1.5">
+                  {cts
+                    .filter((c) => c.state === 'active' || c.model === ct)
+                    .map((c) => (
+                      <button
+                        key={c.model}
+                        type="button"
+                        disabled={busy || watching || c.state !== 'active'}
+                        onClick={() => {
+                          setCt(c.model);
+                          if (used.some(Boolean)) void assign(mac, used, c.model);
+                        }}
+                        className={[
+                          'cursor-pointer rounded-xl border-[1.5px] px-2.5 py-1.5 text-[13px] whitespace-nowrap disabled:cursor-default',
+                          ct === c.model
+                            ? 'border-brand-500 bg-brand-500 text-white shadow-md shadow-brand-500/30'
+                            : 'border-gray-300 enabled:hover:border-brand-400 dark:border-gray-600',
+                        ].join(' ')}
+                      >
+                        <b>
+                          {ct === c.model && '✓ '}
+                          {c.model}
+                        </b>{' '}
+                        <span className={ct === c.model ? 'text-white/85' : 'text-gray-500 dark:text-gray-400'}>{c.max_current} A</span>
+                      </button>
+                    ))}
+                </div>
+              </Step>
 
-          <Step n={2} title="Clamp the CTs" hint={watching ? 'stop watching to change it' : ct ? 'tap a port to put its CT on the cable' : 'choose the CT model first'}>
-            {siteRec && (
-              <CtBinding
-                term={term}
-                site={siteRec}
-                name={all?.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}
-                dev={simDev}
-                watch={watching ? <WatchTag state={watchState === 'paused' ? 'paused' : 'watching'} small /> : null}
-                ports={used}
-                amps={last}
-                busy={busy || !ct || watching}
-                onToggle={toggle}
-              />
-            )}
-          </Step>
+              <Step n={2} title="Clamp the CTs" hint={watching ? 'stop watching to change it' : ct ? 'tap a port to put its CT on the cable' : 'choose the CT model first'}>
+                {siteRec && (
+                  <CtBinding
+                    term={term}
+                    site={siteRec}
+                    name={all?.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}
+                    dev={simDev}
+                    watch={watching ? <WatchTag state={watchState === 'paused' ? 'paused' : 'watching'} small /> : null}
+                    ports={used}
+                    amps={last}
+                    busy={busy || !ct || watching}
+                    onToggle={toggle}
+                  />
+                )}
+              </Step>
 
-          <Step n={3} title="Check the current" hint={watching ? undefined : assigned ? 'no CT or no load reads 0 A' : 'clamp a CT first'}>
-            <CurrentCheck
-              assigned={!!assigned}
-              online={!!d.state?.devices.find((x) => x.device_id === mac)?.online}
-              watching={watching}
-              state={watchState}
-              reason={d.watches.get(mac)?.reason}
-              ports={used}
-              amps={last}
-              ct={cts.find((c) => c.model === ct)}
-              onWatch={(on) => d.watch(mac, on)}
-            />
-          </Step>
+              <Step n={3} title="Check the current" hint={watching ? undefined : assigned ? 'no CT or no load reads 0 A' : 'clamp a CT first'}>
+                <CurrentCheck
+                  assigned={!!assigned}
+                  online={!!d.state?.devices.find((x) => x.device_id === mac)?.online}
+                  watching={watching}
+                  state={watchState}
+                  reason={d.watches.get(mac)?.reason}
+                  ports={used}
+                  amps={last}
+                  ct={cts.find((c) => c.model === ct)}
+                  onWatch={(on) => d.watch(mac, on)}
+                />
+              </Step>
 
-          <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
-            <div className="mx-auto flex max-w-xl gap-2">
-              <Button className="flex-1 py-2.5 text-base" disabled={busy || !assigned} onClick={done}>
-                Done
-              </Button>
-              {changeable ? (
-                <Button variant="secondary" className="py-2.5" loading={busy} onClick={() => void takeOff(() => navigate(back))} title="Take it off again">
-                  Cancel
-                </Button>
-              ) : (
-                <Button
-                  variant="secondary"
-                  className="py-2.5"
-                  loading={busy}
-                  onClick={() =>
-                    void confirm({ title: `Take ${mac} off ${term.name || term.id}?`, message: 'Its assignment is deleted; its results stay.', confirm: 'Take off', danger: true }).then((ok) => {
-                      if (ok) void takeOff(() => navigate(back));
-                    })
-                  }
-                >
-                  Take off
-                </Button>
-              )}
-            </div>
-          </div>
+              <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
+                <div className="mx-auto flex max-w-xl gap-2">
+                  <Button className="flex-1 py-2.5 text-base" disabled={busy || !assigned} onClick={done}>
+                    Done
+                  </Button>
+                  {changeable ? (
+                    <Button variant="secondary" className="py-2.5" loading={busy} onClick={() => void takeOff(() => navigate(back))} title="Take it off again">
+                      Cancel
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      className="py-2.5"
+                      loading={busy}
+                      onClick={() =>
+                        void confirm({ title: `Take ${mac} off ${term.name || term.id}?`, message: 'Its assignment is deleted; its results stay.', confirm: 'Take off', danger: true }).then((ok) => {
+                          if (ok) void takeOff(() => navigate(back));
+                        })
+                      }
+                    >
+                      Take off
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </>
       )}
     </div>
