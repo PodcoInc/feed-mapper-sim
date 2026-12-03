@@ -116,6 +116,15 @@ func judge(v *EndVerdict) {
 		switch {
 		case v.Outcome == "inconclusive":
 			v.Verdict, v.Note = Correct, "the server: "+reason+"; expected: "+ex.Why
+		case matched && ex.PhasesAlike && v.MatchedEnd.ID == ex.Head.ID:
+			// Phases that cannot be told apart, yet matched: right if it got them right.
+			ok := samePairs(v.Pairs, ex.Pairs)
+			v.ChannelOK = &ok
+			if ok {
+				v.Verdict, v.Note = Correct, "its phases carry one load: phases unclear was expected, and it guessed them right"
+			} else {
+				v.Verdict, v.Note = Wrong, fmt.Sprintf("its phases carry one load: phases unclear was expected, yet it matched channels %s, not %s", pairsText(v.Pairs), pairsText(ex.Pairs))
+			}
 		case matched:
 			v.Verdict, v.Note = Wrong, "cannot be told apart, yet matched "+v.MatchedEnd.Name
 		default:

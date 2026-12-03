@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"feed-mapper-sim/internal/mapper"
+	"feed-mapper-sim/internal/sites"
+	"feed-mapper-sim/internal/sources"
 )
 
 // DefaultMinAmps is mapper-server's default min_amps: below it (RMS over
@@ -39,6 +41,11 @@ type Expected struct {
 	// a quarter of the capture: the server may line them up there, where
 	// nothing tells them apart, so cannot tell is right too.
 	Either bool `json:"either,omitempty"`
+	// PhasesAlike: the tail's channels are phases of one three-phase line
+	// whose phases share one load exactly, only 120° apart: which phase is
+	// which cannot be told (Phases unclear). Kind is inconclusive; Head and
+	// Pairs say how it is wired.
+	PhasesAlike bool `json:"phases_alike,omitempty"`
 }
 
 // chRef is a channel of a device in the run.
@@ -252,10 +259,40 @@ func expectEnd(chs []chRef, rc runChannels, recs map[string]Record) Expected {
 		either = either || o.either
 	}
 	why := joinWhy(list)
+	if phasesAlike(chs, recs) {
+		why += "; its phases carry one load, only 120° apart: which phase is which cannot be told"
+		return Expected{Kind: ExpectInconclusive, Head: head, Pairs: pairs, Why: why, Either: either, PhasesAlike: true}
+	}
 	if either {
 		why += "; its load and another line's stayed level for a quarter of the capture: cannot tell is right too"
 	}
 	return Expected{Kind: ExpectMatch, Head: head, Pairs: pairs, Why: why, Either: either}
+}
+
+// phasesAlike: two or more channels on the phases of one three-phase line
+// whose phases share one load exactly (sources.PhasesAlike): the same current
+// 120° apart, so a run cannot tell which phase is which.
+func phasesAlike(chs []chRef, recs map[string]Record) bool {
+	if len(chs) < 2 {
+		return false
+	}
+	var first *sites.Line
+	for _, k := range chs {
+		l := recs[k.mac].Channels[k.ch-1].Line
+		if l == nil || l.Source == nil {
+			return false
+		}
+		if first == nil {
+			first = l
+			continue
+		}
+		// The key is SITE/instance/conductor: the same instance, another conductor.
+		i, j := strings.LastIndex(l.Key, "/"), strings.LastIndex(first.Key, "/")
+		if i < 0 || j < 0 || l.Key[:i] != first.Key[:j] || l.Key == first.Key || !sources.PhasesAlike(l.Source, first.Source) {
+			return false
+		}
+	}
+	return true
 }
 
 func label(k chRef, n int) string {

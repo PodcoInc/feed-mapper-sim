@@ -398,6 +398,20 @@ func Same(a, b *Source) bool {
 	return fmt.Sprint(x) == fmt.Sprint(y)
 }
 
+// PhasesAlike: two phases (lines from Line) of one three-phase source that
+// share one load exactly: the same current but for its phase, 120° apart, so
+// a run cannot tell which phase is which. Phases with an imbalance, or with
+// loads or harmonics of their own, are not.
+func PhasesAlike(a, b *Source) bool {
+	if a.ImbalancePct != 0 || b.ImbalancePct != 0 || a.ownLoad || b.ownLoad {
+		return false
+	}
+	x, y := *a, *b
+	x.PhaseDeg, y.PhaseDeg = 0, 0
+	x.conductor, y.conductor = 0, 0
+	return Same(&x, &y)
+}
+
 // Alike: two lines a run cannot tell apart when it may slide one against the
 // other by up to lagUs in time to line them up (the server does, within a
 // capture): the Same, or two steps loads alike but for a shift that sliding

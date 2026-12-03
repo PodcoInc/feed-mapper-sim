@@ -2,6 +2,7 @@ package verdict
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"testing"
 
@@ -276,5 +277,48 @@ func TestTwinNamesItsHeads(t *testing.T) {
 	v := judgeOne(t, runJSON(t, 1, "inconclusive", "", nil), rec(h1, on("F1")), rec(h2, on("F2")), rec(t1, twin("F3", "F1")))
 	if v.Expected.Kind != ExpectInconclusive || len(v.Expected.Alike) != 1 || v.Expected.Why != "same current as on CB-1" {
 		t.Fatalf("%+v", v.Expected)
+	}
+}
+
+// phase: conductor c of a three-phase instance whose phases share one load
+// (imbalance 0) or wander on their own (imbalance > 0).
+func phase(inst string, c int, imbalance float64) ChannelRecord {
+	r := on(inst)
+	r.Line.Key = fmt.Sprintf("S/%s/%d", inst, c)
+	s := &sources.Source{Name: inst, RmsA: 20, Phases: 3, ImbalancePct: imbalance}
+	s.Defaults()
+	// As recorded: the line of one phase (single-phase, shifted 120° a conductor), through JSON.
+	b, _ := json.Marshal(s.Line(7, c))
+	var l sources.Source
+	_ = json.Unmarshal(b, &l)
+	r.Line.Source = &l
+	return r
+}
+
+func TestThreePhaseWithOneLoad(t *testing.T) {
+	for _, imb := range []float64{0, 20} {
+		heads := []Record{rec(h1, phase("A", 1, imb), phase("A", 2, imb), phase("A", 3, imb)), rec(h2, on("B.L1"), on("B.L2"), on("B.L3"))}
+		tail := rec(t1, phase("A", 1, imb), phase("A", 3, imb), phase("A", 2, imb)) // L2 and L3 swapped
+		recs := append(heads, tail)
+		unclear := judgeOne(t, runJSON(t, 3, "inconclusive", "", nil), recs...)
+		right := judgeOne(t, runJSON(t, 3, "matched", "CB-1", [][2]int{{1, 1}, {2, 3}, {3, 2}}), recs...)
+		wrong := judgeOne(t, runJSON(t, 3, "matched", "CB-1", [][2]int{{1, 3}, {2, 2}, {3, 1}}), recs...)
+		if imb == 0 {
+			// One load on every phase: phases unclear is the answer; a matched answer is judged by its channels.
+			if !unclear.Expected.PhasesAlike || unclear.Expected.Kind != ExpectInconclusive || unclear.Verdict != Correct {
+				t.Fatalf("one load, inconclusive: %+v %s %s", unclear.Expected, unclear.Verdict, unclear.Note)
+			}
+			if right.Verdict != Correct || wrong.Verdict != Wrong {
+				t.Fatalf("one load, matched: right %s, wrong %s (%s)", right.Verdict, wrong.Verdict, wrong.Note)
+			}
+		} else {
+			// Phases with loads of their own: a match is expected, as before.
+			if unclear.Expected.PhasesAlike || unclear.Expected.Kind != ExpectMatch || unclear.Verdict != Undecided {
+				t.Fatalf("imbalanced: %+v %s", unclear.Expected, unclear.Verdict)
+			}
+			if right.Verdict != Correct || wrong.Verdict != Wrong {
+				t.Fatalf("imbalanced, matched: right %s, wrong %s", right.Verdict, wrong.Verdict)
+			}
+		}
 	}
 }

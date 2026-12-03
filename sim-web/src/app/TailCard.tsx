@@ -40,7 +40,8 @@ export function confirmsAtOnce(e: EndResult, detail: ResultDetail | undefined, r
  * line (Confirm, Not connected, Choose, Match phases), and a small drawing of head and tail below.
  * Tapping the card opens the tail's own page (TailPage), which shows it `inline`: what happened and
  * what to do, the result in force, the heads it could not tell apart, the channels (set per head
- * channel next to the run's guess), how you know (kept as the note), and the buttons.
+ * channel from the phase marks: the run gives no guess when it cannot tell them), how you know (kept
+ * as the note), and the buttons.
  */
 export function TailCard({
   e,
@@ -126,9 +127,6 @@ export function TailCard({
         if (!inline) openPage();
       }
     });
-  // The run's best guess of the phases on the picked head, to compare with yours.
-  const guess = channelsUnclear && pick ? toPairs(cands.find((c) => c.cable_end.id === pick)?.channel_map) : null;
-  const differ = guess && pairs ? pairs.filter(([h, t]) => !guess.some(([gh, gt]) => gh === h && gt === t)).map(([h]) => h) : [];
   // The result in force from an earlier run: shown to compare with, and replaced by what is settled here.
   const now = waiting ? standingNow(detail, runId) : null;
   const nowPairs = toPairs(now?.channel_map);
@@ -326,33 +324,19 @@ export function TailCard({
 
       {waiting && channelsUnclear && pick && pairs ? (
         <>
-          {guess && (
-            <>
-              <div className="mt-3 flex items-baseline gap-1.5">
-                <b className="text-[13px]">Run's guess</b>
-                <span className="text-[11px] text-gray-500 dark:text-gray-400">not sure: the phases look alike</span>
-              </div>
-              <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-1 dark:border-gray-600 dark:bg-gray-800/60">
-                <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={guess} amps={amps} dashed editable={false} onChange={() => undefined} />
-              </div>
-            </>
-          )}
-          <div className="mt-3 flex items-baseline gap-1.5">
-            <b className="text-[13px]">Yours</b>
-            <span className="text-[11px] text-gray-500 dark:text-gray-400">set each head channel's tail channel</span>
-            {guess && (
-              <button type="button" className="ml-auto cursor-pointer text-xs text-brand-600 hover:underline dark:text-brand-400" onClick={() => setPairs(guess)}>
-                Use the guess
-              </button>
-            )}
-          </div>
-          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={pairs} amps={amps} dashed={false} editable={false} onChange={setPairs} flags={differ} />
-          <PhasePicker pairs={pairs} guess={guess} onChange={setPairs} />
-          {differ.length > 0 && (
-            <p className="mt-1 text-xs text-warning-600 dark:text-warning-400">
-              ! {differ.length} channel{differ.length === 1 ? '' : 's'} differ from the run's guess
+          {/* The run cannot tell the phases apart: no guess of its own, only what is seen on site (said
+              once: the box above says it when it is shown). */}
+          {!why && (
+            <p className="mt-3 text-sm text-gray-700 dark:text-gray-200">
+              Which phase is which could not be told. Check the phase marks on site, then match the phases.
             </p>
           )}
+          <div className="mt-3 flex items-baseline gap-1.5">
+            <b className="text-[13px]">Phases</b>
+            <span className="text-[11px] text-gray-500 dark:text-gray-400">set each head channel's tail channel</span>
+          </div>
+          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={pairs} amps={amps} dashed={false} editable={false} onChange={setPairs} />
+          <PhasePicker pairs={pairs} onChange={setPairs} />
         </>
       ) : e.outcome === 'inconclusive' && !decidable && !settled ? null : (
         <Wiring
@@ -455,8 +439,8 @@ function setPair(pairs: number[][], h: number, t: number): number[][] {
   return pairs.map(([x, y]) => (x === h ? [x, t] : y === t && from !== undefined ? [x, from] : [x, y]));
 }
 
-/** A row per head channel with a button per tail channel: tap the one it goes to (the run's guess marked). */
-function PhasePicker({ pairs, guess, onChange }: { pairs: number[][]; guess: number[][] | null; onChange: (p: number[][]) => void }) {
+/** A row per head channel with a button per tail channel: tap the one it goes to. */
+function PhasePicker({ pairs, onChange }: { pairs: number[][]; onChange: (p: number[][]) => void }) {
   const tails = [...pairs.map(([, t]) => t)].sort((a, b) => a - b);
   return (
     <div className="mt-1 space-y-1.5">
@@ -466,7 +450,6 @@ function PhasePicker({ pairs, guess, onChange }: { pairs: number[][]; guess: num
           <span className="w-[74px] shrink-0 font-mono whitespace-nowrap">head ch{h} →</span>
           {tails.map((t) => {
             const on = t === cur;
-            const guessed = guess?.some(([gh, gt]) => gh === h && gt === t);
             return (
               <button
                 key={t}
@@ -476,7 +459,6 @@ function PhasePicker({ pairs, guess, onChange }: { pairs: number[][]; guess: num
                 style={on ? { borderColor: chColor(h), background: `color-mix(in srgb, ${chColor(h)} 20%, transparent)` } : undefined}
               >
                 ch{t}
-                {guessed && <span className="ml-1 text-[10px] font-normal text-gray-500 dark:text-gray-400">guess</span>}
               </button>
             );
           })}

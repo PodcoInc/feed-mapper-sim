@@ -263,3 +263,26 @@ func TestPhaseLoads(t *testing.T) {
 		t.Fatal("per-phase loads on a single-phase source accepted")
 	}
 }
+
+func TestPhasesAlike(t *testing.T) {
+	mk := func(s Source) *Source {
+		s.Name, s.RmsA, s.Phases = "F", 30, 3
+		s.Load = Load{Kind: "random", SlotMs: 400, MinPct: 50, MaxPct: 150}
+		s.Defaults()
+		return &s
+	}
+	one := mk(Source{})
+	if !PhasesAlike(one.Line(3, 1), one.Line(3, 2)) {
+		t.Fatal("phases of one load: alike")
+	}
+	if PhasesAlike(one.Line(3, 1), one.Line(4, 2)) {
+		t.Fatal("another instance (seed): not alike")
+	}
+	if imb := mk(Source{ImbalancePct: 20}); PhasesAlike(imb.Line(3, 1), imb.Line(3, 2)) {
+		t.Fatal("phases wandering on their own: not alike")
+	}
+	own := mk(Source{PhaseLoads: []Load{{Kind: "constant"}, {Kind: "constant"}, {Kind: "random", SlotMs: 300, MinPct: 40, MaxPct: 120}}})
+	if PhasesAlike(own.Line(3, 1), own.Line(3, 3)) {
+		t.Fatal("phases with loads of their own: not alike")
+	}
+}

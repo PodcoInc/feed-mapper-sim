@@ -231,6 +231,11 @@ export interface Expected {
   alike?: string[];
   /** A match whose load did not change during the capture: cannot tell is right too. */
   either?: boolean;
+  /**
+   * With kind inconclusive: the phases of one three-phase line that share one load, only 120°
+   * apart: which phase is which cannot be told (Phases unclear); head and pairs say how it is wired.
+   */
+  phases_alike?: boolean;
 }
 
 /** A site of the app's backend (the sim-server), with the simulator's workspace. */
