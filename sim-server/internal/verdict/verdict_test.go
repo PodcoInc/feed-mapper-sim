@@ -122,7 +122,9 @@ func TestVerdicts(t *testing.T) {
 		{"undecided", rec(t1, on("F1")), "inconclusive", "", nil, Undecided, ExpectMatch},
 		{"no head reads it", rec(t1, on("F9")), "no_match", "", nil, Correct, ExpectNoMatch},
 		{"matched what it should not", rec(t1, on("F9")), "matched", "CB-1", [][2]int{{1, 1}}, Wrong, ExpectNoMatch},
-		{"on nothing", rec(t1, ChannelRecord{}), "inconclusive", "", nil, Correct, ExpectInconclusive},
+		// No current: not judged, whatever the server says (Q-61).
+		{"on nothing", rec(t1, ChannelRecord{}), "inconclusive", "", nil, Unknown, ExpectInconclusive},
+		{"on nothing, matched", rec(t1, ChannelRecord{}), "matched", "CB-1", [][2]int{{1, 1}}, Unknown, ExpectInconclusive},
 		{"twin on a head, matched", rec(t1, twin("F3", "F1")), "matched", "CB-1", [][2]int{{1, 1}}, Wrong, ExpectInconclusive},
 	}
 	for _, c := range cases {
@@ -141,7 +143,7 @@ func twin(name, of string) ChannelRecord {
 
 func TestSourceOff(t *testing.T) {
 	v := judgeOne(t, runJSON(t, 1, "inconclusive", "", nil), rec(h1, off("F1")), rec(h2, on("F2")), rec(t1, off("F1")))
-	if v.Expected.Kind != ExpectInconclusive || v.Verdict != Correct {
+	if v.Expected.Kind != ExpectInconclusive || !v.Expected.NoCurrent || v.Verdict != Unknown {
 		t.Fatalf("%s / %s", v.Expected.Kind, v.Verdict)
 	}
 }
@@ -253,7 +255,7 @@ func TestMinAmps(t *testing.T) {
 	// Below the run's min_amps over the capture: no current; above it: a match.
 	low := func(name string, a float64) ChannelRecord { c := on(name); c.CaptureRmsA = a; return c }
 	b := runJSON(t, 1, "inconclusive", "", nil)
-	if v := judgeOne(t, b, rec(h1, low("F1", 0.3)), rec(h2, on("F2")), rec(t1, low("F1", 0.3))); v.Expected.Kind != ExpectInconclusive || v.Verdict != Correct {
+	if v := judgeOne(t, b, rec(h1, low("F1", 0.3)), rec(h2, on("F2")), rec(t1, low("F1", 0.3))); v.Expected.Kind != ExpectInconclusive || v.Verdict != Unknown {
 		t.Fatalf("0.3 A: %s / %s (%s)", v.Expected.Kind, v.Verdict, v.Expected.Why)
 	}
 	m := runJSON(t, 1, "matched", "CB-1", [][2]int{{1, 1}})

@@ -46,6 +46,9 @@ type Expected struct {
 	// which cannot be told (Phases unclear). Kind is inconclusive; Head and
 	// Pairs say how it is wired.
 	PhasesAlike bool `json:"phases_alike,omitempty"`
+	// NoCurrent: a channel of the tail carries no usable current (Kind is
+	// inconclusive): whatever the server says, the end is not judged.
+	NoCurrent bool `json:"no_current,omitempty"`
 }
 
 // chRef is a channel of a device in the run.
@@ -96,6 +99,8 @@ type one struct {
 	why    string
 	either bool
 	alike  []string
+	// noCurrent: the channel carries no usable current.
+	noCurrent bool
 }
 
 func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
@@ -116,7 +121,7 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 		default:
 			why += fmt.Sprintf(": %.2f A over the capture, under the server's %g A", c.RmsA(), rc.minAmps)
 		}
-		return one{kind: ExpectInconclusive, why: why}
+		return one{kind: ExpectInconclusive, why: why, noCurrent: true}
 	}
 	key, name := c.Line.Key, c.Line.Name
 	mistake := ""
@@ -221,7 +226,7 @@ func expectEnd(chs []chRef, rc runChannels, recs map[string]Record) Expected {
 	for _, kind := range []string{ExpectUnknown, ExpectInconclusive} {
 		for i, o := range list {
 			if o.kind == kind {
-				return Expected{Kind: kind, Why: label(chs[i], len(chs)) + o.why, Alike: o.alike}
+				return Expected{Kind: kind, Why: label(chs[i], len(chs)) + o.why, Alike: o.alike, NoCurrent: o.noCurrent}
 			}
 		}
 	}

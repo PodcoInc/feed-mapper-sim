@@ -483,6 +483,7 @@ function DevicePicker({
           const item = list.find((x) => x.device_id === s.mac);
           const name = item?.name ?? s.label ?? s.mac;
           if (s.state === 'rejected') return { sim: s, name, why: 'rejected in the portal', group: 'waiting' };
+          if (s.state === 'refused') return { sim: s, name, why: 'refused: too many waiting', group: 'waiting' };
           if (!s.has_token || s.state === 'awaiting_approval' || s.state === 'joining') return { sim: s, name, why: 'waiting for approval', group: 'waiting' };
           if (item?.domain === site) return { sim: s, name, why: `on ${cableEnds.find((c) => c.device_id === s.mac)?.name ?? 'a cable'}`, group: 'here' };
           if (item?.domain) return { sim: s, name, why: `on site ${item.domain_name ?? item.domain}`, group: 'other' };

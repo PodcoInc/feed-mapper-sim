@@ -1,6 +1,7 @@
 // What the sim-server's /sim/v1 returns (sim-server/internal/...).
 
-export type DeviceState = 'off' | 'joining' | 'awaiting_approval' | 'rejected' | 'connecting' | 'online' | 'offline';
+/** refused: the server would not let one more device wait for approval from its address (it tries again in 30 s). */
+export type DeviceState = 'off' | 'joining' | 'awaiting_approval' | 'rejected' | 'refused' | 'connecting' | 'online' | 'offline';
 export type DevicePhase = 'idle' | 'prepared' | 'capturing' | 'uploading';
 
 export interface DeviceStats {

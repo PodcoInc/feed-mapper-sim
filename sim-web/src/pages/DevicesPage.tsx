@@ -32,6 +32,7 @@ const STATE: Record<SimDevice['state'], { label: string; tone: Tone; dot: string
   joining: { label: 'Joining', tone: 'warning', dot: 'bg-warning-500', hint: 'Connecting without a token to ask to join' },
   awaiting_approval: { label: 'Waiting for approval', tone: 'warning', dot: 'bg-warning-500', hint: 'Asked to join; approve it in the portal' },
   rejected: { label: 'Rejected', tone: 'error', dot: 'bg-error-500', hint: 'An admin rejected it; it asks again in 10 minutes' },
+  refused: { label: 'Refused', tone: 'error', dot: 'bg-error-500', hint: 'Refused: too many devices waiting for approval from this address; it tries again every 30 s' },
   connecting: { label: 'Connecting', tone: 'warning', dot: 'bg-warning-500', hint: 'Connecting with its token' },
   online: { label: 'Online', tone: 'success', dot: 'bg-success-500', hint: 'Connected' },
   offline: {
@@ -53,7 +54,7 @@ const PHASE: Record<SimDevice['phase'], string> = { idle: '', prepared: 'Prepare
 
 /** The steps a device goes through to be online. */
 const STEPS: { label: string; states: SimDevice['state'][] }[] = [
-  { label: 'Joining', states: ['joining'] },
+  { label: 'Joining', states: ['joining', 'refused'] },
   { label: 'Waiting for approval', states: ['awaiting_approval', 'rejected'] },
   { label: 'Connecting', states: ['connecting', 'offline'] },
   { label: 'Online', states: ['online'] },
@@ -169,13 +170,16 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
   // Waiting for an admin, and those an admin rejected (they ask again by themselves), apart.
   const waiting = (d: SimDevice) => d.power && d.state === 'awaiting_approval';
   const rejected = (d: SimDevice) => d.power && d.state === 'rejected';
+  const refused = (d: SimDevice) => d.power && d.state === 'refused';
   const groups: { key: string; title: string; hint?: string; items: SimDevice[] }[] = [];
   const need = shown.filter(waiting);
   if (need.length) groups.push({ key: '!', title: 'Needs approval', items: need });
   const turnedDown = shown.filter(rejected);
   if (turnedDown.length)
     groups.push({ key: '!r', title: 'Rejected', hint: 'An admin rejected it in the portal; it asks again in 10 minutes', items: turnedDown });
-  const rest = shown.filter((d) => !waiting(d) && !rejected(d));
+  const turnedAway = shown.filter(refused);
+  if (turnedAway.length) groups.push({ key: '!f', title: 'Refused', hint: 'Refused: too many devices waiting for approval from this address; it tries again every 30 s', items: turnedAway });
+  const rest = shown.filter((d) => !waiting(d) && !rejected(d) && !refused(d));
   const siteIds = [...new Set(rest.map(siteOf).filter(Boolean))].sort();
   for (const id of siteIds) {
     const name = sites.find((s) => s.external_id === id)?.name;
@@ -234,14 +238,14 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
             title={g.hint}
             className={[
               'flex w-full cursor-pointer items-center gap-1.5 bg-gray-50 px-3 py-1.5 text-left text-[13px] font-semibold dark:bg-white/[0.03]',
-              g.key === '!' ? 'text-warning-600 dark:text-warning-400' : g.key === '!r' ? 'text-error-600 dark:text-error-400' : g.key ? 'text-gray-900 dark:text-white' : 'text-sky-600 dark:text-sky-400',
+              g.key === '!' ? 'text-warning-600 dark:text-warning-400' : g.key === '!r' || g.key === '!f' ? 'text-error-600 dark:text-error-400' : g.key ? 'text-gray-900 dark:text-white' : 'text-sky-600 dark:text-sky-400',
             ].join(' ')}
           >
             <span className={['transition-transform', closed.has(g.key) ? '' : 'rotate-90'].join(' ')}>▸</span>
             <span className="truncate">{g.title}</span>
             <span className="ml-auto text-xs font-medium text-gray-500 dark:text-gray-400">{g.items.length}</span>
           </button>
-          {g.key === '!r' && !closed.has(g.key) && <p className="px-3 pt-1 text-[11px] text-gray-600 dark:text-gray-300">{g.hint}</p>}
+          {(g.key === '!r' || g.key === '!f') && !closed.has(g.key) && <p className="px-3 pt-1 text-[11px] text-gray-600 dark:text-gray-300">{g.hint}</p>}
           {!closed.has(g.key) &&
             g.items.map((d) => {
               const st = stateOf(d);
@@ -443,7 +447,7 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
                       className={[
                         'rounded-full border px-2 py-0.5',
                         i === step
-                          ? d.state === 'rejected' || d.state === 'offline'
+                          ? d.state === 'rejected' || d.state === 'refused' || d.state === 'offline'
                             ? 'border-error-500 text-error-600 dark:text-error-400'
                             : 'border-success-500 bg-success-50 text-success-700 dark:bg-success-500/10 dark:text-success-400'
                           : i < step
@@ -451,7 +455,7 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
                             : 'border-gray-300 text-gray-500 dark:border-gray-700 dark:text-gray-400',
                       ].join(' ')}
                     >
-                      {i === 1 && d.state === 'rejected' ? 'Rejected' : i === 2 && d.state === 'offline' ? 'Offline' : s.label}
+                      {i === 0 && d.state === 'refused' ? 'Refused' : i === 1 && d.state === 'rejected' ? 'Rejected' : i === 2 && d.state === 'offline' ? 'Offline' : s.label}
                     </span>
                   </span>
                 ))}
@@ -800,7 +804,7 @@ function ErrorsSection({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors>
       {open && (
         <div className="mt-3 space-y-3">
           <div className="flex flex-wrap items-center gap-4">
-            <NumberInput label="Clock (ppm)" value={e.clock_ppm} min={-1000} max={1000} step={1} onSave={(clock_ppm) => save({ clock_ppm })} />
+            <NumberInput label="Clock (ppm)" value={e.clock_ppm} min={-20000} max={20000} step={1} onSave={(clock_ppm) => save({ clock_ppm })} />
             <NumberInput label="Noise (A)" value={e.noise_a} min={0} max={100} step={0.01} onSave={(noise_a) => save({ noise_a })} />
             <span className="ml-auto flex gap-2">
               <Button variant="secondary" size="xs" onClick={() => void save({ ideal: true })} title="Every error 0">

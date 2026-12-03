@@ -249,13 +249,13 @@ func (m *Manager) Get(mac string) (View, error) {
 }
 
 func checkErrors(e simdevice.Errors) error {
-	bad := e.ClockPPM < -1000 || e.ClockPPM > 1000 || e.NoiseA < 0 || e.NoiseA > 100
+	bad := e.ClockPPM < -20000 || e.ClockPPM > 20000 || e.NoiseA < 0 || e.NoiseA > 100
 	for i := 0; i < 3; i++ {
 		bad = bad || e.GainErrPct[i] <= -100 || e.GainErrPct[i] > 1000 ||
 			e.PhaseErrDeg[i] < -180 || e.PhaseErrDeg[i] > 180 || e.OffsetA[i] < -100 || e.OffsetA[i] > 100
 	}
 	if bad {
-		return errors.New("errors: clock_ppm ±1000, gain_err_pct > −100 and ≤ 1000, phase_err_deg ±180, offset_a ±100, noise_a 0–100")
+		return errors.New("errors: clock_ppm ±20000, gain_err_pct > −100 and ≤ 1000, phase_err_deg ±180, offset_a ±100, noise_a 0–100")
 	}
 	return nil
 }

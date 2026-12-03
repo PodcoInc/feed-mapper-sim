@@ -116,6 +116,11 @@ func judge(v *EndVerdict) {
 	}
 	ex := v.Expected
 	matched := v.Outcome == "matched" && v.MatchedEnd != nil
+	if ex.NoCurrent {
+		// No current on the line: not judged, whatever the server says (user, Q-61).
+		v.Verdict, v.Note = Unknown, strings.TrimSpace("not judged: "+ex.Why+"; the server: "+v.Outcome+" "+reason)
+		return
+	}
 	switch ex.Kind {
 	case ExpectUnknown:
 		v.Verdict, v.Note = Unknown, ex.Why

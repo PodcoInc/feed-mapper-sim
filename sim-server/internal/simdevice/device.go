@@ -513,6 +513,7 @@ const (
 	endReconnect end = iota
 	endProvisioned
 	endRejected
+	endRefused
 	endPowerOff
 	endStop
 )
@@ -522,6 +523,7 @@ const (
 	backoffMax       = 30 * time.Second
 	uploadBackoffMax = 60 * time.Second
 	rejectWait       = 10 * time.Minute
+	refusedWait      = 30 * time.Second
 	writeWait        = 10 * time.Second
 	uploadReplyWait  = 10 * time.Second
 )
@@ -610,6 +612,11 @@ func (d *Device) run() {
 		case endRejected:
 			d.set(func() { d.state = "rejected" })
 			if !d.sleep(rejectWait) {
+				return
+			}
+			continue
+		case endRefused:
+			if !d.sleep(refusedWait) {
 				return
 			}
 			continue
@@ -718,15 +725,28 @@ func (c *conn) traceIn(m *serverMsg, raw []byte) {
 
 func ptr[T any](v T) *T { return &v }
 
+// RefusedText: the server would not let one more device wait for approval from this address.
+const RefusedText = "Refused: too many devices waiting for approval from this address"
+
 // join asks to join with the MAC and waits for an admin's decision.
 func (d *Device) join() end {
 	d.set(func() { d.state = "joining" })
 	mac := d.MAC()
-	ws, _, err := websocket.DefaultDialer.Dial(d.env.WSURL, nil)
+	ws, resp, err := websocket.DefaultDialer.Dial(d.env.WSURL, nil)
 	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusTooManyRequests {
+			// The server keeps a few devices waiting per address: tried again a little later.
+			d.set(func() { d.state = "refused"; d.lastError = RefusedText })
+			return endRefused
+		}
 		d.set(func() { d.lastError = "connect: " + err.Error() })
 		return endReconnect
 	}
+	d.set(func() {
+		if d.lastError == RefusedText {
+			d.lastError = ""
+		}
+	})
 	defer ws.Close()
 	d.trace(TraceEvent{Dir: "conn", Kind: "connected", Note: "without a token"})
 	c := &conn{d: d, ws: ws}
