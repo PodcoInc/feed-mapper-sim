@@ -46,7 +46,10 @@ export function SiteSummary({
     const load = () =>
       sim
         .verdicts(site.external_id)
-        .then((l) => setRuns(l))
+        .then((l) => {
+          setRuns(l);
+          setError(null);
+        })
         .catch((e) => setError(errorText(e)));
     void load();
     const t = window.setInterval(() => void load(), 10000);
@@ -95,7 +98,7 @@ export function SiteSummary({
         <Tile label="Runs" value={stats.total} note={stats.total ? `${stats.done} done · ${stats.failed} failed` : 'none yet'} />
         <Tile
           label="Answers right"
-          value={stats.judged ? `${Math.round(((stats.totals.correct ?? 0) / stats.judged) * 100)} %` : '—'}
+          value={stats.judged ? `${Math.round(((stats.totals.correct ?? 0) / stats.judged) * 100)}%` : '—'}
           note={stats.judged ? `${stats.totals.correct ?? 0} of ${stats.judged} ends judged` : 'no ends judged yet'}
         />
         <Tile label="Wrong answers" value={stats.totals.wrong ?? 0} note="a confident wrong match" alert={(stats.totals.wrong ?? 0) > 0} />
@@ -137,7 +140,10 @@ export function SiteSummary({
       <AnswerKey site={site} />
 
       <Panel title="Runs, oldest to newest" note={runs && runs.length > SHOWN_RUNS ? `the last ${SHOWN_RUNS} of ${runs.length}` : undefined}>
-        {runs === null ? <Spinner /> : runs.length === 0 ? <Empty>No runs on this site yet: start one in the app.</Empty> : <RunsChart runs={runs.slice(0, SHOWN_RUNS).reverse()} />}
+        {/* Not read (mapper-server does not answer): said, not a spinner that never stops. */}
+        {runs === null && error ? (
+          <Empty>Cannot reach mapper-server: the runs show again as soon as it answers.</Empty>
+        ) : runs === null ? <Spinner /> : runs.length === 0 ? <Empty>No runs on this site yet: start one in the app.</Empty> : <RunsChart runs={runs.slice(0, SHOWN_RUNS).reverse()} />}
       </Panel>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -175,7 +181,7 @@ export function SiteSummary({
                 const up = d.power && d.state === 'online';
                 return (
                   <tr key={d.mac} className="border-t border-gray-100 dark:border-gray-800">
-                    <td className="py-1.5">
+                    <td className="py-2.5">
                       <Link className="text-brand-600 hover:underline dark:text-brand-400" to={`/devices?d=${encodeURIComponent(d.mac)}`}>
                         {names?.[d.mac] || d.label || d.mac}
                       </Link>
@@ -186,10 +192,10 @@ export function SiteSummary({
                         </span>
                       )}
                     </td>
-                    <td className="py-1.5">
+                    <td className="py-2.5">
                       {named.join(', ')} {side && <span className="text-xs text-gray-500 dark:text-gray-400">{side}</span>}
                     </td>
-                    <td className="py-1.5">
+                    <td className="py-2.5">
                       <span className="inline-flex items-center gap-1.5">
                         <span className={['h-2 w-2 rounded-full', up ? 'bg-success-500' : d.power ? 'bg-warning-500' : 'bg-gray-400'].join(' ')} />
                         {deviceStateLabel(d.power, d.state)}
@@ -236,7 +242,7 @@ function Identity({ site, onSaved, onDeleted }: { site: Site; onSaved: (s: Site)
     }
     const ok = await confirm({
       title: `Delete site ${site.external_id}?`,
-      message: "Only the simulator's record goes: on mapper-server its domain, assignments and results stay.",
+      message: "Only the simulator's record goes: on the portal the site, its devices and results stay.",
       confirm: 'Delete',
       danger: true,
     });
@@ -280,7 +286,7 @@ function Identity({ site, onSaved, onDeleted }: { site: Site; onSaved: (s: Site)
 
 function Tile({ label, value, note, alert }: { label: string; value: string | number; note: string; alert?: boolean }) {
   return (
-    <div className="rounded-xl border border-gray-300 p-3 dark:border-gray-700">
+    <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
       <div className="text-xs text-gray-500 dark:text-gray-400">{label}</div>
       <div className={['mt-0.5 text-2xl font-semibold', alert ? 'text-error-600 dark:text-error-400' : 'text-gray-900 dark:text-white'].join(' ')}>{value}</div>
       <div className="text-xs text-gray-500 dark:text-gray-400">{note}</div>
@@ -290,7 +296,7 @@ function Tile({ label, value, note, alert }: { label: string; value: string | nu
 
 function Panel({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-gray-300 p-3 dark:border-gray-700">
+    <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
       <div className="mb-2.5 flex items-baseline gap-2">
         <span className="text-sm font-semibold">{title}</span>
         {note && <span className="text-xs text-gray-500 dark:text-gray-400">{note}</span>}

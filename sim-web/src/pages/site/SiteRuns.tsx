@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { misplacedText, type Site, type VerdictKind, type VerdictSummary } from '../../api/types';
-import { appBase, runStateLabel, when } from '../../app/results';
+import { appBase, runShort, runStateLabel, when } from '../../app/results';
 import { TONE_TEXT, VERDICT, VerdictCounts } from '../../app/Verdicts';
 import { failureName } from '../../app/explain';
-import { Badge, Card, ErrorBanner, Spinner } from '../../components/ui';
+import { Badge, ErrorBanner, Spinner } from '../../components/ui';
+import { CopyButton } from '../../components/ui/CopyButton';
 import { useSim } from '../../context/SimContext';
 
 /** The totals shown as cards, in the verdict table's words and colours. */
@@ -48,32 +49,39 @@ export function SiteRuns({ site }: { site: Site }) {
           </div>
         ))}
       </div>
-      <Card>
-        {list === null ? (
-          <Spinner />
-        ) : list.length === 0 ? (
-          <p className="text-sm text-gray-500">No runs with simulated devices on this site yet.</p>
-        ) : (
+      {/* The table straight on the tab (no card in the site's card), rows as the portal's. */}
+      {list === null ? (
+        <Spinner />
+      ) : list.length === 0 ? (
+        <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">No runs with simulated devices on this site yet.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
-                <th className="pr-4 pb-1 font-medium">Submitted</th>
-                <th className="pr-4 pb-1 font-medium">By</th>
-                <th className="pr-4 pb-1 font-medium">State</th>
-                <th className="pr-4 pb-1 font-medium">Tails</th>
-                <th className="pr-4 pb-1 font-medium">Verdict</th>
-                <th className="pb-1" />
+              <tr className="border-b border-gray-100 text-left text-xs whitespace-nowrap text-gray-500 dark:border-gray-800 dark:text-gray-400">
+                <th className="px-4 py-3 font-medium">Run</th>
+                <th className="px-4 py-3 font-medium">Submitted</th>
+                <th className="px-4 py-3 font-medium">By</th>
+                <th className="px-4 py-3 font-medium">State</th>
+                <th className="px-4 py-3 font-medium">Tails</th>
+                <th className="px-4 py-3 font-medium">Verdict</th>
+                <th className="px-4 py-3" />
               </tr>
             </thead>
             <tbody>
               {list.map((v) => (
                 <tr
                   key={v.run_id}
-                  className={['border-t border-gray-100 align-top dark:border-gray-800', (v.counts?.wrong ?? 0) > 0 ? 'bg-error-50 dark:bg-error-500/15' : ''].join(' ')}
+                  className={['border-b border-gray-100 align-top last:border-0 dark:border-gray-800', (v.counts?.wrong ?? 0) > 0 ? 'bg-error-50 dark:bg-error-500/15' : ''].join(' ')}
                 >
-                  <td className="py-2 pr-4 whitespace-nowrap">{when(v.queued_at)}</td>
-                  <td className="py-2 pr-4">{v.user.name ?? v.user.id}</td>
-                  <td className="py-2 pr-4">
+                  <td className="px-4 py-2.5 whitespace-nowrap">
+                    {/* The run's id as the portal and the app shorten it, with a copy button. */}
+                    <span className="font-mono text-xs text-gray-700 dark:text-gray-300">{runShort(v.run_id)}</span>
+                    <CopyButton text={v.run_id} label="Copy run id" className="ml-1 align-middle" />
+                  </td>
+                  <td className="px-4 py-2.5 whitespace-nowrap">{when(v.queued_at)}</td>
+                  <td className="px-4 py-2.5 whitespace-nowrap">{v.user.name ?? v.user.id}</td>
+                  <td className="px-4 py-2.5 whitespace-nowrap">
                     <Badge tone={v.state === 'done' ? 'success' : v.state === 'failed' ? 'error' : 'gray'}>{runStateLabel(v.state)}</Badge>
                     {v.failure_reason && (
                       // Why, in words (as the app and the portal say it); the code on hover.
@@ -82,9 +90,15 @@ export function SiteRuns({ site }: { site: Site }) {
                       </span>
                     )}
                   </td>
-                  <td className="py-2 pr-4 font-mono text-xs">{v.tail_device_ids.length}</td>
-                  <td className="py-2 pr-4">
-                    {v.counts ? <VerdictCounts counts={v.counts} /> : <span className="text-xs text-gray-500" title={v.unjudged}>{v.error ?? 'Not judged'}</span>}
+                  <td className="px-4 py-2.5 font-mono text-xs">{v.tail_device_ids.length}</td>
+                  <td className="px-4 py-2.5">
+                    {v.counts ? (
+                      <CountsWithNotes counts={v.counts} domain={site.external_id} runId={v.run_id} />
+                    ) : (
+                      <span className="text-xs text-gray-500 dark:text-gray-400" title={v.unjudged}>
+                        {v.error ?? 'Not judged'}
+                      </span>
+                    )}
                     {(v.installed_wrong?.length ?? 0) > 0 && (
                       // The verdict follows the real clamp; this says the install itself is wrong.
                       <span
@@ -95,7 +109,7 @@ export function SiteRuns({ site }: { site: Site }) {
                       </span>
                     )}
                   </td>
-                  <td className="py-2 text-xs whitespace-nowrap">
+                  <td className="px-4 py-2.5 text-xs whitespace-nowrap">
                     <Link className="text-brand-600 hover:underline dark:text-brand-400" to={`${appBase(v.user.id, site.external_id)}/runs/${encodeURIComponent(v.run_id)}`}>
                       Open as {v.user.name ?? v.user.id} →
                     </Link>
@@ -109,8 +123,31 @@ export function SiteRuns({ site }: { site: Site }) {
               ))}
             </tbody>
           </table>
-        )}
-      </Card>
+        </div>
+      )}
     </div>
+  );
+}
+
+/**
+ * A run's verdict counts; "Cannot judge" says why on hover, from the run's verdict (each such end's
+ * note, e.g. "changed during the capture: …"), read the first time it is pointed at.
+ */
+function CountsWithNotes({ counts, domain, runId }: { counts: Partial<Record<VerdictKind, number>>; domain: string; runId: string }) {
+  const [why, setWhy] = useState<string | null>(null);
+  const load = () => {
+    if (why !== null || !(counts.unknown ?? 0)) return;
+    sim
+      .verdict(domain, runId)
+      .then((r) => {
+        const ends = 'ends' in r ? r.ends.filter((e) => e.verdict === 'unknown') : [];
+        setWhy(ends.map((e) => `${e.cable_end.name}: ${e.note || e.expected.why}`).join('\n') || 'No note');
+      })
+      .catch(() => setWhy('Could not read why'));
+  };
+  return (
+    <span onMouseEnter={load} title={counts.unknown ? (why ?? 'Cannot judge: point again in a moment for why') : undefined}>
+      <VerdictCounts counts={counts} />
+    </span>
   );
 }

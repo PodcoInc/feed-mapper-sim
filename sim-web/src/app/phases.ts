@@ -15,10 +15,13 @@ export const PHASE_COLOR: Record<RunSummary['state'], string> = {
   cancelled: '#98a2b3',
 };
 
-/** The phases a run goes through once it leaves the queue, with what the app calls them. */
+/**
+ * The phases a run goes through once it leaves the queue, in the portal's words (one word each, the
+ * same in the steps under the ring and in the middle of it).
+ */
 export const PHASES: { state: RunSummary['state']; label: string; doing: string }[] = [
-  { state: 'preparing', label: 'Prepare', doing: 'Preparing' },
-  { state: 'capturing', label: 'Sample', doing: 'Capturing' },
-  { state: 'uploading', label: 'Upload', doing: 'Uploading' },
-  { state: 'matching', label: 'Compare', doing: 'Matching' },
+  { state: 'preparing', label: 'Preparing', doing: 'Preparing' },
+  { state: 'capturing', label: 'Capturing', doing: 'Capturing' },
+  { state: 'uploading', label: 'Uploading', doing: 'Uploading' },
+  { state: 'matching', label: 'Matching', doing: 'Matching' },
 ];

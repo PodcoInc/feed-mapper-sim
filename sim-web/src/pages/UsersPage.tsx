@@ -5,7 +5,8 @@ import type { AppUser, Site, SiteDomain, VerdictSummary } from '../api/types';
 import { left, useNow } from '../app/UserBar';
 import { Badge, Button, ErrorBanner, inputClass, Spinner, Toggle } from '../components/ui';
 import { useConfirm } from '../components/ui/Confirm';
-import { when } from '../app/results';
+import { ago, runShort, runStateLabel, when } from '../app/results';
+import { failureName } from '../app/explain';
 import { runTone, TONE_TEXT, verdictLine } from '../app/Verdicts';
 
 /**
@@ -63,12 +64,17 @@ export default function UsersPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">App users</h1>
-        <span className="text-sm text-gray-500 dark:text-gray-400">the simulator gets each user a token and keeps it; open a site as them in the app</span>
-        <Button className="ml-auto" onClick={() => nav('/users?new')}>
-          + New user
-        </Button>
+      {/* As the portal's title bars: the title and a count, the button at the right, what it is below. */}
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
+            App users{users?.length != null ? <span className="ml-2 text-base font-normal text-gray-500 dark:text-gray-400">{users?.length}</span> : null}
+          </h1>
+          <Button className="ml-auto" onClick={() => nav('/users?new')}>
+            + New user
+          </Button>
+        </div>
+        <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">The simulator gets each user a token and keeps it; open a site as them in the app.</p>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {users === null ? (
@@ -134,8 +140,9 @@ function TokenBadge({ u }: { u: AppUser }) {
 
 /** A run's outcome in a few words: green when every answer was right, red when one was wrong or it failed. */
 function verdictWords(v: VerdictSummary): { text: string; tone: 'success' | 'error' | 'warning' | 'gray' } {
-  if (v.state === 'failed') return { text: `failed${v.failure_reason ? ` · ${v.failure_reason}` : ''}`, tone: 'error' };
-  if (v.state !== 'done') return { text: v.state, tone: 'gray' };
+  // Failed in words (the code is the run's, on its page), the state as every page says it.
+  if (v.state === 'failed') return { text: `Failed · ${failureName(v.failure_reason)}`, tone: 'error' };
+  if (v.state !== 'done') return { text: runStateLabel(v.state), tone: 'gray' };
   return { text: verdictLine(v.counts ?? {}) || 'no ends', tone: runTone(v.state, v.counts) as 'success' | 'error' | 'warning' | 'gray' };
 }
 
@@ -188,7 +195,7 @@ function UserList({
               </span>
               {w ? (
                 <span className={TONE_TEXT[w.tone]}>
-                  last run: {w.text}
+                  last run {ago(last!.queued_at)}: {w.text}
                 </span>
               ) : (
                 <span>no runs yet</span>
@@ -313,7 +320,8 @@ function NewUser({ onCancel, onDone }: { onCancel: () => void; onDone: (id: stri
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="border-b border-gray-100 px-5 py-4 last:border-b-0 dark:border-gray-800">
-      <div className="mb-2.5 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">{title}</div>
+      {/* A section title as the portal's card headers: plain words, bold. */}
+      <div className="mb-2.5 text-sm font-semibold text-gray-900 dark:text-white/90">{title}</div>
       {children}
     </div>
   );
@@ -334,6 +342,7 @@ function UserDetail({
   onChange: () => void;
   onForgotten: () => void;
 }) {
+  const confirmDrop = useConfirm();
   const confirm = useConfirm();
   const now = useNow();
   const [error, setError] = useState<string | null>(null);
@@ -400,7 +409,17 @@ function UserDetail({
               Auto renew
             </label>
             <span className="ml-auto flex gap-2">
-              <Button size="xs" variant="ghost" onClick={() => void act(() => sim.dropToken(u.id))} title="Forget the token, like signing out of the app">
+              {/* As every removing button: secondary, and asked first (the user is signed out of the app). */}
+              <Button
+                size="xs"
+                variant="secondary"
+                title="Forget the token, like signing out of the app"
+                onClick={() =>
+                  void confirmDrop({ title: `Drop ${u.name ?? u.id}'s token?`, message: 'The app is signed out until a new token is got.', confirm: 'Drop', danger: true }).then(
+                    (ok) => ok && void act(() => sim.dropToken(u.id)),
+                  )
+                }
+              >
                 Drop
               </Button>
               <Button size="xs" variant="secondary" onClick={() => setEditing(!editing)}>
@@ -461,11 +480,11 @@ function UserDetail({
                 const w = last && verdictWords(last);
                 return (
                   <tr key={s.external_id} className="border-t border-gray-100 dark:border-gray-800">
-                    <td className="py-2 pr-3">
+                    <td className="py-2.5 pr-3">
                       <b className="text-gray-900 dark:text-white">{s.name || s.external_id}</b> <span className="font-mono text-xs text-gray-500">{s.external_id}</span>
                     </td>
-                    <td className="py-2 pr-3">{n || <span className="text-gray-400">—</span>}</td>
-                    <td className="py-2 pr-3">{w ? <Badge tone={w.tone}>{w.text}</Badge> : <span className="text-gray-400">—</span>}</td>
+                    <td className="py-2.5 pr-3">{n || <span className="text-gray-400">—</span>}</td>
+                    <td className="py-2.5 pr-3">{w ? <Badge tone={w.tone}>{w.text}</Badge> : <span className="text-gray-400">—</span>}</td>
                     <td className="py-2 text-right whitespace-nowrap">
                       <Link className="text-brand-600 hover:underline dark:text-brand-400" to={appLink(s.external_id)}>
                         Open in the app →
@@ -497,13 +516,13 @@ function UserDetail({
                 const w = verdictWords(r);
                 return (
                   <tr key={r.run_id} className="border-t border-gray-100 dark:border-gray-800">
-                    <td className="py-2 pr-3 font-mono">
+                    <td className="py-2.5 pr-3 font-mono">
                       <Link className="text-brand-600 hover:underline dark:text-brand-400" to={`${appLink(r.site)}/runs/${encodeURIComponent(r.run_id)}`}>
-                        {r.run_id.slice(-8)}
+                        {runShort(r.run_id)}
                       </Link>
                     </td>
-                    <td className="py-2 pr-3">{siteName(r.site)}</td>
-                    <td className="py-2 pr-3 text-gray-500 dark:text-gray-400">{when(r.queued_at)}</td>
+                    <td className="py-2.5 pr-3">{siteName(r.site)}</td>
+                    <td className="py-2.5 pr-3 text-gray-500 dark:text-gray-400">{when(r.queued_at)}</td>
                     <td className="py-2">
                       <Badge tone={w.tone}>{w.text}</Badge>
                     </td>

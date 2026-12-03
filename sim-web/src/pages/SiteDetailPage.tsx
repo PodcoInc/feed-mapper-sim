@@ -1,3 +1,4 @@
+import { CopyButton } from '../components/ui/CopyButton';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { sim } from '../api/client';
@@ -41,7 +42,7 @@ export function SiteDetail({
   const [, setParams] = useSearchParams();
   const [domain, setDomain] = useState<SiteDomain | null>(null);
   const { sources } = useSources();
-  const { devices } = useSim();
+  const { devices, me } = useSim();
   const deviceList = useMemo(() => [...devices.values()], [devices]);
 
   useEffect(() => {
@@ -51,8 +52,12 @@ export function SiteDetail({
       .catch(() => setDomain(null));
   }, [id]);
 
+  // As the portal's site tabs: only the chosen one bold, its underline on the divider.
   const tabClass = (on: boolean) =>
-    ['cursor-pointer border-b-2 px-3 py-2 text-sm font-medium', on ? 'border-brand-500 text-brand-600 dark:text-brand-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'].join(' ');
+    [
+      '-mb-px cursor-pointer px-3 py-2 text-sm whitespace-nowrap',
+      on ? 'border-b-2 border-brand-500 font-medium text-brand-600 dark:text-brand-400' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200',
+    ].join(' ');
 
   return (
     <div className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
@@ -78,22 +83,34 @@ export function SiteDetail({
         ) : (
           <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{site.name || id}</h2>
         )}
-        <span className="font-mono text-xs text-gray-500 dark:text-gray-400">{id}</span>
-        {domain === null ? (
-          <Badge tone="error" title="The site's domain could not be read">Cannot reach mapper-server</Badge>
+        {/* As the portal's site header: the id with a copy button, the config version, a link across. */}
+        <span className="flex items-center gap-1 font-mono text-xs text-gray-500 dark:text-gray-400">
+          {id}
+          <CopyButton text={id} label="Copy site id" />
+          {domain?.exists && <span>· config v{domain.config_version}</span>}
+        </span>
+        {domain === null || me?.target_ok === false ? (
+          <Badge tone="error" title="mapper-server does not answer: what is shown may be out of date">
+            Cannot reach mapper-server
+          </Badge>
         ) : domain.exists ? (
-          <Badge tone="success" title={`config_version ${domain.config_version}`}>
-            domain on mapper-server · {domain.devices} device{domain.devices === 1 ? '' : 's'}
+          <Badge tone="success" title="The site is on the portal (it has devices)">
+            On the portal · {domain.devices} device{domain.devices === 1 ? '' : 's'}
           </Badge>
         ) : (
-          <Badge tone="gray" title="mapper-server makes it when the first device is assigned">
-            no domain on mapper-server yet
+          <Badge tone="gray" title="It is on the portal once the app installs its first device">
+            Not on the portal yet
           </Badge>
         )}
+        {domain?.exists && me?.portal_url && (
+          <a className="ml-auto text-sm text-brand-600 hover:underline dark:text-brand-400" href={`${me.portal_url}/domains/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer">
+            Portal ↗
+          </a>
+        )}
       </div>
-      <div className="mt-2 flex gap-1 border-b border-gray-200 px-3 md:px-4 dark:border-gray-800">
+      <div className="mt-2 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200 px-3 md:px-4 dark:border-gray-800">
         <button type="button" className={tabClass(tab === 'summary')} onClick={() => setParams({})}>
-          Summary
+          Overview
         </button>
         <button type="button" className={tabClass(tab === 'workspace')} onClick={() => setParams({ tab: 'workspace' })}>
           Workspace

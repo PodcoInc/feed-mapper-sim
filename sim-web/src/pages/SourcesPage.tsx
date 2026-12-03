@@ -119,7 +119,7 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     key: 'three',
     label: 'Three-phase feeder',
     name: 'Feeder-3P',
-    why: 'L1–L3 at 0°, 120°, 240°: a shared load, and each phase wandering ±20 % on its own, as a real feeder’s phases carry different loads.',
+    why: 'L1–L3 at 0°, 120°, 240°: a shared load, and each phase wandering ±20% on its own, as a real feeder’s phases carry different loads.',
     src: { phases: 3, imbalance_pct: 20, freq_hz: 50, rms_a: 30, phase_deg: 0, harmonics: [], load: { kind: 'random', slot_ms: 400, min_pct: 50, max_pct: 150 } },
   },
   {
@@ -225,7 +225,7 @@ function actualText(rmsA: number, l: SourceLoad): string {
   if (l.kind === 'random') {
     const lo = l.min_pct ?? 30;
     const hi = l.max_pct ?? 170;
-    return `${amps((d.rms_a * lo) / 100)} to ${amps((d.rms_a * hi) / 100)}, about ${amps((d.rms_a * (lo + hi)) / 200)} on average (${lo}–${hi} % of the base)`;
+    return `${amps((d.rms_a * lo) / 100)} to ${amps((d.rms_a * hi) / 100)}, about ${amps((d.rms_a * (lo + hi)) / 200)} on average (${lo}–${hi}% of the base)`;
   }
   if (l.kind === 'steps') {
     const period = l.period_s ?? 10;
@@ -264,7 +264,7 @@ function thdText(s: Pick<SignalSource, 'phases' | 'harmonics' | 'phase_harmonics
   const lo = Math.round(Math.min(...all));
   const hi = Math.round(Math.max(...all));
   if (hi === 0) return '';
-  return lo === hi ? `${hi} %` : `${lo}–${hi} %`;
+  return lo === hi ? `${hi}%` : `${lo}–${hi}%`;
 }
 
 /** √(sum of %²): the harmonics together against the fundamental. */
@@ -311,12 +311,17 @@ export default function SourcesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Signal sources</h1>
-        <span className="text-sm text-gray-500 dark:text-gray-400">templates of a line&apos;s current; each drop on a site&apos;s workspace is an instance of one</span>
-        <Button className="ml-auto" onClick={() => setParams({ new: '' })}>
-          + New source
-        </Button>
+      {/* As the portal's title bars: the title and a count, the button at the right, what it is below. */}
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
+            Signal sources{sources?.length != null ? <span className="ml-2 text-base font-normal text-gray-500 dark:text-gray-400">{sources?.length}</span> : null}
+          </h1>
+          <Button className="ml-auto" onClick={() => setParams({ new: '' })}>
+            + New source
+          </Button>
+        </div>
+        <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">Templates of a line&apos;s current; each drop on a site&apos;s workspace is an instance of one.</p>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {sources === null ? (
@@ -538,7 +543,7 @@ function Editor({
             </Button>
             <Button
               size="sm"
-              variant="ghost"
+              variant="secondary"
               disabled={s.used_by.length > 0}
               title={s.used_by.length > 0 ? 'Sites have instances of it: delete them first' : undefined}
               loading={busy === 'delete'}
@@ -591,7 +596,7 @@ function Editor({
         <div className="grid items-start gap-3 lg:grid-cols-[2fr_3fr]">
           <Section n={1} title="Waveform: sine">
             <div className="flex flex-wrap items-end gap-3">
-              <Num label="Base current (A rms, at 100 % load)" value={draft.rms_a} step={1} onChange={(v) => setDraft({ ...draft, rms_a: v })} />
+              <Num label="Base current (A rms, at 100% load)" value={draft.rms_a} step={1} onChange={(v) => setDraft({ ...draft, rms_a: v })} />
               <Num label="Frequency (Hz)" value={draft.freq_hz} step={0.01} min={40} max={70} onChange={(v) => setDraft({ ...draft, freq_hz: v })} />
               <Num label="Phase angle (°)" value={draft.phase_deg} step={5} onChange={(v) => setDraft({ ...draft, phase_deg: v })} />
               <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
@@ -616,7 +621,7 @@ function Editor({
               </label>
               {draft.phases === 3 && !perPhaseLoad && (
                 <span title="Each phase's load wanders on its own up to ± this % around the load the three share: a real feeder's phases carry different loads. 0: the three share one load exactly">
-                  <Num label="Phase imbalance (± %)" value={draft.imbalance_pct ?? 0} step={5} onChange={(v) => setDraft({ ...draft, imbalance_pct: Math.max(0, Math.min(100, v)) })} />
+                  <Num label="Phase imbalance (±%)" value={draft.imbalance_pct ?? 0} step={5} onChange={(v) => setDraft({ ...draft, imbalance_pct: Math.max(0, Math.min(100, v)) })} />
                 </span>
               )}
             </div>
@@ -698,7 +703,7 @@ function Editor({
                 {harmonicsOf(shown, fi).map((h, n) => (
                   <span key={n} className="flex items-center gap-1.5">
                     <span className="inline-block h-[2px] w-3.5 rounded" style={{ background: COMPONENT_COLORS[n % COMPONENT_COLORS.length] }} />
-                    harmonic {h.order} · {Math.round(h.order * shown.freq_hz)} Hz · {h.pct} % · {h.phase_deg}°
+                    harmonic {h.order} · {Math.round(h.order * shown.freq_hz)} Hz · {h.pct}% · {h.phase_deg}°
                   </span>
                 ))}
                 <span>— the thick line is their sum</span>
@@ -1147,7 +1152,7 @@ function HarmonicsEditor({ list, freq, phase, onChange }: { list: Harmonic[]; fr
                   className="mb-2 w-fit cursor-help text-xs font-semibold"
                   title="Total harmonic distortion: all harmonics together against the sine, √(sum of %²). A sine is 0 %; electronics often 80–120 %, drives about 25–40 %."
                 >
-                  THD{framed ? ` (L${phase + 1})` : ''} {thdOf(list).toFixed(0)} %
+                  THD{framed ? ` (L${phase + 1})` : ''} {thdOf(list).toFixed(0)}%
                   <span className="ml-2 font-mono font-normal text-gray-500 dark:text-gray-400">
                     = √({list.map((h) => `${h.pct}²`).join(' + ')}) = √{Math.round(list.reduce((a, h) => a + h.pct * h.pct, 0))}
                   </span>

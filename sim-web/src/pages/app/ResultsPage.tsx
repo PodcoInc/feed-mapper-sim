@@ -79,7 +79,7 @@ export default function ResultsPage() {
                 / {allTails.length} tail{allTails.length === 1 ? '' : 's'} matched
               </span>
               <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-                Mine only
+                Only mine
                 <Toggle on={mine} onChange={setMine} label="Only my tails (and their heads)" />
               </label>
             </div>

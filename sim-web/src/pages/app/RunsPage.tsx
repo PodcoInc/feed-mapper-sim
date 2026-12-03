@@ -13,7 +13,7 @@ import { SiteHeader } from '../../app/SiteHeader';
 import { useSite } from '../../app/SiteLayout';
 import { appErrorNode } from '../../app/ErrorText';
 import { useNow, useTokenRenewed } from '../../app/UserBar';
-import { Button, ErrorBanner, Spinner } from '../../components/ui';
+import { Button, ErrorBanner, Spinner, Toggle } from '../../components/ui';
 
 const PAGE = 50;
 
@@ -91,25 +91,12 @@ export default function RunsPage() {
   return (
     <div className="mx-auto max-w-xl pb-16">
       <SiteHeader user={user} site={site} tab="runs" refresh={liveState} />
-      <div className="mb-2 flex flex-wrap items-center gap-1.5">
-        {(
-          [
-            [false, 'All'],
-            [true, 'Mine'],
-          ] as const
-        ).map(([k, l]) => (
-          <button
-            key={l}
-            type="button"
-            onClick={() => setMine(k)}
-            className={[
-              'cursor-pointer rounded-full border px-3 py-1 text-xs',
-              mine === k ? 'border-brand-500 bg-brand-500 text-white' : 'border-gray-300 hover:border-brand-400 dark:border-gray-600',
-            ].join(' ')}
-          >
-            {l}
-          </button>
-        ))}
+      {/* The same control as Results: a switch, "Only mine". */}
+      <div className="mb-2 flex items-center">
+        <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+          Only mine
+          <Toggle on={mine} onChange={setMine} label="Only my runs" />
+        </label>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {!runs && !error && <Spinner />}
@@ -154,12 +141,13 @@ function dayLabel(t: string): string {
   return when(t).slice(0, 10);
 }
 
+/** A run under way in the portal's words. */
 const PHASE: Partial<Record<RunSummary['state'], string>> = {
-  queued: 'In the queue',
-  preparing: 'Prepare · getting ready',
-  capturing: 'Sample · recording',
-  uploading: 'Upload',
-  matching: 'Compare',
+  queued: 'Queued',
+  preparing: 'Preparing',
+  capturing: 'Capturing',
+  uploading: 'Uploading',
+  matching: 'Matching',
 };
 const STEPS: RunSummary['state'][] = ['queued', 'preparing', 'capturing', 'uploading', 'matching', 'done'];
 
@@ -349,7 +337,7 @@ function RunCard({
       {lines.length > 0 && (
         <div className="mt-2 divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-700 dark:border-gray-700">
           {lines.map((l) => (
-            // A tail's row opens that tail in this run (its history too); the rest of the card opens the run.
+            // A tail's row opens that tail in this run; the rest of the card opens the run.
             <div
               key={l.e.cable_end.id}
               role="link"

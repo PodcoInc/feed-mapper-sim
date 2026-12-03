@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSim } from '../context/SimContext';
-import { runStateLabel } from '../app/results';
+import { ago, runStateLabel } from '../app/results';
+import { failureName } from '../app/explain';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { Site, SiteDomain, VerdictSummary } from '../api/types';
@@ -37,12 +38,17 @@ export default function SitesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Sites</h1>
-        <span className="text-sm text-gray-500 dark:text-gray-400">a site is a mapper-server domain: its cable ends, the lines on them, and the runs made there</span>
-        <Button className="ml-auto" onClick={() => nav('/sites?new')}>
-          + New site
-        </Button>
+      {/* As the portal's title bars: the title and a count, the button at the right, what it is below. */}
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
+            Sites{sites ? <span className="ml-2 text-base font-normal text-gray-500 dark:text-gray-400">{sites.length}</span> : null}
+          </h1>
+          <Button className="ml-auto" onClick={() => nav('/sites?new')}>
+            + New site
+          </Button>
+        </div>
+        <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">A site: its cable ends, the lines on them, and the runs made there.</p>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {sites === null ? (
@@ -150,9 +156,9 @@ function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () =
           {domain === null ? (
             targetDown ? <Badge tone="error">Cannot reach mapper-server</Badge> : null
           ) : domain.exists ? (
-            <Badge tone="success">domain</Badge>
+            <Badge tone="success">On the portal</Badge>
           ) : (
-            <Badge tone="gray">no domain yet</Badge>
+            <Badge tone="gray">Not on the portal yet</Badge>
           )}
         </span>
       </div>
@@ -176,9 +182,16 @@ function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () =
 function LastRun({ v }: { v: VerdictSummary | null | undefined }) {
   if (v === undefined) return null;
   if (v === null) return <span>no runs yet</span>;
-  if (v.state === 'failed') return <span className="text-error-600 dark:text-error-400">last run: Failed{v.failure_reason ? ` · ${v.failure_reason}` : ''}</span>;
-  if (v.state !== 'done') return <span>last run: {runStateLabel(v.state)}</span>;
-  return <span className={TONE_TEXT[runTone(v.state, v.counts)]}>last run: {verdictLine(v.counts ?? {}) || 'no ends'}</span>;
+  // When, as the portal's lists say it (4 h ago); why a run failed in words, its code on hover.
+  const at = ago(v.queued_at);
+  if (v.state === 'failed')
+    return (
+      <span className="text-error-600 dark:text-error-400" title={v.failure_reason ?? undefined}>
+        last run {at}: Failed · {failureName(v.failure_reason)}
+      </span>
+    );
+  if (v.state !== 'done') return <span>last run {at}: {runStateLabel(v.state)}</span>;
+  return <span className={TONE_TEXT[runTone(v.state, v.counts)]}>last run {at}: {verdictLine(v.counts ?? {}) || 'no ends'}</span>;
 }
 
 function NewSite({ onCancel, onCreated }: { onCancel: () => void; onCreated: (s: Site) => void }) {
@@ -200,8 +213,8 @@ function NewSite({ onCancel, onCreated }: { onCancel: () => void; onCreated: (s:
   return (
     <Card header={<span className="font-medium">New site</span>}>
       <p className="mb-3 text-sm text-gray-500 dark:text-gray-400">
-        Sites belong to the app&apos;s backend, here the sim-server. Every app user may enter it (with their next token); mapper-server makes its
-        domain when the first device is assigned.
+        Sites belong to the app&apos;s backend, here the sim-server. Every app user may enter it (with their next token); it is on the portal
+        once the app installs its first device.
       </p>
       <form
         className="flex flex-wrap items-end gap-3 text-sm"

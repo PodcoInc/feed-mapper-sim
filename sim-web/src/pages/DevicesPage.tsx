@@ -1,3 +1,5 @@
+import { EmptyState } from '../components/ui/EmptyState';
+import { CopyButton } from '../components/ui/CopyButton';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
@@ -122,12 +124,17 @@ export default function DevicesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Devices</h1>
-        <span className="text-sm text-gray-500 dark:text-gray-400">simulated Feed Mapper devices: each connects to mapper-server as a real one would</span>
-        <Button className="ml-auto" onClick={() => setParams({ new: '' })}>
-          + New device
-        </Button>
+      {/* As the portal's title bars: the title and a count, the button at the right, what it is below. */}
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
+            Devices{(devicesLoaded ? devices.size : null) != null ? <span className="ml-2 text-base font-normal text-gray-500 dark:text-gray-400">{(devicesLoaded ? devices.size : null)}</span> : null}
+          </h1>
+          <Button className="ml-auto" onClick={() => setParams({ new: '' })}>
+            + New device
+          </Button>
+        </div>
+        <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">Simulated Feed Mapper devices: each connects to mapper-server as a real one would.</p>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {!devicesLoaded ? (
@@ -141,9 +148,7 @@ export default function DevicesPage() {
           ) : chosen ? (
             <Detail key={chosen.mac} d={chosen} sites={sites} onError={setError} onDeleted={() => setParams({})} />
           ) : (
-            <Card>
-              <p className="text-sm text-gray-500 dark:text-gray-400">No simulated devices yet: + New device.</p>
-            </Card>
+            <EmptyState title="No simulated devices yet" description="Make one with + New device: it connects to mapper-server as a real device would." />
           )}
         </div>
       )}
@@ -353,7 +358,11 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
         <div className="flex flex-wrap items-center gap-2">
           <span className={`h-2.5 w-2.5 rounded-full ${st.dot}`} />
           <LabelInput d={d} onSave={(label) => act('label', () => sim.updateDevice(d.mac, { label }))} />
-          <span className="font-mono text-xs text-gray-500 dark:text-gray-400">{d.mac}</span>
+          <span className="flex items-center gap-1 font-mono text-xs text-gray-500 dark:text-gray-400">
+            {d.mac}
+            {/* To paste it in the portal, as the portal's ids have. */}
+            <CopyButton text={d.mac} label="Copy MAC" />
+          </span>
           <Badge tone={st.tone} title={st.hint}>
             {st.label}
           </Badge>
@@ -777,7 +786,7 @@ function ErrorsSection({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors>
     return save({ [key]: arr });
   };
   return (
-    <div className="rounded-xl border border-gray-300 p-3 dark:border-gray-700">
+    <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
       <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full cursor-pointer flex-wrap items-center gap-2 text-left" aria-expanded={open}>
         <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-[11px] font-semibold text-white">5</span>
         <span className="text-sm font-semibold">Measurement error</span>

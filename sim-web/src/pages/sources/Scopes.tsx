@@ -6,7 +6,12 @@ import { sampleAt, type Clock, type Feed } from './live';
 export const SERIES_COLORS = [...CH_COLORS, '#06aed4'];
 
 /** Colours of the components (the fundamental takes the series' own, dashed). */
-export const COMPONENT_COLORS = ['#06aed4', '#a48afb', '#84cc16', '#eab308', '#14b8a6', '#f04438'];
+/**
+ * A source's harmonic components: hues none of which is a channel's (teal, pink, purple), a status's
+ * (green, orange, red) or the brand blue, so a component is never read as a channel or a verdict:
+ * lime, stone grey, deep sky blue (then again).
+ */
+export const COMPONENT_COLORS = ['#65a30d', '#a8a29e', '#0369a1'];
 
 /** A harmonic as set on a source. */
 export interface Component {

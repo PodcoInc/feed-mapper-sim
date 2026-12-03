@@ -18,12 +18,13 @@ function step(d: DeviceProgress): string {
   return d.prepare === 'done' ? 'ready' : 'preparing';
 }
 
+/** A run's states in the portal's words, as the run page says them. */
 const PHASES: { state: RunSummary['state']; label: string }[] = [
-  { state: 'queued', label: 'Queue' },
-  { state: 'preparing', label: 'Prepare' },
-  { state: 'capturing', label: 'Sample' },
-  { state: 'uploading', label: 'Upload' },
-  { state: 'matching', label: 'Compare' },
+  { state: 'queued', label: 'Queued' },
+  { state: 'preparing', label: 'Preparing' },
+  { state: 'capturing', label: 'Capturing' },
+  { state: 'uploading', label: 'Uploading' },
+  { state: 'matching', label: 'Matching' },
   { state: 'done', label: 'Done' },
 ];
 

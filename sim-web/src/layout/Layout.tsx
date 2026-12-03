@@ -170,9 +170,16 @@ export function Layout() {
           )}
           <div className="ml-auto flex items-center gap-2">
             {me?.auth === 'on' && me.name && (
-              <button type="button" className="cursor-pointer text-xs text-gray-600 hover:underline dark:text-gray-300" onClick={() => void sim.logout().finally(reloadMe)} title="Sign out of the simulator">
-                Tester: {me.name} · sign out
-              </button>
+              // Who is signed in, where and as the portal's "Acting as" shows it: a label, then a box.
+              <span className="flex items-center gap-2 text-sm">
+                <span className="hidden text-gray-500 sm:inline dark:text-gray-400">Signed in as</span>
+                <span className="flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-1.5 dark:border-gray-700">
+                  <span className="font-medium text-gray-800 dark:text-gray-100">{me.name}</span>
+                  <button type="button" className="cursor-pointer text-xs text-brand-600 hover:underline dark:text-brand-400" onClick={() => void sim.logout().finally(reloadMe)} title="Sign out of the simulator">
+                    Sign out
+                  </button>
+                </span>
+              </span>
             )}
             <ThemeButton />
           </div>
