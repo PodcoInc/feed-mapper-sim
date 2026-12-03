@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { appErrorText, type EndResult, type ResultDetail, type RunView } from '../../api/app';
+import { AppError, appErrorText, type EndResult, type ResultDetail, type RunView } from '../../api/app';
 import { SiteHeader } from '../../app/SiteHeader';
-import { TailCard } from '../../app/TailCard';
+import { confirmsAtOnce, TailCard } from '../../app/TailCard';
 import TailPage from './TailPage';
 import { STATUS, type Status } from '../../app/StatusChip';
 import { appBase, runShort, when, who } from '../../app/results';
@@ -26,6 +26,8 @@ export default function RunPage() {
   const [details, setDetails] = useState<Record<string, ResultDetail>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // What Confirm all did, e.g. "Confirmed 2 · 1 needs a review".
+  const [allDone, setAllDone] = useState<string | null>(null);
   const live = d.run && d.run.run.id === runId ? d.run : null;
   const state = live?.run.state ?? view?.state;
   const base = appBase(user, site);
@@ -53,7 +55,8 @@ export default function RunPage() {
   const tails = (view?.result?.ends ?? []).filter((e) => e.cable_end.side === 'tail');
   const open = tails.filter((e) => e.standing === 'waiting');
   const settled = tails.filter((e) => e.standing !== 'waiting');
-  const matchedOpen = open.filter((e) => e.outcome === 'matched');
+  // The run's matches that one tap confirms; the others need a look first (Review).
+  const matchedOpen = open.filter((e) => confirmsAtOnce(e, details[e.cable_end.id], runId));
   const n = (o: EndResult['outcome']) => tails.filter((e) => e.outcome === o).length;
 
   /** Runs a settling action; a confirm that would clear someone's earlier result asks to replace it. */
@@ -70,14 +73,30 @@ export default function RunPage() {
       setBusy(null);
     }
   };
+  /** Confirms each of them in turn; one that something got in the way of meanwhile is left for a review. */
   const confirmAll = async () => {
+    setBusy('all');
+    setError(null);
+    setAllDone(null);
+    let done = 0;
+    let review = 0;
     for (const e of matchedOpen) {
       try {
-        await act('all', () => d.api.confirm(site, e.cable_end.id, { run_id: runId }));
-      } catch {
-        return;
+        await d.api.confirm(site, e.cable_end.id, { run_id: runId });
+        done += 1;
+      } catch (err) {
+        if (err instanceof AppError && err.status === 409) {
+          review += 1;
+        } else {
+          setError(appErrorText(err));
+          break;
+        }
       }
     }
+    await load();
+    setBusy(null);
+    const parts = [done > 0 ? `Confirmed ${done}` : null, review > 0 ? `${review} ${review === 1 ? 'needs' : 'need'} a review` : null];
+    setAllDone(parts.filter(Boolean).join(' · ') || null);
   };
   const going = state && !['done', 'failed', 'cancelled'].includes(state);
   useTokenRenewed(d.reconnect);
@@ -124,6 +143,9 @@ export default function RunPage() {
             { status: 'no_head', label: 'no head', n: n('no_match') },
           ]} />
           {!owner && <p className="text-center text-xs text-gray-500">Only {who(view.user)}, who ran it, can settle these.</p>}
+          {allDone && (
+            <div className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">{allDone}</div>
+          )}
           {tails.length > 0 && tails.every((e) => e.standing === 'confirmed' || e.standing === 'decided') && (
             <div className="rounded-xl bg-success-50 px-3 py-2 text-sm font-medium text-success-700 dark:bg-success-500/10 dark:text-success-400">
               ✓ All settled: the site shows the cables.

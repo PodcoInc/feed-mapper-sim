@@ -16,6 +16,25 @@ import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
 const BASES = { heads: ['Seen on site', 'CT labels', 'Asked the electrician'], phases: ['Phase marks', 'Seen on site'] };
 const OTHER = 'Other…';
 
+/** Channel pairs as [head, tail] numbers, sorted, to compare two maps. */
+const pairKey = (m: ChannelPair[] | null | undefined) =>
+  JSON.stringify((m ?? []).map((p) => [p.head.channel, p.tail.channel]).sort());
+
+/** The result in force from an earlier run that this run's settling would renew or replace. */
+const standingNow = (detail: ResultDetail | undefined, runId: string) =>
+  detail?.confirmed && detail.confirmed.from_run_id !== runId ? detail.confirmed : null;
+
+/**
+ * Whether the run's match for this tail is confirmed with one tap: nothing confirmed is in its way,
+ * or what stands is this very cable with these very phases (confirming records it from this run).
+ * Otherwise the tail needs a look first (Review).
+ */
+export function confirmsAtOnce(e: EndResult, detail: ResultDetail | undefined, runId: string): boolean {
+  if (e.outcome !== 'matched' || e.standing !== 'waiting' || !detail || detail.conflict_with.length > 0) return false;
+  const now = standingNow(detail, runId);
+  return !now || ((now.matched_end?.id ?? null) === (e.matched_end?.id ?? null) && pairKey(now.channel_map) === pairKey(e.channel_map));
+}
+
 /**
  * One tail of a run, to settle (design v19). In the list: its name, status and one button on a
  * line (Confirm, Not connected, Choose, Match phases), and a small drawing of head and tail below.
@@ -111,16 +130,18 @@ export function TailCard({
   const guess = channelsUnclear && pick ? toPairs(cands.find((c) => c.cable_end.id === pick)?.channel_map) : null;
   const differ = guess && pairs ? pairs.filter(([h, t]) => !guess.some(([gh, gt]) => gh === h && gt === t)).map(([h]) => h) : [];
   // The result in force from an earlier run: shown to compare with, and replaced by what is settled here.
-  const now = waiting && detail?.confirmed && detail.confirmed.from_run_id !== runId ? detail.confirmed : null;
-  const others = (replaces ?? []).filter((r) => r.id !== now?.id);
-  const replaceIds = [...(now ? [now.id] : []), ...others.map((r) => r.id)];
+  const now = waiting ? standingNow(detail, runId) : null;
   const nowPairs = toPairs(now?.channel_map);
   const newHead = decidable ? pick : e.outcome === 'matched' ? (e.matched_end?.id ?? null) : null;
   const newPairs = channelsUnclear ? pairs : toPairs(e.channel_map);
+  // What stands is this very result (the same head with the same phases, or not connected again):
+  // settling renews it from this run, it replaces nothing. Other phases replace it.
   const same =
     !!now &&
     (now.matched_end?.id ?? null) === newHead &&
     JSON.stringify([...(nowPairs ?? [])].sort()) === JSON.stringify([...(newPairs ?? [])].sort());
+  const others = (replaces ?? []).filter((r) => r.id !== now?.id);
+  const replaceIds = [...(now && !same ? [now.id] : []), ...others.map((r) => r.id)];
   const headName = (hid: string) => cands.find((c) => c.cable_end.id === hid)?.cable_end.name ?? hid;
   const confirm = () => void try_(id, () => api.confirm(site, id, { run_id: runId }));
   const decide = () =>
@@ -178,7 +199,12 @@ export function TailCard({
     ev.stopPropagation();
     f();
   };
-  const quick = !waiting ? null : now && !decidable ? (
+  // A confirmed result in the way (another head, other phases, or someone's result on that head): look first.
+  const inTheWay =
+    !decidable &&
+    !!detail &&
+    (e.outcome === 'matched' ? !confirmsAtOnce(e, detail, runId) : (!!now && !same) || detail.conflict_with.length > 0);
+  const quick = !waiting ? null : inTheWay ? (
     <Button size="xs" variant="secondary" onClick={stop(openPage)}>
       Review ›
     </Button>
@@ -340,10 +366,10 @@ export function TailCard({
         />
       )}
 
-      {waiting && replaceIds.length > 0 && (
+      {waiting && (replaceIds.length > 0 || same) && (
         // The same as now: nothing changes, so plain grey; a different answer replaces something: amber.
-        <p className={['mt-2 text-xs', same ? 'text-gray-500 dark:text-gray-400' : 'text-warning-700 dark:text-warning-400'].join(' ')}>
-          {same
+        <p className={['mt-2 text-xs', replaceIds.length === 0 ? 'text-gray-500 dark:text-gray-400' : 'text-warning-700 dark:text-warning-400'].join(' ')}>
+          {replaceIds.length === 0
             ? 'The same as what stands now: confirm it to record it from this run.'
             : `Confirming replaces ${[...(now ? [`${who(now.user)}'s result of ${when(now.decided_at)}`] : []), ...others.map((r) => `${who(r.user)}'s ${r.cable_end.name} ↔ ${r.matched_end?.name ?? 'not connected'}`)].join(' and ')}.`}
         </p>
@@ -391,7 +417,7 @@ export function TailCard({
                 </Button>
               )}
               <Button className="flex-1" loading={busy === id} disabled={!note || (decidable && !pick)} onClick={replace}>
-                {same ? `✓ Confirm ${newHead ? (e.matched_end?.id === newHead ? e.matched_end.name : headName(newHead)) : 'not connected'}` : '✓ Replace with this'}
+                ✓ Replace with this
               </Button>
             </>
           ) : e.outcome === 'matched' ? (
