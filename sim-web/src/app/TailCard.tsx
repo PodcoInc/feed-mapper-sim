@@ -8,7 +8,7 @@ import { Button, inputClass } from '../components/ui';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox } from './cableEnd';
 import { chColor } from './channels';
-import { when, who } from './results';
+import { waitingInConflict, when, who } from './results';
 import { Explain } from './ExplainBox';
 import { explainReason } from './explain';
 import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
@@ -179,8 +179,8 @@ export function TailCard({
     ? kept!.matched_end
       ? { status: 'matched', detail: e.standing ?? undefined }
       : { status: 'not_connected' }
-    : e.standing === 'waiting' && detail?.conflict
-      ? // Its suggestion clashes with a confirmed result: Conflict, for its owner as for everyone.
+    : waitingInConflict(e.standing, detail)
+      ? // Its suggestion clashes with someone's confirmed result: Conflict, for its owner as for everyone.
         { status: 'conflict' }
       : e.standing === 'rejected'
       ? // Marked not right: no head, as on every page, with why.
@@ -204,7 +204,7 @@ export function TailCard({
         : e.standing === 'rejected'
           ? 'Marked not right.'
           : e.outcome === 'matched' && e.channel_map?.length
-            ? `accuracy ${Math.round(Math.min(...e.channel_map.map((p) => p.accuracy_pct)) * 10) / 10} %`
+            ? `accuracy ${Math.round(Math.min(...e.channel_map.map((p) => p.accuracy_pct)) * 10) / 10}%`
             : '';
   // Why the run left it without a head, and what to do: while it waits to be settled.
   const why =
@@ -695,7 +695,8 @@ export function Wiring({
         <div className={`min-w-0 py-1 ${endBox('head')}`}>
           <div className="flex items-center gap-1 px-2 pb-0.5 text-[13px] font-bold">
             <HeadIcon />
-            <span className="truncate">{headName}</span>
+            {/* The whole name, wrapped: never cut at 390. */}
+            <span className="min-w-0 break-words">{headName}</span>
           </div>
           {head && (
             <div className="px-2 pb-0.5">
@@ -713,10 +714,14 @@ export function Wiring({
       <div className={`min-w-0 py-1 ${endBox('tail')}`}>
         <div className="flex items-center gap-1 px-2 pb-0.5 text-[13px] font-bold">
           <TailIcon />
-          <span className="truncate">{tailName}</span>
-          <span className="ml-auto" />
-          <OwnerTag end={tail} user={user} />
+          <span className="min-w-0 break-words">{tailName}</span>
         </div>
+        {/* Whose tail, on a line of its own so name and owner both read in full. */}
+        {tail?.user && (
+          <div className="flex px-2 pb-0.5">
+            <OwnerTag end={tail} user={user} />
+          </div>
+        )}
         {tail && (
           <div className="px-2 pb-0.5">
             <EndInfoLine end={tail} device={devOf(tail)} />

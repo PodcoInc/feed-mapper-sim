@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type EndStatus, type ResultDetail, type ResultRow, type RunView } from '../../api/app';
-import { appBase, runShort, when, who } from '../../app/results';
+import { appBase, runShort, waitingInConflict, when, who, whoTo } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { StatusChip, statusOfEnd, statusOfOutcome } from '../../app/StatusChip';
 import { useSite } from '../../app/SiteLayout';
@@ -112,6 +112,13 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
       ? (run.result?.ends ?? []).find((e) => e.cable_end.side === 'tail' && e.standing === 'waiting' && e.cable_end.id !== tailId)
       : undefined;
   const name = row?.cable_end.name ?? end?.cable_end.name ?? '';
+  // The results in the way; not again the one the "Replaced by" block names.
+  const inWay = d?.conflict_with.filter((c) => c.id !== d.replaced_by?.result?.id) ?? [];
+  const conflicts = inWay.length > 0 && (
+    <p className="text-xs text-error-600 dark:text-error-400">
+      Conflicts with {inWay.map((c) => `${who(c.user)}'s ${c.cable_end.name} ↔ ${c.matched_end?.name ?? 'not connected'}`).join(', ')}
+    </p>
+  );
   return (
     <div className={embedded ? 'space-y-3' : 'mx-auto max-w-xl space-y-3 pb-16'}>
       {!embedded && (
@@ -154,7 +161,7 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
         {/* Someone else's tail: whose (yours has the tag on its card). */}
         {row?.cable_end.user && row.cable_end.user.id !== user && <span className="text-xs text-gray-500 dark:text-gray-400">{who(row.cable_end.user)}&apos;s tail</span>}
         {/* While its run waits: what the run found; else what stands. */}
-        {row && <StatusChip status={settle ? statusOfOutcome(end.outcome, end.reason) : statusOfEnd(row.status, row.how, row.reason)} className="ml-auto" />}
+        {row && <StatusChip status={settle ? (waitingInConflict(end.standing, d) ? 'conflict' : statusOfOutcome(end.outcome, end.reason)) : statusOfEnd(row.status, row.how, row.reason)} className="ml-auto" />}
       </div>
       {/* Signed out or no server: the banner says it once, not each failed call again. */}
       {error && !blocked && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
@@ -171,6 +178,8 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
       {(!d || !row) && !error && <Spinner />}
       {d && row && (
         <div className="space-y-4 text-sm">
+          {/* Settling: what is in the way is read before the card's Replace. */}
+          {settle && conflicts}
           {settle ? (
             // Signed out or no server: its buttons cannot be tapped (the banner says why).
             <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
@@ -194,7 +203,7 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
                     </span>
                   )}
                 </div>
-                <Pair row={row} d={d} cableEnds={cableEnds} rejectedHead={run?.result?.ends.find((x) => x.cable_end.id === tailId)?.matched_end?.name ?? null} />
+                <Pair row={row} d={d} cableEnds={cableEnds} viewer={user} rejectedHead={run?.result?.ends.find((x) => x.cable_end.id === tailId)?.matched_end?.name ?? null} />
                 {/* Its result was replaced or cleared by someone else: who, when, why, and what to do. */}
                 {d.replaced_by && (
                   <div className="mt-2 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
@@ -210,12 +219,15 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
                     <p className="mt-0.5 font-medium">Run mapping again to check{d.replaced_by.result ? `, or ask ${who(d.replaced_by.user)}` : ''}.</p>
                   </div>
                 )}
-                {/* Marked not right: what to do next is a new run, from the site. */}
-                {row.rejected && row.status === 'no_match' && !row.how && (
-                  <Link to={base} className="mt-2 inline-block rounded-full bg-brand-500 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-600">
-                    Run again ›
-                  </Link>
-                )}
+                {/* Marked not right: what to do next is a new run, from the site; only the tail's owner runs it. */}
+                {row.rejected && row.status === 'no_match' && !row.how &&
+                  (row.cable_end.user?.id === user ? (
+                    <Link to={base} className="mt-2 inline-block rounded-full bg-brand-500 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-600">
+                      Run again ›
+                    </Link>
+                  ) : (
+                    <p className="mt-2 text-xs font-medium text-gray-700 dark:text-gray-200">Ask {who(row.cable_end.user)} to run mapping again.</p>
+                  ))}
               </div>
               )}
             </>
@@ -225,22 +237,14 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
               {row.how ? `${who(run.user)}'s newer run waits to be settled by ${who(run.user)}.` : `Only ${who(run.user)}, who ran it, can settle this.`}
             </p>
           )}
-          {/* The results in the way; not again the one the "Replaced by" block above already names. */}
-          {d.conflict_with.filter((c) => c.id !== d.replaced_by?.result?.id).length > 0 && (
-            <p className="text-xs text-error-600 dark:text-error-400">
-              Conflicts with{' '}
-              {d.conflict_with
-                .filter((c) => c.id !== d.replaced_by?.result?.id)
-                .map((c) => `${who(c.user)}'s ${c.cable_end.name} ↔ ${c.matched_end?.name ?? 'not connected'}`)
-                .join(', ')}
-            </p>
-          )}
+          {!settle && conflicts}
           {d.disagreements.length > 0 && (
             <p className="text-xs text-warning-600 dark:text-warning-400">
               A later run disagrees: {d.disagreements.map((x) => `${who(x.run.user)}'s run suggests ${x.suggests.name}`).join(', ')}
             </p>
           )}
-          {d.config_changed && (
+          {/* Said of the result in force; not under a run being settled, which already reflects the change. */}
+          {!settle && d.config_changed && (
             <p className="text-xs text-warning-600 dark:text-warning-400">
               The device or its channels changed since this result: run mapping again to check its phases.
             </p>
@@ -254,8 +258,8 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
 }
 
 /** The tail and what it stands with, drawn: head ━ tail, or no head. */
-/** `rejectedHead`: the head its latest run found, which its owner marked not right. */
-function Pair({ row, d, cableEnds, rejectedHead }: { row: ResultRow; d: ResultDetail; cableEnds: CableEnd[]; rejectedHead?: string | null }) {
+/** `rejectedHead`: the head its latest run found, which its owner marked not right; `viewer`: who reads it. */
+function Pair({ row, d, cableEnds, viewer, rejectedHead }: { row: ResultRow; d: ResultDetail; cableEnds: CableEnd[]; viewer: string; rejectedHead?: string | null }) {
   const head = d.confirmed ? d.confirmed.matched_end : row.matched_end;
   const pairs = d.confirmed?.channel_map?.map((p) => [p.head.channel, p.tail.channel]) ?? row.channel_pairs ?? null;
   // The currents and scores of the run the result was taken from, carried by the result.
@@ -273,7 +277,7 @@ function Pair({ row, d, cableEnds, rejectedHead }: { row: ResultRow; d: ResultDe
     no_match: row.how
       ? `Confirmed not connected by ${who(row.decided_by)}.`
       : row.rejected
-        ? `You marked ${rejectedHead ?? 'the head the run found'} not right. Check the clamps, then run mapping again.`
+        ? `${whoTo(row.cable_end.user, viewer)} marked ${rejectedHead ?? 'the head the run found'} not right. Check the clamps, then run mapping again.`
         : 'No head carries the same current.',
     untested: 'No run has tested this tail yet.',
   };
@@ -430,7 +434,7 @@ function ScoreTable({ map }: { map: ChannelPair[] }) {
                 </th>
                 <th
                   className="py-0.5 text-right font-normal"
-                  title="accuracy_pct: after aligning the two and scaling the tail to the head's size, how well they agree sample by sample (smaller ÷ larger, averaged); a pair needs 85 % unless r ≥ 0.99"
+                  title="accuracy_pct: after aligning the two and scaling the tail to the head's size, how well they agree sample by sample (smaller ÷ larger, averaged); a pair needs 85% unless r ≥ 0.99"
                 >
                   accuracy
                 </th>
@@ -450,7 +454,7 @@ function ScoreTable({ map }: { map: ChannelPair[] }) {
                   <td className={['py-0.5 text-right', ratioOff(p) ? 'text-warning-600 dark:text-warning-400' : ''].join(' ')}>
                     {p.rms_tail > 0 ? (p.rms_head / p.rms_tail).toFixed(2) : '—'}
                   </td>
-                  <td className="py-0.5 text-right">{p.accuracy_pct.toFixed(1)} %</td>
+                  <td className="py-0.5 text-right">{p.accuracy_pct.toFixed(1)}%</td>
                   <td className="py-0.5 text-right">{p.r.toFixed(3)}</td>
                   <td className="py-0.5 text-right">{p.nrmse.toFixed(3)}</td>
                 </tr>

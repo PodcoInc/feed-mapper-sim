@@ -1371,7 +1371,7 @@ function Palette({ sources, onStart }: { sources: ListedSource[]; onStart: (d: D
               key={s.name}
               className="cursor-grab touch-none rounded-lg border border-gray-300 bg-white px-2 py-1.5 select-none hover:border-brand-500 dark:border-gray-700 dark:bg-gray-900"
               onPointerDown={(e) => start(e, 'source', s.name)}
-              title={`${s.name}: ${s.phases === 3 ? 'three-phase, ' : ''}${loadWords(s)} load, ${s.rms_a} A at 100 %`}
+              title={`${s.name}: ${s.phases === 3 ? 'three-phase, ' : ''}${loadWords(s)} load, ${s.rms_a} A at 100%`}
             >
               {/* The name first: the load words give way when there is no room. */}
               <div className="flex items-baseline gap-1.5 text-xs">

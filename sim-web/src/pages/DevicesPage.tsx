@@ -797,7 +797,7 @@ function ErrorsSection({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors>
         <span className="text-xs text-gray-500 dark:text-gray-400">
           {ideal
             ? 'ideal: none'
-            : `clock ${e.clock_ppm > 0 ? '+' : ''}${e.clock_ppm} ppm · noise ${e.noise_a} A · gain ≤ ${most(e.gain_err_pct)} % · phase ≤ ${most(e.phase_err_deg)}° · offset ≤ ${most(e.offset_a)} A`}
+            : `clock ${e.clock_ppm > 0 ? '+' : ''}${e.clock_ppm} ppm · noise ${e.noise_a} A · gain ≤ ${most(e.gain_err_pct)}% · phase ≤ ${most(e.phase_err_deg)}° · offset ≤ ${most(e.offset_a)} A`}
         </span>
         <span className="ml-auto text-xs text-brand-600 dark:text-brand-400">{open ? 'Close ▴' : 'Edit ▾'}</span>
       </button>

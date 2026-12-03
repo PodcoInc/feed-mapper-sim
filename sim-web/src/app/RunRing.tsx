@@ -55,7 +55,8 @@ export function RunRing({ run, progress }: { run: RunSummary; progress: RunProgr
             const off = -(i * (SEG + GAP));
             return (
               <g key={p.state}>
-                <circle cx="50" cy="50" r={R} fill="none" strokeWidth="8" stroke={PHASE_COLOR[p.state]} strokeOpacity={0.18} strokeDasharray={`${SEG} ${LEN}`} strokeDashoffset={off} />
+                {/* The track still to go: solid grey, no see-through colour. */}
+                <circle cx="50" cy="50" r={R} fill="none" strokeWidth="8" className="stroke-gray-200 dark:stroke-gray-700" strokeDasharray={`${SEG} ${LEN}`} strokeDashoffset={off} />
                 <circle
                   cx="50"
                   cy="50"

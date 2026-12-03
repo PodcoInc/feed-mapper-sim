@@ -1150,7 +1150,7 @@ function HarmonicsEditor({ list, freq, phase, onChange }: { list: Harmonic[]; fr
               {list.length > 0 && (
                 <p
                   className="mb-2 w-fit cursor-help text-xs font-semibold"
-                  title="Total harmonic distortion: all harmonics together against the sine, √(sum of %²). A sine is 0 %; electronics often 80–120 %, drives about 25–40 %."
+                  title="Total harmonic distortion: all harmonics together against the sine, √(sum of %²). A sine is 0%; electronics often 80–120%, drives about 25–40%."
                 >
                   THD{framed ? ` (L${phase + 1})` : ''} {thdOf(list).toFixed(0)}%
                   <span className="ml-2 font-mono font-normal text-gray-500 dark:text-gray-400">

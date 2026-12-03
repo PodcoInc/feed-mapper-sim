@@ -55,17 +55,17 @@ export function SiteRuns({ site }: { site: Site }) {
       ) : list.length === 0 ? (
         <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">No runs with simulated devices on this site yet.</p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
+        <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 text-left text-xs whitespace-nowrap text-gray-500 dark:border-gray-800 dark:text-gray-400">
-                <th className="px-4 py-3 font-medium">Run</th>
-                <th className="px-4 py-3 font-medium">Submitted</th>
-                <th className="px-4 py-3 font-medium">By</th>
-                <th className="px-4 py-3 font-medium">State</th>
-                <th className="px-4 py-3 font-medium">Tails</th>
-                <th className="px-4 py-3 font-medium">Verdict</th>
-                <th className="px-4 py-3" />
+                <th className="px-3 py-3 font-medium">Run</th>
+                <th className="px-3 py-3 font-medium">Submitted</th>
+                <th className="px-3 py-3 font-medium">By</th>
+                <th className="px-3 py-3 font-medium">State</th>
+                <th className="px-3 py-3 font-medium">Tails</th>
+                <th className="px-3 py-3 font-medium">Verdict</th>
+                <th className="px-3 py-3" />
               </tr>
             </thead>
             <tbody>
@@ -74,24 +74,28 @@ export function SiteRuns({ site }: { site: Site }) {
                   key={v.run_id}
                   className={['border-b border-gray-100 align-top last:border-0 dark:border-gray-800', (v.counts?.wrong ?? 0) > 0 ? 'bg-error-50 dark:bg-error-500/15' : ''].join(' ')}
                 >
-                  <td className="px-4 py-2.5 whitespace-nowrap">
+                  <td className="px-3 py-2.5 whitespace-nowrap">
                     {/* The run's id as the portal and the app shorten it, with a copy button. */}
                     <span className="font-mono text-xs text-gray-700 dark:text-gray-300">{runShort(v.run_id)}</span>
                     <CopyButton text={v.run_id} label="Copy run id" className="ml-1 align-middle" />
                   </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap">{when(v.queued_at)}</td>
-                  <td className="px-4 py-2.5 whitespace-nowrap">{v.user.name ?? v.user.id}</td>
-                  <td className="px-4 py-2.5 whitespace-nowrap">
+                  <td className="px-3 py-2.5 whitespace-nowrap">
+                    {/* Date over time: the column stays narrow enough for Verdict at 1440. */}
+                    <div>{when(v.queued_at).split(' ')[0]}</div>
+                    <div className="text-xs text-gray-500 dark:text-gray-400">{when(v.queued_at).split(' ')[1]}</div>
+                  </td>
+                  <td className="px-3 py-2.5 whitespace-nowrap">{v.user.name ?? v.user.id}</td>
+                  <td className="px-3 py-2.5">
                     <Badge tone={v.state === 'done' ? 'success' : v.state === 'failed' ? 'error' : 'gray'}>{runStateLabel(v.state)}</Badge>
                     {v.failure_reason && (
-                      // Why, in words (as the app and the portal say it); the code on hover.
-                      <span className="ml-1.5 text-xs text-error-600 dark:text-error-400" title={v.failure_reason}>
+                      // Why, in words (as the app and the portal say it), under the state; the code on hover.
+                      <div className="mt-0.5 max-w-40 text-xs text-error-600 dark:text-error-400" title={v.failure_reason}>
                         {failureName(v.failure_reason)}
-                      </span>
+                      </div>
                     )}
                   </td>
-                  <td className="px-4 py-2.5 font-mono text-xs">{v.tail_device_ids.length}</td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-3 py-2.5 font-mono text-xs">{v.tail_device_ids.length}</td>
+                  <td className="px-3 py-2.5">
                     {v.counts ? (
                       <CountsWithNotes counts={v.counts} domain={site.external_id} runId={v.run_id} />
                     ) : (
@@ -102,19 +106,20 @@ export function SiteRuns({ site }: { site: Site }) {
                     {(v.installed_wrong?.length ?? 0) > 0 && (
                       // The verdict follows the real clamp; this says the install itself is wrong.
                       <span
-                        className="ml-1.5 rounded-full bg-warning-50 px-2 py-0.5 text-xs font-medium text-warning-700 dark:bg-warning-500/15 dark:text-warning-300"
+                        className="ml-1.5 inline-block rounded-full bg-warning-50 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-warning-700 dark:bg-warning-500/15 dark:text-warning-300"
                         title={v.installed_wrong!.map(misplacedText).join('\n')}
                       >
                         {v.installed_wrong!.length} installed wrong
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-2.5 text-xs whitespace-nowrap">
-                    <Link className="text-brand-600 hover:underline dark:text-brand-400" to={`${appBase(v.user.id, site.external_id)}/runs/${encodeURIComponent(v.run_id)}`}>
+                  <td className="px-3 py-2.5 text-xs whitespace-nowrap">
+                    {/* The two links one under the other: a narrower column. */}
+                    <Link className="block text-brand-600 hover:underline dark:text-brand-400" to={`${appBase(v.user.id, site.external_id)}/runs/${encodeURIComponent(v.run_id)}`}>
                       Open as {v.user.name ?? v.user.id} →
                     </Link>
                     {me && (
-                      <a className="ml-3 text-brand-600 hover:underline dark:text-brand-400" href={`${me.portal_url}/runs/${v.run_id}`} target="_blank" rel="noreferrer">
+                      <a className="mt-1 block text-brand-600 hover:underline dark:text-brand-400" href={`${me.portal_url}/runs/${v.run_id}`} target="_blank" rel="noreferrer">
                         Portal ↗
                       </a>
                     )}

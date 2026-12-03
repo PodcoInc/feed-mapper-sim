@@ -1,7 +1,20 @@
-import type { EndInfo, ResultRow, RunSummary, UserRef } from '../api/app';
+import type { EndInfo, ResultDetail, ResultRow, RunSummary, Standing, UserRef } from '../api/app';
 import type { Tone } from '../components/ui';
 
 export const who = (u: UserRef | null | undefined) => (u ? (u.name ?? u.id) : '');
+
+/** Who did something, as the viewer reads it: "You" for themselves, else their name. */
+export const whoTo = (u: UserRef | null | undefined, viewer: string) => (u && u.id === viewer ? 'You' : who(u));
+
+/**
+ * A run's answer for a tail that waits, in conflict with a confirmed result, as Results says it:
+ * the server says so, or a result in the way is someone else's (not the tail owner's own older one).
+ */
+export function waitingInConflict(standing: Standing | null | undefined, d: ResultDetail | null | undefined): boolean {
+  if (standing !== 'waiting' || !d) return false;
+  const owner = d.cable_end.user?.id;
+  return d.status === 'conflict' || d.conflict || d.conflict_with.length > 0 || (d.would_replace ?? []).some((r) => r.user.id !== owner);
+}
 
 /**
  * A user's tails to settle (the same everywhere, as the portal counts them): tested by a run and

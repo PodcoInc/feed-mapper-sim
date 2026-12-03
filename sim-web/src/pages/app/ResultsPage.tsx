@@ -299,13 +299,16 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
             </div>
             {/* Who settled it and when; its status at the right, as on the cards. */}
             <div className="mt-1 flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
-              <span className="truncate">
+              {/* Wrapped, not cut: who marked it and what to do are read in full at 390. */}
+              <span className="min-w-0">
                 {r.decided_by
                   ? `${r.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(r.decided_by)}${r.decided_by.id === user ? ' (you)' : ''} · ${when(r.decided_at)}`
                   : r.status === 'suggested'
                     ? 'Not confirmed yet'
                     : notRight
-                      ? 'You marked its head not right: check the clamps, then run mapping again.'
+                      ? r.cable_end.user?.id === user
+                        ? 'You marked its head not right: check the clamps, then run mapping again.'
+                        : `${who(r.cable_end.user)} marked its head not right: ask ${who(r.cable_end.user)} to run mapping again.`
                       : r.replaced
                         ? r.cleared
                           ? 'Cleared in Feed Portal: run mapping again to check.'
@@ -355,7 +358,7 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
                 <span className="text-right">
                   {p.rms_head.toFixed(1)} / {p.rms_tail.toFixed(1)} A
                 </span>
-                <span className="w-14 text-right">{p.accuracy_pct.toFixed(1)} %</span>
+                <span className="w-14 text-right">{p.accuracy_pct.toFixed(1)}%</span>
               </div>
             ))}
             {map.length > 0 && (
