@@ -48,7 +48,7 @@ export default function SitesPage() {
       {sites === null ? (
         <Spinner />
       ) : (
-        <div className={['grid items-start gap-4', fold ? '' : 'lg:grid-cols-[290px_minmax(0,1fr)]'].join(' ')}>
+        <div className={['grid grid-cols-[minmax(0,1fr)] items-start gap-4', fold ? '' : 'lg:grid-cols-[290px_minmax(0,1fr)]'].join(' ')}>
           {!fold && (
             <SiteList sites={sites} chosen={adding ? undefined : chosen?.external_id} onChoose={(s) => go(s)} onFold={tab === 'workspace' && peek ? () => setPeek(false) : undefined} />
           )}

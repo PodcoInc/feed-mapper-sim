@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { Clamp, Site, SimDevice, SimErrors, Three, TraceEntry } from '../api/types';
@@ -133,7 +133,8 @@ export default function DevicesPage() {
       {!devicesLoaded ? (
         <Spinner />
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-[290px_minmax(0,1fr)]">
+        // One column on a phone (nothing wider than the screen), list + detail from lg.
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[290px_minmax(0,1fr)]">
           <Tree list={list} sites={sites} chosen={adding ? undefined : chosen?.mac} onChoose={(mac) => setParams({ d: mac })} />
           {adding ? (
             <NewDevice taken={new Set(devices.keys())} onCancel={() => setParams(chosen ? { d: chosen.mac } : {})} onCreated={(mac) => setParams({ d: mac })} onError={setError} />
@@ -156,6 +157,8 @@ export default function DevicesPage() {
  */
 function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Site[]; chosen?: string; onChoose: (mac: string) => void }) {
   const [q, setQ] = useState('');
+  // The list's own scroll box (from lg), to bring the chosen row into view inside it.
+  const listRef = useRef<HTMLDivElement>(null);
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const shown = list.filter((d) => !q.trim() || `${d.label ?? ''} ${d.mac}`.toLowerCase().includes(q.trim().toLowerCase()));
   // Waiting for an admin, and those an admin rejected (they ask again by themselves), apart.
@@ -185,11 +188,19 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
       n.delete(chosenGroup);
       return n;
     });
-    // Out of sight (or under the top bar or the message log at the bottom): brought to the middle.
+    // Out of sight: brought to the middle. From lg the list is its own scroll column, so only the
+    // list scrolls (the detail pane stays where it is); on a phone the page does.
     requestAnimationFrame(() => {
       const row = document.getElementById(`dev-${chosen}`);
-      const r = row?.getBoundingClientRect();
-      if (row && r && (r.top < 80 || r.bottom > window.innerHeight - 60)) row.scrollIntoView({ block: 'center' });
+      const box = listRef.current;
+      if (!row) return;
+      if (box && box.scrollHeight > box.clientHeight) {
+        const top = row.offsetTop - box.offsetTop;
+        if (top < box.scrollTop || top + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top - box.clientHeight / 2;
+        return;
+      }
+      const r = row.getBoundingClientRect();
+      if (r.top < 80 || r.bottom > window.innerHeight - 60) row.scrollIntoView({ block: 'center' });
     });
   }, [chosen, chosenGroup]);
   const toggle = (k: string) =>
@@ -201,7 +212,11 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
     });
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+    // From lg its own scroll column, kept in view beside the detail pane.
+    <div
+      ref={listRef}
+      className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white lg:sticky lg:top-20 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto dark:border-gray-800 dark:bg-gray-900"
+    >
       <div className="border-b border-gray-100 p-2.5 dark:border-gray-800">
         <input className={`${inputClass} w-full`} placeholder="Search name or MAC" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
@@ -441,12 +456,13 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
         <Section n={3} title="Faults" right={<span className="text-xs font-normal text-gray-500 dark:text-gray-400">each happens once, at the next message it concerns</span>}>
           <div className="space-y-1.5">
             {FAULTS.map((g) => (
-              <div key={g.stage} className="flex gap-2">
-                <span className="w-44 shrink-0 pt-1.5 text-xs text-gray-500 dark:text-gray-400">
+              // The stage above its faults on a phone, beside them from sm (nothing wider than the screen).
+              <div key={g.stage} className="flex flex-col gap-1 sm:flex-row sm:gap-2">
+                <span className="shrink-0 pt-1.5 text-xs text-gray-500 sm:w-44 dark:text-gray-400">
                   {g.stage}
                   {g.note && <span className="mt-0.5 block text-[11px] text-gray-600 dark:text-gray-300">{g.note}</span>}
                 </span>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex min-w-0 flex-wrap gap-1.5">
                   {g.list.map(([f, says, delayed, fails]) => (
                     <FaultButton key={f} kind={f} says={says} fails={fails} delayed={Boolean(delayed)} onQueue={(delayS) => void act('fault', () => sim.pushFault(d.mac, f, delayS))} />
                   ))}

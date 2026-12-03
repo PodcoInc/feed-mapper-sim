@@ -74,7 +74,7 @@ export default function UsersPage() {
       {users === null ? (
         <Spinner />
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-[290px_minmax(0,1fr)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[290px_minmax(0,1fr)]">
           <UserList users={users} chosen={adding ? undefined : chosen?.id} tailsOf={tailsOf} runsOf={runsOf} onChoose={go} />
           {adding ? (
             <NewUser
