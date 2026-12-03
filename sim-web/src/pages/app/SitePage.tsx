@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { appErrorText, type CableEnd, type DeviceView, type Issue, type ResultRow } from '../../api/app';
+import { AppError, appErrorText, type CableEnd, type DeviceView, type Issue, type ResultRow } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
 import { appBase } from '../../app/results';
@@ -10,6 +10,7 @@ import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
 import { statusOfEnd } from '../../app/StatusChip';
+import { notReadySentences, startCheck } from '../../app/startCheck';
 import { CableEndCard, CableLines, ColumnTitle, fillPairs, LineLegend, linkedChannels, measureBoard } from '../../app/CableEndCard';
 
 /**
@@ -50,6 +51,8 @@ export default function SitePage() {
   const mine = useMemo(() => (state?.devices ?? []).filter((x) => x.side === 'tail' && x.user?.id === user), [state, user]);
   const ends = useMemo(() => board(siteRec, state?.cable_ends ?? []), [siteRec, state]);
   const missing = ends.filter((e) => !e.end).length;
+  // Whether the test can start, as the server will check it: before the tap, not after.
+  const check = useMemo(() => startCheck(state, user), [state, user]);
   const headsIn = ends.filter((e) => e.end && e.side === 'head').length;
   const tailsIn = ends.filter((e) => e.end && e.side === 'tail').length;
 
@@ -61,7 +64,7 @@ export default function SitePage() {
       d.setRun({ run: r, progress: null });
       navigate(`${base}/runs/${encodeURIComponent(r.id)}`);
     } catch (e) {
-      setError(appErrorText(e));
+      setError(e instanceof AppError && e.body.code === 'not_ready' && e.body.readiness ? notReadySentences(e.body.readiness, state).join(' ') : appErrorText(e));
     } finally {
       setBusy(false);
     }
@@ -144,18 +147,36 @@ export default function SitePage() {
 
       <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
         <div className="mx-auto max-w-xl">
-          <Button className="w-full py-3 text-base" disabled={!state || mine.length === 0 || runGoing} loading={busy} onClick={() => void run()}>
+          <Button className="w-full py-3 text-base" disabled={!state || mine.length === 0 || runGoing || check.blocked.length > 0} loading={busy} onClick={() => void run()}>
             ▶ Run mapping{mine.length ? ` · ${mine.length} tail${mine.length === 1 ? '' : 's'}` : ''}
           </Button>
-          <div className="mt-1.5 text-center text-xs text-gray-500 dark:text-gray-400">
-            {runGoing
-              ? 'Your run is going: open it above.'
-              : mine.length === 0
-                ? 'Install a tail first: tap + Install on one on the right.'
-                : missing
-                  ? `${missing} cable end${missing === 1 ? '' : 's'} without a device`
-                  : 'Every cable end has a device.'}
-          </div>
+          {!runGoing && mine.length > 0 && check.blocked.length > 0 ? (
+            // What stops the test, named, and what to do.
+            <div className="mt-1.5 space-y-0.5 rounded-lg bg-error-50 px-2.5 py-1.5 text-xs text-error-700 dark:bg-error-500/15 dark:text-error-300">
+              {check.blocked.map((t) => (
+                <p key={t}>{t}</p>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-1.5 text-center text-xs text-gray-500 dark:text-gray-400">
+              {runGoing
+                ? 'Your run is going: open it above.'
+                : mine.length === 0
+                  ? 'Install a tail first: tap + Install on one on the right.'
+                  : missing
+                    ? `${missing} cable end${missing === 1 ? '' : 's'} without a device. The test can start.`
+                    : 'Every cable end has a device. The test can start.'}
+            </div>
+          )}
+          {!runGoing && mine.length > 0 && check.warnings.length > 0 && (
+            // Worth knowing, but the test can still start.
+            <div className="mt-1.5 space-y-0.5 rounded-lg bg-warning-50 px-2.5 py-1.5 text-xs text-warning-700 dark:bg-warning-500/15 dark:text-warning-400">
+              {check.warnings.slice(0, 2).map((t) => (
+                <p key={t}>{t}</p>
+              ))}
+              {check.warnings.length > 2 && <p>and {check.warnings.length - 2} more</p>}
+            </div>
+          )}
         </div>
       </div>
     </div>

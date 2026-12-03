@@ -2,6 +2,7 @@
 // user: /app/u/{user}/api/v1/… gets that user's token added there. Only the parts sim-web uses.
 
 import { csrfHeaders, wsUrl } from './client';
+import { notReadySentences } from '../app/startCheck';
 
 export interface UserRef {
   id: string;
@@ -407,6 +408,8 @@ export type AppApi = ReturnType<typeof appApi>;
 export function appErrorText(e: unknown): string {
   if (!(e instanceof AppError)) return e instanceof Error ? e.message : String(e);
   const b = e.body;
+  // A refused start says why in plain words, as the Map does before the tap.
+  if (b.code === 'not_ready' && b.readiness) return notReadySentences(b.readiness, null).join(' ');
   const parts = [`${e.status || ''} ${b.code}: ${b.message}`.trim()];
   for (const p of b.problems ?? []) parts.push(`${p.code}${p.device_id ? ` (${p.device_id})` : ''}${p.channel ? ` ch${p.channel}` : ''}: ${p.message}`);
   for (const p of b.readiness?.blocking ?? []) parts.push(`blocking ${p.kind}${p.device_id ? ` ${p.device_id}` : ''}${p.channels ? ` ch${p.channels.join(',')}` : ''}`);
