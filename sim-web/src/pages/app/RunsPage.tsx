@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { STANDING_LABEL } from '../../app/standing';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { appErrorText, type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
 import { ChannelPairs } from '../../app/ChannelPairs';
@@ -210,11 +211,11 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user:
       now = { text: `${mine ? 'Not right' : `${who(run.user)}: not right`}`, tone: 'no' };
       break;
     case 'replaced':
-      now = { text: 'Replaced later', tone: 'gray' };
+    case 'cleared':
+      now = { text: STANDING_LABEL[e.standing], tone: 'gray' };
       break;
     case 'outdated': {
-      // Which run took over is said once, on the card.
-      now = { text: 'Not settled', tone: 'gray' };
+      now = { text: STANDING_LABEL.outdated, tone: 'gray' };
       break;
     }
     default:
@@ -281,7 +282,7 @@ function RunCard({
     const newer = results.find((x) => ids.has(x.cable_end.id) && x.run_id && x.run_id !== r.id)?.run_id;
     const nr = newer ? runs.find((x) => x.id === newer) : undefined;
     sum = {
-      text: 'replaced by a newer run',
+      text: STANDING_LABEL.outdated,
       tone: TONE.gray,
       stripe: 'border-l-gray-300 dark:border-l-gray-500',
       faded: true,
@@ -292,9 +293,10 @@ function RunCard({
   else {
     const parts = [
       settled && `${settled} settled`,
-      n('rejected') && `${n('rejected')} rejected`,
-      n('outdated') && `${n('outdated')} taken over`,
-      n('replaced') && `${n('replaced')} replaced`,
+      n('rejected') && `${n('rejected')} not right`,
+      n('outdated') && `${n('outdated')} not settled (a newer run)`,
+      n('replaced') && `${n('replaced')} replaced later`,
+      n('cleared') && `${n('cleared')} cleared`,
     ].filter(Boolean);
     sum = { text: parts.join(' · '), tone: settled ? TONE.ok : TONE.gray, stripe: settled ? 'border-l-success-500 dark:border-l-success-500' : 'border-l-gray-300 dark:border-l-gray-500' };
   }

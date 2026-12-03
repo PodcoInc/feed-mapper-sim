@@ -221,7 +221,7 @@ function Pair({ row, d, cableEnds }: { row: ResultRow; d: ResultDetail; cableEnd
     matched: `${row.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(row.decided_by)}${row.decided_at ? `, ${when(row.decided_at)}` : ''}${d.confirmed?.note ? `: “${d.confirmed.note}”` : ''}.`,
     suggested: 'A run found this head; it waits to be confirmed.',
     conflict: 'Another tail is on the same head channel.',
-    inconclusive: 'The run could not tell which head: settle it from the run, or run the test again from the site.',
+    inconclusive: 'The run could not tell which head: settle it from your latest run, or run the test again from the site.',
     no_match: row.how ? `Confirmed not connected by ${who(row.decided_by)}.` : 'No head carries the same current.',
     untested: 'No run has tested this tail yet.',
   };
@@ -256,8 +256,9 @@ const STANDING_WORDS: Record<string, string> = {
   confirmed: 'confirmed from this run',
   decided: 'decided from this run',
   rejected: 'marked not right',
-  outdated: 'taken over by a newer run',
+  outdated: 'not settled: a newer run tested it',
   replaced: 'replaced later',
+  cleared: 'cleared in Feed Portal',
 };
 
 /**
@@ -297,7 +298,7 @@ function ThisRun({ run, e, d, cableEnds }: { run: RunView; e: EndResult; d: Resu
           </span>
         )}
         <span className="text-xs text-gray-500 dark:text-gray-400">{STANDING_WORDS[e.standing ?? ''] ?? ''}</span>
-        {/* Taken over: the newer run, where it is settled now. */}
+        {/* Not settled here: the newer run, where it is settled now. */}
         {e.standing === 'outdated' && d.run_id && d.run_id !== run.id && (
           <Link to={`${appBase(user, site)}/tails/${e.cable_end.id}?run=${d.run_id}`} className="text-xs text-brand-600 hover:underline dark:text-brand-400">
             run {runShort(d.run_id)} ›

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import type { Site, SimDevice, VerdictKind, VerdictSummary } from '../../api/types';
-import { when } from '../../app/results';
+import { deviceStateLabel, runStateLabel, when } from '../../app/results';
 import { VERDICT } from '../../app/Verdicts';
 import { Button, ErrorBanner, inputClass, Spinner } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
@@ -160,7 +160,7 @@ export function SiteSummary({
                     <td className="py-1.5">
                       <span className="inline-flex items-center gap-1.5">
                         <span className={['h-2 w-2 rounded-full', up ? 'bg-success-500' : d.power ? 'bg-warning-500' : 'bg-gray-400'].join(' ')} />
-                        {!d.power ? 'off' : d.state === 'online' ? 'online' : d.state.replace('_', ' ')}
+                        {deviceStateLabel(d.power, d.state)}
                       </span>
                     </td>
                     <td className={['py-1.5 text-right', d.battery < 20 ? 'text-error-600 dark:text-error-400' : ''].join(' ')}>{d.battery}%</td>
@@ -341,7 +341,7 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
                       <span className="font-medium">{n}</span>
                     </div>
                   ))}
-                {!ends(h) && <div className="text-gray-500">{h.state === 'done' ? 'no tail ends judged' : h.state}</div>}
+                {!ends(h) && <div className="text-gray-500">{h.state === 'done' ? 'no tail ends judged' : runStateLabel(h.state)}</div>}
               </div>
             )}
           </div>

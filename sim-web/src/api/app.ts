@@ -154,7 +154,7 @@ export interface Candidate {
   channel_map?: ChannelPair[];
 }
 
-export type Standing = 'waiting' | 'confirmed' | 'decided' | 'rejected' | 'outdated' | 'replaced';
+export type Standing = 'waiting' | 'confirmed' | 'decided' | 'rejected' | 'outdated' | 'replaced' | 'cleared';
 
 export interface EndResult {
   cable_end: EndInfo;

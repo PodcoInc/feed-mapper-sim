@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { STANDING_LABEL } from './standing';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { EndInfoLine, OwnerTag } from './CableEndCard';
 import { useSite } from './SiteLayout';
@@ -184,11 +185,9 @@ export function TailCard({
       : e.standing === 'rejected'
       ? // Marked not right: no head, as on every page, with why.
         { status: 'no_head', detail: 'not right' }
-      : e.standing === 'outdated'
-        ? 'Taken over'
-        : e.standing === 'replaced'
-          ? 'Replaced'
-          : { status: statusOfOutcome(e.outcome, e.reason) };
+      : e.standing === 'outdated' || e.standing === 'replaced' || e.standing === 'cleared'
+        ? STANDING_LABEL[e.standing]
+        : { status: statusOfOutcome(e.outcome, e.reason) };
   const chipEl =
     typeof chip === 'string' ? (
       <span className="rounded-full bg-gray-500/15 px-2 py-0.5 text-xs font-medium text-gray-600 dark:text-gray-300">{chip}</span>

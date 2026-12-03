@@ -54,3 +54,11 @@ export function stateTone(s: RunSummary['state']): Tone {
   if (s === 'queued') return 'warning';
   return 'brand';
 }
+
+const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+/** A run's state as every badge says it (the portal's words): Queued, Preparing, … Done, Failed, Cancelled. */
+export const runStateLabel = (s: string) => cap(s);
+
+/** A simulated device's state as a badge says it: Off (no power), Online, or its state (Joining, Awaiting approval…). */
+export const deviceStateLabel = (power: boolean, state: string) => (!power ? 'Off' : cap(state.replace(/_/g, ' ')));

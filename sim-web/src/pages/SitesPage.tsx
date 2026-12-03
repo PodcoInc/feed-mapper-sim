@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { runStateLabel } from '../app/results';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { Site, SiteDomain, VerdictSummary } from '../api/types';
@@ -166,8 +167,8 @@ function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () =
 function LastRun({ v }: { v: VerdictSummary | null | undefined }) {
   if (v === undefined) return null;
   if (v === null) return <span>no runs yet</span>;
-  if (v.state === 'failed') return <span className="text-error-600 dark:text-error-400">last run: failed{v.failure_reason ? ` · ${v.failure_reason}` : ''}</span>;
-  if (v.state !== 'done') return <span>last run: {v.state}</span>;
+  if (v.state === 'failed') return <span className="text-error-600 dark:text-error-400">last run: Failed{v.failure_reason ? ` · ${v.failure_reason}` : ''}</span>;
+  if (v.state !== 'done') return <span>last run: {runStateLabel(v.state)}</span>;
   return <span className={TONE_TEXT[runTone(v.state, v.counts)]}>last run: {verdictLine(v.counts ?? {}) || 'no ends'}</span>;
 }
 
