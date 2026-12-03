@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AppError, appErrorText, type EndResult, type ResultDetail, type RunView } from '../../api/app';
 import { SiteHeader } from '../../app/SiteHeader';
-import { confirmsAtOnce, TailCard } from '../../app/TailCard';
+import { confirmsAtOnce, saidByCard, TailCard } from '../../app/TailCard';
 import TailPage from './TailPage';
 import { STATUS, type Status } from '../../app/StatusChip';
 import { appBase, runShort, when, who } from '../../app/results';
@@ -68,7 +68,7 @@ export default function RunPage() {
       await fn();
       await load();
     } catch (e) {
-      setError(appErrorText(e));
+      if (!saidByCard(e)) setError(appErrorText(e));
       throw e;
     } finally {
       setBusy(null);

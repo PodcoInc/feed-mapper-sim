@@ -252,6 +252,8 @@ export interface ResultDetail extends ResultRow {
   conflict_with: PriorResult[];
   disagreements: { run: { id: string; user: UserRef; finished_at: string }; suggests: EndInfo }[];
   replaced_by: { user: UserRef; at: string; note: string; result: PriorResult | null } | null;
+  /** A tail: the results a Confirm of its owner's latest conclusion would replace (Replace sends them). */
+  would_replace?: PriorResult[];
 }
 
 export interface ActionAnswer {

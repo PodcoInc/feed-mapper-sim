@@ -6,7 +6,7 @@ import { SiteHeader } from '../../app/SiteHeader';
 import { StatusChip, statusOfEnd, statusOfOutcome } from '../../app/StatusChip';
 import { useSite } from '../../app/SiteLayout';
 import { ChannelPairs } from '../../app/ChannelPairs';
-import { TailCard, Wiring } from '../../app/TailCard';
+import { saidByCard, TailCard, Wiring } from '../../app/TailCard';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner } from '../../components/ui';
 
@@ -68,7 +68,7 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
       if (e instanceof AppError && e.body.code === 'run_outdated') {
         setOutdatedBy(typeof e.body.newer_run_id === 'string' ? e.body.newer_run_id : '');
         void load();
-      } else setError(appErrorText(e));
+      } else if (!saidByCard(e)) setError(appErrorText(e));
       throw e;
     } finally {
       setBusy(null);

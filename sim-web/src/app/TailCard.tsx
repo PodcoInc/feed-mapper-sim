@@ -29,8 +29,13 @@ const standingNow = (detail: ResultDetail | undefined, runId: string) =>
  * or what stands is this very cable with these very phases (confirming records it from this run).
  * Otherwise the tail needs a look first (Review).
  */
+/** Answers a TailCard says in its own words (whose results are in the way, what stands): the page shows no error for them. */
+export const saidByCard = (e: unknown) =>
+  e instanceof AppError && ['confirmed_elsewhere', 'conflicts_changed', 'same_as_confirmed'].includes(e.body.code);
+
 export function confirmsAtOnce(e: EndResult, detail: ResultDetail | undefined, runId: string): boolean {
   if (e.outcome !== 'matched' || e.standing !== 'waiting' || !detail || detail.conflict_with.length > 0) return false;
+  if ((detail.would_replace?.length ?? 0) > 0) return false;
   const now = standingNow(detail, runId);
   return !now || ((now.matched_end?.id ?? null) === (e.matched_end?.id ?? null) && pairKey(now.channel_map) === pairKey(e.channel_map));
 }
@@ -89,6 +94,12 @@ export function TailCard({
   const openPage = () => navigate(page);
   // A confirm that would clear what someone confirmed earlier: replace it, with a note.
   const [replaces, setReplaces] = useState<PriorResult[] | null>(null);
+  // Said by the server after a tap: more is in the way than listed ("tap again"), or Not right on
+  // what stands already.
+  const [again, setAgain] = useState<string | null>(null);
+  const [standsNote, setStandsNote] = useState(false);
+  // Not right asks once before it is sent.
+  const [rejecting, setRejecting] = useState(false);
   const waiting = e.standing === 'waiting' && owner;
   // Settled: drawn as it was settled (a cable, or not connected), not as the run left it.
   const kept = e.standing === 'confirmed' || e.standing === 'decided' ? detail?.confirmed : null;
@@ -123,9 +134,13 @@ export function TailCard({
     act(key, fn).catch((err) => {
       const b = err instanceof AppError ? err.body : null;
       if (b && (b.code === 'confirmed_elsewhere' || b.code === 'conflicts_changed') && b.conflicts) {
+        // More in the way than the page knew: say whose, and let the next tap replace them too.
+        const known = new Set(replaceIds);
+        const more = b.conflicts.filter((r) => !known.has(r.id));
+        if (more.length) setAgain(`This also replaces ${more.map((r) => `${who(r.user)}'s ${r.cable_end.name} ↔ ${r.matched_end?.name ?? 'not connected'}`).join(' and ')}: tap again.`);
         setReplaces(b.conflicts);
         if (!inline) openPage();
-      }
+      } else if (b?.code === 'same_as_confirmed') setStandsNote(true);
     });
   // The result in force from an earlier run: shown to compare with, and replaced by what is settled here.
   const now = waiting ? standingNow(detail, runId) : null;
@@ -138,7 +153,10 @@ export function TailCard({
     !!now &&
     (now.matched_end?.id ?? null) === newHead &&
     JSON.stringify([...(nowPairs ?? [])].sort()) === JSON.stringify([...(newPairs ?? [])].sort());
-  const others = (replaces ?? []).filter((r) => r.id !== now?.id);
+  // Everyone's results in the way, as the server says before any tap (would_replace), and as a 409
+  // said since.
+  const inWay = [...(detail?.would_replace ?? []), ...(replaces ?? [])].filter((r, i, all) => all.findIndex((x) => x.id === r.id) === i);
+  const others = inWay.filter((r) => r.id !== now?.id);
   const replaceIds = [...(now && !same ? [now.id] : []), ...others.map((r) => r.id)];
   const headName = (hid: string) => cands.find((c) => c.cable_end.id === hid)?.cable_end.name ?? hid;
   const confirm = () => void try_(id, () => api.confirm(site, id, { run_id: runId }));
@@ -160,7 +178,10 @@ export function TailCard({
     ? kept!.matched_end
       ? { status: 'matched', detail: e.standing ?? undefined }
       : { status: 'not_connected' }
-    : e.standing === 'rejected'
+    : e.standing === 'waiting' && detail?.conflict
+      ? // Its suggestion clashes with a confirmed result: Conflict, for its owner as for everyone.
+        { status: 'conflict' }
+      : e.standing === 'rejected'
       ? // Marked not right: no head, as on every page, with why.
         { status: 'no_head', detail: 'not right' }
       : e.standing === 'outdated'
@@ -393,12 +414,38 @@ export function TailCard({
         </div>
       )}
 
-      {waiting && (
+      {waiting && again && <p className="mt-2 text-xs font-medium text-warning-700 dark:text-warning-400">{again}</p>}
+      {/* What stands is this very result: Not right would change nothing; only clearing it does. */}
+      {waiting && e.outcome === 'matched' && (same || standsNote) && (
+        <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">This is what stands now. If it is wrong, ask for it to be cleared in Feed Portal.</p>
+      )}
+
+      {waiting && rejecting && (
+        <div className="mt-4 rounded-lg border border-warning-300 bg-warning-50 p-2.5 text-sm dark:border-warning-500/40 dark:bg-warning-500/10">
+          <p className="font-medium text-gray-800 dark:text-gray-100">
+            Mark {e.matched_end?.name} not right for {e.cable_end.name}?
+          </p>
+          <div className="mt-2 flex gap-2">
+            <Button className="flex-1" variant="secondary" onClick={() => setRejecting(false)}>
+              Cancel
+            </Button>
+            <Button
+              className="flex-1"
+              loading={busy === `${id}-r`}
+              onClick={() => void try_(`${id}-r`, () => api.reject(site, id, { run_id: runId })).finally(() => setRejecting(false))}
+            >
+              Not right
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {waiting && !rejecting && (
         <div className="mt-4 flex gap-2">
           {replaceIds.length > 0 ? (
             <>
               {e.outcome === 'matched' && (
-                <Button className="flex-1" variant="secondary" loading={busy === `${id}-r`} onClick={() => void try_(`${id}-r`, () => api.reject(site, id, { run_id: runId }))}>
+                <Button className="flex-1" variant="secondary" onClick={() => setRejecting(true)}>
                   Not right
                 </Button>
               )}
@@ -408,9 +455,11 @@ export function TailCard({
             </>
           ) : e.outcome === 'matched' ? (
             <>
-              <Button className="flex-1" variant="secondary" loading={busy === `${id}-r`} onClick={() => void try_(`${id}-r`, () => api.reject(site, id, { run_id: runId }))}>
-                Not right
-              </Button>
+              {!same && !standsNote && (
+                <Button className="flex-1" variant="secondary" onClick={() => setRejecting(true)}>
+                  Not right
+                </Button>
+              )}
               <Button className="flex-1" loading={busy === id} onClick={confirm}>
                 ✓ Confirm {e.matched_end?.name}
               </Button>
