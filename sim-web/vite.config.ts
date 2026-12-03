@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type ProxyOptions } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -8,6 +8,20 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const target = env.SIM_SERVER_URL || 'http://127.0.0.1:8090';
+  // When the browser closes a proxied WebSocket, the proxy only half-closes its own connection
+  // to the sim-server and never reads it again: whatever the sim-server still sent stays in the
+  // OS buffers. Hundreds of reloads used up the Mac's network memory (ERR_NO_BUFFER_SPACE, Docker
+  // losing its network). Destroy the sim-server side as soon as the browser side closes.
+  const configure: ProxyOptions['configure'] = (proxy) => {
+    proxy.on('open', (proxySocket) => {
+      proxySocket.on('end', () => proxySocket.destroy());
+    });
+    proxy.on('proxyReqWs', (proxyReq, _req, socket) => {
+      proxyReq.on('upgrade', (_res, proxySocket) => {
+        socket.on('close', () => proxySocket.destroy());
+      });
+    });
+  };
   return {
     plugins: [react(), tailwindcss()],
     server: {
@@ -15,8 +29,8 @@ export default defineConfig(({ mode }) => {
       port: Number(env.PORT || 5181),
       strictPort: true,
       proxy: {
-        '/sim/v1': { target, changeOrigin: true, ws: true },
-        '^/app/u/[^/]+/api/': { target, changeOrigin: true, ws: true },
+        '/sim/v1': { target, changeOrigin: true, ws: true, configure },
+        '^/app/u/[^/]+/api/': { target, changeOrigin: true, ws: true, configure },
       },
     },
   };
