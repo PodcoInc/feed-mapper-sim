@@ -835,14 +835,14 @@ export default function UPlotChart({
                               })
                             }
                             disabled={!draftValid(axis.scale)}
-                            className="rounded-md bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="rounded-md bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500 dark:disabled:bg-gray-800 dark:disabled:text-gray-400"
                           >
                             Set
                           </button>
                           <button
                             onClick={() => applyYRange(axis.scale, null)}
                             disabled={!manual}
-                            className="rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-500 dark:text-gray-100 dark:hover:bg-white/[0.13]"
+                            className="rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 dark:border-gray-500 dark:disabled:bg-gray-800 dark:disabled:text-gray-400 dark:text-gray-100 dark:hover:bg-white/[0.13]"
                           >
                             Auto
                           </button>

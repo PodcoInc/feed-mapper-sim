@@ -182,9 +182,15 @@ const markClass = (m: Mark | undefined, dim: boolean) =>
         ? 'ring-4 ring-warning-500 outline-2 outline-offset-4 outline-dashed outline-warning-500'
         : m === 'alike'
         ? 'outline-2 outline-offset-2 outline-dashed outline-warning-500'
-        : m === 'on' || !dim
-          ? ''
-          : 'opacity-20';
+        : isDim(m, dim)
+          ? DIM
+          : '';
+/** Not lit while an answer is: grey, so what is lit stands out (no fading). */
+const isDim = (m: Mark | undefined, dim: boolean) => dim && !m;
+/** A block not lit: grey fill, edge and text, over its own colours. */
+const DIM = '!border-gray-300 !bg-gray-100 !text-gray-500 dark:!border-gray-700 dark:!bg-gray-800 dark:!text-gray-400';
+/** A line switched off: grey dashed edge on a grey fill, and the word "off" on it. */
+const OFF = 'border-dashed !bg-gray-100 dark:!bg-gray-800';
 
 export function Workspace({ site, sources, devices, onSaved }: { site: Site; sources: ListedSource[]; devices: SimDevice[]; onSaved: (s: Site) => void }) {
   const confirm = useConfirm();
@@ -817,16 +823,17 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                 {wires.map((w) => {
                   const lin = marks ? marks.terms.has(w.t) && marks.insts.has(w.inst) : lit?.has(`${w.inst}/${w.cond}`);
                   const on = Boolean(lin);
-                  const fade = marks ? (on ? 1 : 0.12) : lit ? (on ? 1 : 0.45) : 0.85;
+                  // While an answer or a line is lit, the other wires are grey (not faded).
+                  const grey = (marks || lit) && !on;
                   return (
                     <g key={w.key}>
                       <path
                         d={w.d}
                         fill="none"
-                        stroke={w.color}
+                        stroke={grey ? undefined : w.color}
+                        className={grey ? 'stroke-gray-300 dark:stroke-gray-600' : undefined}
                         strokeWidth={sel?.wire && sel.wire.t === w.t && sel.wire.k === w.k ? 5.5 : on ? 3 : 2}
                         strokeDasharray={w.on && marks?.terms.get(w.t) !== 'alike' ? undefined : '5 4'}
-                        opacity={fade}
                       />
                       {/* A wide invisible stroke to click: selects the line (that phase of it). */}
                       <path
@@ -1009,7 +1016,7 @@ function MiniCurve({ rms, color, wide = false }: { rms: number[][]; color: strin
   return (
     <svg viewBox="0 0 50 16" preserveAspectRatio="none" className={['block h-4', wide ? 'w-full' : 'w-12'].join(' ')}>
       {rms
-        .map((vs, k) => <polyline key={k} fill="none" stroke={color} strokeWidth={1.4} opacity={k ? 0.5 : 1} vectorEffect="non-scaling-stroke" points={pts(vs)} />)
+        .map((vs, k) => <polyline key={k} fill="none" stroke={color} strokeWidth={k ? 1 : 1.4} strokeDasharray={k ? '2 1.5' : undefined} vectorEffect="non-scaling-stroke" points={pts(vs)} />)
         .reverse()}
     </svg>
   );
@@ -1027,7 +1034,7 @@ function SeedChart({ self, others, trend, seconds }: { self: Instance; others: I
     <div className="mt-1 rounded border border-gray-200 dark:border-gray-800">
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-[70px] w-full">
         {series.map(({ o, vs }) => (
-          <polyline key={o.id} fill="none" stroke={o.color} strokeWidth={o.id === self.id ? 2.4 : 1.4} opacity={o.id === self.id ? 1 : 0.7} vectorEffect="non-scaling-stroke" points={pts(vs)} />
+          <polyline key={o.id} fill="none" stroke={o.color} strokeWidth={o.id === self.id ? 2.4 : 1.2} vectorEffect="non-scaling-stroke" points={pts(vs)} />
         ))}
       </svg>
       <div className="flex justify-between px-1.5 pb-0.5 text-[10px] text-gray-500 dark:text-gray-400">
@@ -1077,7 +1084,7 @@ function SeedLegend({
         </span>
         {drawn.map((o) => (
           <span key={o.id} className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
-            <span className="inline-block h-[2px] w-4 opacity-70" style={{ background: o.color }} />
+            <span className="inline-block h-[2px] w-4" style={{ background: o.color }} />
             {label(o)}
             {shift(o)}
           </span>
@@ -1298,7 +1305,7 @@ function Lanes({ width, dragging }: { width: number; dragging: Lane | null }) {
             dragging === l.lane
               ? 'bg-brand-500/15 ring-2 ring-brand-500 ring-inset'
               : dragging
-                ? 'bg-gray-500/10 opacity-60'
+                ? 'bg-gray-100 dark:bg-gray-800/60'
                 : // Tinted as their terminals: heads blue, tails amber; the lines lane plain.
                   l.lane === 'head'
                   ? 'bg-brand-500/[0.06]'
@@ -1417,7 +1424,6 @@ function TerminalNode({
         'absolute cursor-move touch-none select-none text-xs',
         endBox(t.side),
         sel ? 'ring-2 ring-brand-500' : markClass(mark, dim),
-        'transition-opacity',
       ].join(' ')}
       style={{ left: t.x, top: t.y, width: TW, height: termH(t) }}
       onPointerDown={(e) => onPointerDown(e)}
@@ -1528,11 +1534,12 @@ function InstanceNode({
   return (
     <div
       className={[
-        'absolute cursor-move touch-none select-none rounded-2xl border-2 bg-white text-xs transition-opacity dark:bg-gray-900',
-        i.on ? '' : 'border-dashed opacity-60',
+        'absolute cursor-move touch-none select-none rounded-2xl border-2 bg-white text-xs dark:bg-gray-900',
+        i.on ? '' : OFF,
         selected ? 'ring-2 ring-brand-500' : markClass(mark, dim),
       ].join(' ')}
-      style={{ left: i.x, top: i.y, width: IW, height: instH(n), borderColor: i.color }}
+      // Its own colour on the edge, unless it is greyed out by a lit answer.
+      style={{ left: i.x, top: i.y, width: IW, height: instH(n), borderColor: !selected && isDim(mark, dim) ? undefined : i.color }}
       onPointerDown={onPointerDown}
     >
       {warnings.length > 0 && (
@@ -1548,6 +1555,7 @@ function InstanceNode({
         <b className="truncate">{i.source}</b>
         <span className="shrink-0">#{i.n}</span>
         {!source && <Badge tone="error">no source</Badge>}
+        {!i.on && <span className="shrink-0 rounded-full bg-gray-200 px-1.5 text-[10px] leading-4 font-semibold text-gray-700 dark:bg-gray-700 dark:text-gray-200">off</span>}
         {n === 1 && <span className="ml-auto h-4 w-12 shrink-0">{rms && <MiniCurve rms={rms.map((l) => l.slice(-MINI_POINTS))} color={i.color} />}</span>}
       </div>
       {/* A plug each side: left towards the heads, right towards the tails (either goes anywhere). */}

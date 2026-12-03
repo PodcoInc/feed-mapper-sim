@@ -165,7 +165,7 @@ export function StatusChip({
     >
       <StatusIcon status={status} />
       {s.label}
-      {detail != null && detail !== '' && <span className="font-normal opacity-80">· {detail}</span>}
+      {detail != null && detail !== '' && <span className="font-normal">· {detail}</span>}
     </span>
   );
 }

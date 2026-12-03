@@ -294,10 +294,14 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
             const n = ends(v);
             const failed = v.state === 'failed';
             return (
-              <div key={v.run_id} className="flex h-full flex-1 cursor-default flex-col-reverse items-stretch" style={{ maxWidth: 28 }} onMouseEnter={() => setHover(i)}>
+              <div
+                key={v.run_id}
+                // The bar pointed at gets an outline; the others keep their colours.
+                className={['flex h-full flex-1 cursor-default flex-col-reverse items-stretch rounded-t', hover === i ? 'outline-2 outline-offset-1 outline-gray-700 dark:outline-gray-200' : ''].join(' ')}
+                style={{ maxWidth: 28 }} onMouseEnter={() => setHover(i)}>
                 {failed ? (
                   <div
-                    className={['rounded-t border border-gray-400 bg-[repeating-linear-gradient(45deg,var(--color-gray-400)_0_2px,transparent_2px_5px)]', hover === i ? 'opacity-100' : 'opacity-70'].join(' ')}
+                    className={['rounded-t border border-gray-400 bg-[repeating-linear-gradient(45deg,var(--color-gray-400)_0_2px,transparent_2px_5px)]'].join(' ')}
                     style={{ height: H - 4 }}
                   />
                 ) : (
@@ -308,7 +312,7 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
                     return (
                       <div
                         key={g.key}
-                        className={[last ? 'rounded-t' : '', hover === null || hover === i ? '' : 'opacity-60'].join(' ')}
+                        className={last ? 'rounded-t' : ''}
                         style={{ height: Math.max(3, (c / top) * (H - 4) - 2), marginTop: 2, background: g.color }}
                       />
                     );

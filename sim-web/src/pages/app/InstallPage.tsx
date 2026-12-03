@@ -728,7 +728,7 @@ function CtBinding({
                           : 'Put a CT on the cable'
                 }
                 onClick={() => onToggle(i)}
-                className={['relative flex h-12 w-full cursor-pointer items-center gap-2 rounded-xl px-1 text-left hover:bg-gray-100 disabled:cursor-default disabled:hover:bg-transparent dark:hover:bg-white/10', full ? 'opacity-35' : ''].join(' ')}
+                className={['relative flex h-12 w-full cursor-pointer items-center gap-2 rounded-xl px-1 text-left hover:bg-gray-100 disabled:cursor-default disabled:hover:bg-transparent dark:hover:bg-white/10', full ? 'bg-gray-100 dark:bg-gray-800' : ''].join(' ')}
               >
                 <span className={`h-7 w-7 shrink-0 rounded-full border-[5px] ${on ? '' : PORT_OFF}`} style={on ? { borderColor: col } : undefined} />
                 <span className="min-w-0">

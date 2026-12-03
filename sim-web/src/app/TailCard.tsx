@@ -239,10 +239,11 @@ export function TailCard({
       onClick={openPage}
       onKeyDown={(ev) => ev.key === 'Enter' && openPage()}
       className={[
-        'cursor-pointer rounded-2xl border border-l-4 border-gray-200 bg-white px-3 py-2.5 shadow-sm hover:shadow-md dark:border-gray-700 dark:bg-gray-800',
-        settled || gone ? 'opacity-75' : '',
+        'cursor-pointer rounded-2xl border border-l-4 border-gray-200 px-3 py-2.5 shadow-sm hover:shadow-md dark:border-gray-700',
+        // Nothing left to do on it: a grey card and side bar, its chip says how it ended.
+        settled || gone ? 'bg-gray-50 dark:bg-gray-800/50' : 'bg-white dark:bg-gray-800',
       ].join(' ')}
-      style={{ borderLeftColor: stripe }}
+      style={{ borderLeftColor: settled || gone ? 'var(--color-gray-400)' : stripe }}
     >
       <div className="flex min-h-7 items-center gap-2">
         <b className="text-[15px]">{e.cable_end.name}</b>
@@ -330,7 +331,7 @@ export function TailCard({
                 <b className="text-[13px]">Run's guess</b>
                 <span className="text-[11px] text-gray-500 dark:text-gray-400">not sure: the phases look alike</span>
               </div>
-              <div className="opacity-60">
+              <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-1 dark:border-gray-600 dark:bg-gray-800/60">
                 <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={guess} amps={amps} dashed editable={false} onChange={() => undefined} />
               </div>
             </>
@@ -474,7 +475,7 @@ function PhasePicker({ pairs, guess, onChange }: { pairs: number[][]; guess: num
                 style={on ? { borderColor: chColor(h), background: `color-mix(in srgb, ${chColor(h)} 20%, transparent)` } : undefined}
               >
                 ch{t}
-                {guessed && <span className="ml-1 text-[10px] font-normal opacity-70">guess</span>}
+                {guessed && <span className="ml-1 text-[10px] font-normal text-gray-500 dark:text-gray-400">guess</span>}
               </button>
             );
           })}

@@ -8,14 +8,14 @@ export const secondaryButtonClass =
   'bg-white text-gray-700 ring-1 ring-inset ring-gray-300 enabled:hover:bg-gray-50 disabled:text-gray-400 dark:bg-white/[0.07] dark:text-gray-100 dark:ring-gray-500 dark:enabled:hover:bg-white/[0.13] dark:enabled:hover:ring-gray-400 dark:disabled:bg-transparent dark:disabled:text-gray-500 dark:disabled:ring-gray-700';
 
 export const softButtonClass =
-  'bg-transparent text-brand-600 ring-1 ring-inset ring-brand-500/70 enabled:hover:bg-brand-50 disabled:opacity-50 dark:text-brand-300 dark:ring-brand-400/70 dark:enabled:hover:bg-brand-500/15';
+  'bg-transparent text-brand-600 ring-1 ring-inset ring-brand-500/70 enabled:hover:bg-brand-50 dark:text-brand-300 dark:ring-brand-400/70 dark:enabled:hover:bg-brand-500/15 disabled:text-gray-500 disabled:ring-gray-300 dark:disabled:text-gray-400 dark:disabled:ring-gray-700';
 
 const variantClasses: Record<Variant, string> = {
-  primary: 'bg-brand-500 text-white enabled:hover:bg-brand-600 enabled:active:bg-brand-700 disabled:opacity-50',
+  primary: 'bg-brand-500 text-white enabled:hover:bg-brand-600 enabled:active:bg-brand-700 disabled:bg-gray-200 disabled:text-gray-500 dark:disabled:bg-gray-800 dark:disabled:text-gray-400',
   soft: softButtonClass,
   secondary: secondaryButtonClass,
-  warning: 'bg-warning-500 text-white enabled:hover:bg-warning-600 disabled:opacity-50',
-  danger: 'bg-error-500 text-white enabled:hover:bg-error-600 disabled:opacity-50',
+  warning: 'bg-warning-500 text-white enabled:hover:bg-warning-600 disabled:bg-gray-200 disabled:text-gray-500 dark:disabled:bg-gray-800 dark:disabled:text-gray-400',
+  danger: 'bg-error-500 text-white enabled:hover:bg-error-600 disabled:bg-gray-200 disabled:text-gray-500 dark:disabled:bg-gray-800 dark:disabled:text-gray-400',
   ghost:
     'bg-transparent text-gray-600 enabled:hover:bg-gray-100 disabled:text-gray-400 dark:text-gray-300 dark:enabled:hover:bg-gray-800',
 };
@@ -115,8 +115,9 @@ export function Toggle({ on, onChange, disabled, label }: { on: boolean; onChang
       disabled={disabled}
       onClick={() => onChange(!on)}
       className={[
-        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-        on ? 'bg-success-500' : 'bg-gray-300 dark:bg-gray-600',
+        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500 dark:disabled:bg-gray-800 dark:disabled:text-gray-400',
+        // Off limits: grey with an edge, whichever way it is set (the knob says which).
+        disabled ? 'bg-gray-200 ring-1 ring-gray-300 ring-inset dark:bg-gray-800 dark:ring-gray-600' : on ? 'bg-success-500' : 'bg-gray-300 dark:bg-gray-600',
       ].join(' ')}
     >
       <span className={['inline-block h-4 w-4 rounded-full bg-white shadow transition-transform', on ? 'translate-x-4.5' : 'translate-x-0.5'].join(' ')} />

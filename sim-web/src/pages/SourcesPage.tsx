@@ -658,7 +658,7 @@ function Editor({
               <Live />
               <span className="ml-auto" />
               <label
-                className={['flex items-center gap-1.5', harmonicsOf(draft, fi).length && show === 'one' ? '' : 'opacity-50'].join(' ')}
+                className={['flex items-center gap-1.5', harmonicsOf(draft, fi).length && show === 'one' ? '' : 'cursor-not-allowed text-gray-400 dark:text-gray-500'].join(' ')}
                 title={harmonicsOf(draft, fi).length ? (show === 'one' ? 'Draw the fundamental and each harmonic under the waveform' : 'Only when drawing this source alone (one line)') : 'No harmonics: the waveform is the fundamental alone'}
               >
                 <input type="checkbox" checked={parts} disabled={!harmonicsOf(draft, fi).length || show !== 'one'} onChange={(e) => setParts(e.target.checked)} />
@@ -987,7 +987,7 @@ function StepsEditor({ load, onChange }: { load: SourceLoad; onChange: (p: Parti
               <SmallNum value={st.pct} min={0} max={1000} step={5} onChange={(v) => set(steps.map((x, j) => (j === i ? { ...x, pct: v } : x)))} />
               <button
                 type="button"
-                className="cursor-pointer justify-self-start px-1 text-gray-500 hover:text-error-500 disabled:opacity-30"
+                className="cursor-pointer justify-self-start px-1 text-gray-500 enabled:hover:text-error-500 disabled:cursor-not-allowed disabled:text-gray-300 dark:disabled:text-gray-600"
                 disabled={steps.length <= 1}
                 onClick={() => set(steps.filter((_, j) => j !== i))}
                 aria-label="Remove"

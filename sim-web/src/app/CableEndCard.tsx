@@ -60,7 +60,8 @@ export function CableEndCard({
     'mb-2.5 block w-full text-left shadow-sm',
     onClick ? 'cursor-pointer hover:shadow-md' : '',
     selected ? 'ring-2 ring-brand-400' : '',
-    faded ? 'opacity-50' : '',
+    // Not tested: grey fill and edge over its colours (the chip says so too), not faded.
+    faded ? '!border-gray-300 !bg-gray-100 dark:!border-gray-600 dark:!bg-gray-800' : '',
   ].join(' ');
   if (!end)
     return (

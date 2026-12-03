@@ -303,9 +303,10 @@ function RunCard({
     <Link
       to={`${base}/runs/${r.id}`}
       className={[
-        'mb-2.5 block rounded-2xl border border-l-4 border-gray-200 bg-white p-3 shadow-sm hover:shadow-md dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700/70',
+        'mb-2.5 block rounded-2xl border border-l-4 border-gray-200 p-3 shadow-sm hover:shadow-md dark:border-gray-700 dark:hover:bg-gray-700/70',
         sum.stripe,
-        sum.faded ? 'opacity-75' : '',
+        // Over (cancelled, replaced): a grey card with its word, not a faded one.
+        sum.faded ? 'bg-gray-100 dark:bg-gray-800/50' : 'bg-white dark:bg-gray-800',
       ].join(' ')}
     >
       <div className="flex items-center gap-2 text-sm">
