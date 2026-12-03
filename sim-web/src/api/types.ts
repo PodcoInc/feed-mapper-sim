@@ -307,5 +307,7 @@ export interface VerdictSummary {
   failure_reason?: string | null;
   counts?: Record<VerdictKind, number>;
   error?: string;
+  /** The simulated devices recorded nothing for it (it ended before the capture): nothing to judge. */
+  unjudged?: string;
 }
 

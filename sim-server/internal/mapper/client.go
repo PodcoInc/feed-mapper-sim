@@ -239,6 +239,29 @@ func (c *Client) Domain(ctx context.Context, externalID string) (DomainInfo, err
 }
 
 // IsNotFound: mapper-server answered 404.
+// RenameDomain gives mapper-server the site's new name (PUT /domains/{id}).
+// A site with no domain yet (no device ever assigned) answers not found: the
+// first assignment brings the name anyway.
+func (c *Client) RenameDomain(ctx context.Context, externalID, name string) error {
+	body, _ := json.Marshal(map[string]string{"name": name})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.base+"/api/v1/domains/"+url.PathEscape(externalID), bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		return &HTTPError{Status: resp.StatusCode, Body: b}
+	}
+	return nil
+}
+
 func IsNotFound(err error) bool {
 	var h *HTTPError
 	return errors.As(err, &h) && h.Status == http.StatusNotFound

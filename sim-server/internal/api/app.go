@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -180,6 +181,13 @@ func (s *Server) patchSite(c *gin.Context) {
 	if err != nil {
 		failSites(c, err)
 		return
+	}
+	// The partner's name wins: mapper-server's domain takes it now (none yet: its first
+	// assignment brings the name). The site is renamed here whatever mapper-server says.
+	if p.Name != nil && s.Mapper != nil {
+		if err := s.Mapper.RenameDomain(c.Request.Context(), site.ExternalID, site.Name); err != nil && !mapper.IsNotFound(err) {
+			slog.Warn("rename on mapper-server failed", "site", site.ExternalID, "err", err)
+		}
 	}
 	c.JSON(http.StatusOK, s.siteView(site))
 }

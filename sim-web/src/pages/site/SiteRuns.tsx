@@ -77,7 +77,7 @@ export function SiteRuns({ site }: { site: Site }) {
                     {v.failure_reason && <span className="ml-1 text-xs text-error-600">{v.failure_reason}</span>}
                   </td>
                   <td className="py-2 pr-4 font-mono text-xs">{v.tail_device_ids.length}</td>
-                  <td className="py-2 pr-4">{v.counts ? <VerdictCounts counts={v.counts} /> : <span className="text-xs text-gray-500">{v.error ?? 'not judged'}</span>}</td>
+                  <td className="py-2 pr-4">{v.counts ? <VerdictCounts counts={v.counts} /> : <span className="text-xs text-gray-500" title={v.unjudged}>{v.error ?? 'Not judged'}</span>}</td>
                   <td className="py-2 text-xs whitespace-nowrap">
                     <Link className="text-brand-600 hover:underline dark:text-brand-400" to={`${appBase(v.user.id, site.external_id)}/runs/${encodeURIComponent(v.run_id)}`}>
                       Open as {v.user.name ?? v.user.id} →

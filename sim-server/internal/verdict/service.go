@@ -90,9 +90,13 @@ type Summary struct {
 	FailureReason *string        `json:"failure_reason,omitempty"`
 	Counts        map[string]int `json:"counts,omitempty"`
 	Error         string         `json:"error,omitempty"`
+	// Unjudged: the simulated devices recorded nothing for the run (it
+	// failed or was cancelled before the capture): there is nothing to judge.
+	Unjudged string `json:"unjudged,omitempty"`
 }
 
-// Domain lists the domain's newest runs that simulated devices recorded.
+// Domain lists the domain's newest runs, as mapper-server has them: judged when
+// the simulated devices recorded them, else said to be unjudged.
 func (s *Service) Domain(ctx context.Context, domain string, limit int) ([]Summary, error) {
 	runs, err := s.Mapper.Runs(ctx, domain, limit)
 	if mapper.IsNotFound(err) {
@@ -104,10 +108,12 @@ func (s *Service) Domain(ctx context.Context, domain string, limit int) ([]Summa
 	}
 	out := []Summary{}
 	for _, r := range runs {
+		sum := Summary{RunID: r.ID, User: r.User, State: r.State, QueuedAt: r.QueuedAt, TailDeviceIDs: r.TailDeviceIDs, FailureReason: r.FailureReason}
 		if !s.Log.Has(r.ID) {
+			sum.Unjudged = "the devices recorded nothing: it ended before the capture"
+			out = append(out, sum)
 			continue
 		}
-		sum := Summary{RunID: r.ID, User: r.User, State: r.State, QueuedAt: r.QueuedAt, TailDeviceIDs: r.TailDeviceIDs, FailureReason: r.FailureReason}
 		if v, err := s.Run(ctx, domain, r.ID); err == nil {
 			sum.State, sum.Counts = v.State, v.Counts
 		} else if nd := (*NotDone)(nil); !errors.As(err, &nd) {
