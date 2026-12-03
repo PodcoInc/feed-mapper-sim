@@ -307,8 +307,14 @@ function RunCard({
       <div className="flex items-center gap-2 text-sm">
         {going && <MiniRing r={r} progress={progress} />}
         <div className="min-w-0">
-          <b>{when(r.queued_at)}</b> <span className="text-gray-500">· {who(r.user)}</span>
-          <span className="ml-1.5 font-mono text-[11px] text-gray-400">{runShort(r.id)}</span>
+          {/* When and who on one line: the time is never cut, a long name is (in full on hover). */}
+          <div className="flex min-w-0 items-baseline gap-1">
+            <b className="shrink-0 whitespace-nowrap">{when(r.queued_at)}</b>
+            <span className="min-w-0 truncate text-gray-500" title={who(r.user)}>
+              · {who(r.user)}
+            </span>
+          </div>
+          <div className="font-mono text-[11px] text-gray-400">{runShort(r.id)}</div>
           {going && <div className="text-xs text-brand-600 dark:text-brand-400">{PHASE[r.state] ?? r.state}</div>}
         </div>
         {mine && waiting > 0 ? (
