@@ -8,6 +8,7 @@ import { failureName } from '../../app/explain';
 import { Button, ErrorBanner, inputClass, Spinner } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
 import { AnswerKey } from './Workspace';
+import { EndPill } from '../../app/CableEndCard';
 
 /**
  * A site at a glance (the first tab): its name (changed here) and id, what is on it, how its runs
@@ -175,9 +176,8 @@ export function SiteSummary({
             <tbody>
               {mine.map((d) => {
                 const where = [...new Set(d.assigned.flatMap((a) => (a ? [a.terminal] : [])))];
-                const side = site.terminals.find((t) => t.id === where[0])?.side;
-                // By name, as the app and the portal call it.
-                const named = where.map((id) => site.terminals.find((t) => t.id === id)?.name ?? id);
+                // By name, as the app and the portal call it, shaped as head or tail.
+                const named = where.map((id) => site.terminals.find((t) => t.id === id) ?? { id, name: id, side: 'head' as const });
                 const up = d.power && d.state === 'online';
                 return (
                   <tr key={d.mac} className="border-t border-gray-100 dark:border-gray-800">
@@ -193,7 +193,11 @@ export function SiteSummary({
                       )}
                     </td>
                     <td className="py-2.5">
-                      {named.join(', ')} {side && <span className="text-xs text-gray-500 dark:text-gray-400">{side}</span>}
+                      <span className="inline-flex flex-wrap gap-1">
+                        {named.map((t) => (
+                          <EndPill key={t.id} side={t.side} name={t.name || t.id} />
+                        ))}
+                      </span>
                     </td>
                     <td className="py-2.5">
                       <span className="inline-flex items-center gap-1.5">

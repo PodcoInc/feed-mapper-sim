@@ -229,6 +229,7 @@ export default function InstallPage() {
           <h1 className="text-lg leading-tight font-semibold text-gray-900 dark:text-white">{term ? `${fresh || !assigned ? 'Install on' : 'Device on'} ${term.name || term.id}` : 'Install a device'}</h1>
           {term && (
             <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+              {term.side === 'head' ? <HeadIcon /> : <TailIcon />}
               {term.side === 'head' ? 'head · switchboard end' : 'tail · downstream end'}
               {owner && <OwnerTag end={placed} user={user} />}
             </div>
@@ -429,13 +430,15 @@ function EndChooser({ site, taken, onPick }: { site: Site | null; taken: Set<str
               key={t.id}
               type="button"
               onClick={() => onPick(t.id)}
-              className={[
-                'cursor-pointer rounded-xl border-[1.5px] border-dashed px-3 py-2 text-left hover:bg-brand-50 dark:hover:bg-brand-500/10',
-                t.side === 'head' ? 'border-gray-300 dark:border-gray-600' : 'border-warning-400',
-              ].join(' ')}
+              // Shaped as its card everywhere (head: blue bar on the left, tail: orange on the right, on a
+              // fill of its colour); dashed: no device on it yet.
+              className={`cursor-pointer border-dashed px-3 py-2 text-left hover:shadow-md ${endBox(t.side)}`}
             >
-              <b className="text-sm">{t.name || t.id}</b>
-              <div className="text-[11px] text-gray-500">
+              <span className="flex items-center gap-1.5">
+                {t.side === 'head' ? <HeadIcon /> : <TailIcon />}
+                <b className="min-w-0 text-sm break-words">{t.name || t.id}</b>
+              </span>
+              <div className="text-[11px] text-gray-500 dark:text-gray-400">
                 {t.side} · {t.channels} ch
               </div>
             </button>

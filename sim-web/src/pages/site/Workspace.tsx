@@ -1343,18 +1343,19 @@ function Palette({ sources, onStart }: { sources: ListedSource[]; onStart: (d: D
     e.preventDefault();
     onStart({ mode: 'new', what, source, x: e.clientX, y: e.clientY });
   };
-  const item = 'flex cursor-grab touch-none select-none items-center gap-2 border bg-white px-2.5 py-2 text-sm dark:bg-gray-900';
+  const end = 'flex cursor-grab touch-none select-none items-center gap-2 px-2.5 py-2 text-sm';
   const box = 'rounded-xl border border-gray-300 bg-white dark:border-gray-700 dark:bg-gray-900';
   const title = 'text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400';
   return (
     <div className="flex max-h-[max(480px,calc(100vh-250px))] flex-col gap-3 self-start">
       <div className={`${box} space-y-2 p-3`}>
         <div className={title}>Cable ends</div>
-        <div className={`${item} rounded border-gray-300 border-l-4 border-l-brand-500 dark:border-gray-700`} onPointerDown={(e) => start(e, 'head')}>
+        {/* Shaped as the cable ends on the canvas: a bar on the side of its card and its colour's fill. */}
+        <div className={`${end} ${endBox('head')}`} onPointerDown={(e) => start(e, 'head')}>
           <HeadIcon />
           <b>Head cable end</b>
         </div>
-        <div className={`${item} rounded-2xl border-warning-500`} onPointerDown={(e) => start(e, 'tail')}>
+        <div className={`${end} ${endBox('tail')}`} onPointerDown={(e) => start(e, 'tail')}>
           <TailIcon />
           <b>Tail cable end</b>
         </div>

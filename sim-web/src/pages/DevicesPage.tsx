@@ -5,6 +5,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { Clamp, Site, SimDevice, SimErrors, Three, TraceEntry } from '../api/types';
 import { lineOf, sameClamp } from '../app/clamps';
+import { sideText } from '../app/cableEnd';
+import { chColor } from '../app/channels';
 import { useSim } from '../context/SimContext';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner, Toggle, type Tone } from '../components/ui';
 import { useConfirm } from '../components/ui/Confirm';
@@ -110,6 +112,17 @@ const FAULTS: { stage: string; note?: string; list: [string, string, boolean?, s
 /** The site a device is installed at ('' if none). */
 const siteOf = (d: SimDevice) => d.assigned.find(Boolean)?.site ?? '';
 const nameOf = (d: SimDevice) => d.label || d.mac;
+/** The side of the cable end a device is installed on, or null when it is on none. */
+const sideOf = (d: SimDevice, sites: Site[]) => {
+  const a = d.assigned.find(Boolean);
+  return a ? (sites.find((s) => s.external_id === a.site)?.terminals.find((t) => t.id === a.terminal)?.side ?? null) : null;
+};
+/** A channel as everywhere: "● chN" in its colour. */
+const Ch = ({ n }: { n: number }) => (
+  <span className="font-semibold whitespace-nowrap" style={{ color: chColor(n) }}>
+    ● ch{n}
+  </span>
+);
 
 export default function DevicesPage() {
   const { devices, devicesLoaded } = useSim();
@@ -249,6 +262,7 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
           {!closed.has(g.key) &&
             g.items.map((d) => {
               const st = stateOf(d);
+              const side = sideOf(d, sites);
               const cts = d.assigned.filter(Boolean).length;
               return (
                 <button
@@ -256,8 +270,12 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
                   id={`dev-${d.mac}`}
                   type="button"
                   onClick={() => onChoose(d.mac)}
-                  className={['grid w-full cursor-pointer grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-2 border-l-[3px] py-1.5 pr-3 pl-[17px] text-left',
-                    d.mac === chosen ? 'border-brand-500 bg-brand-100 dark:bg-brand-500/25' : 'border-transparent hover:bg-gray-50 dark:hover:bg-gray-800/50'].join(' ')}
+                  className={[
+                    'grid w-full cursor-pointer grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-2 border-x-[3px] border-transparent py-1.5 pr-3 pl-[17px] text-left',
+                    // Its cable end's side, as the cards: a blue bar on the left for a head, orange on the right for a tail.
+                    side === 'head' ? '!border-l-brand-500' : side === 'tail' ? '!border-r-warning-500' : '',
+                    d.mac === chosen ? 'bg-brand-100 dark:bg-brand-500/25' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50',
+                  ].join(' ')}
                 >
                   <span className={`row-span-2 h-2 w-2 rounded-full ${st.dot}`} title={st.label} />
                   <span className={['truncate text-sm', d.mac === chosen ? 'font-semibold text-brand-700 dark:text-white' : 'font-medium'].join(' ')}>{nameOf(d)}</span>
@@ -646,7 +664,16 @@ function CtSection({ d, sites, busy, act }: { d: SimDevice; sites: Site[]; busy:
     }) as Three<Pick<Clamp, 'terminal' | 'slot'> | null>;
     void act('clamps', () => sim.setClamps(d.mac, { clamps: next }));
   };
-  const where = (c: Clamp | null) => (c ? `${site?.terminals.find((t) => t.id === c.terminal)?.name ?? c.terminal} · L${c.slot}` : '—');
+  // Where a CT goes: the cable end by name, blue for a head and orange for a tail, and its conductor.
+  const where = (c: Clamp | null) => {
+    if (!c) return '—';
+    const t = site?.terminals.find((x) => x.id === c.terminal);
+    return (
+      <>
+        <span className={t ? sideText(t.side) : ''}>{t?.name ?? c.terminal}</span> · L{c.slot}
+      </>
+    );
+  };
 
   return (
     <Section
@@ -689,7 +716,9 @@ function CtSection({ d, sites, busy, act }: { d: SimDevice; sites: Site[]; busy:
                 const r = reads?.[i] ?? null;
                 return (
                   <tr key={i} className={['border-b border-gray-100 last:border-b-0 dark:border-gray-800', bad ? 'bg-warning-50 dark:bg-warning-500/10' : ''].join(' ')}>
-                    <td className="py-1.5 pr-2 font-semibold">ch{i + 1}</td>
+                    <td className="py-1.5 pr-2">
+                      <Ch n={i + 1} />
+                    </td>
                     <td className="py-1.5 pr-3 font-mono">{where(a)}</td>
                     <td className="py-1.5 pr-3">
                       <select className={`${inputClass} py-0.5 text-xs`} value={key(c)} onChange={(e) => clampTo(i, e.target.value)} disabled={busy === 'clamps'}>
@@ -827,7 +856,9 @@ function ErrorsSection({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors>
             <tbody>
               {[0, 1, 2].map((i) => (
                 <tr key={i}>
-                  <td className="pr-3 text-gray-700 dark:text-gray-300">ch{i + 1}</td>
+                  <td className="pr-3">
+                    <Ch n={i + 1} />
+                  </td>
                   <td className="py-0.5 pr-3">
                     <NumberInput label="" value={e.gain_err_pct[i]} min={-99} max={1000} step={0.1} onSave={(v) => per('gain_err_pct', i, v)} />
                   </td>

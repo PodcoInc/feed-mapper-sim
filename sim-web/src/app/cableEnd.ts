@@ -8,6 +8,10 @@ export const endBox = (side: 'head' | 'tail') =>
     ? 'rounded-md border-[1.5px] border-l-[6px] border-brand-500 bg-[#eef1ff] dark:bg-brand-500/20'
     : 'rounded-2xl border-[1.5px] border-r-[6px] border-warning-500 bg-[#fff4e5] dark:bg-warning-500/20';
 
+/** A cable end's name in a line of text: blue for a head, orange for a tail. */
+export const sideText = (side: 'head' | 'tail') =>
+  side === 'head' ? 'font-semibold text-brand-600 dark:text-brand-300' : 'font-semibold text-warning-600 dark:text-warning-400';
+
 /** A cable end without a device: the same shape and stripe, on a plain card (no fill of its colour). */
 export const idleBox = (side: 'head' | 'tail') =>
   side === 'head'
