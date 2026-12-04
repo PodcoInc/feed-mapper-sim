@@ -116,37 +116,60 @@ export const strokeOf = (k: LineKey | null | undefined, ch?: number | null, phas
   k === 'phases_unclear' || phases ? LINE.phases_unclear.color : wireColor(ch);
 export const lineDash = (shape: LineShape, scale = 1) => (shape === 'dashed' ? `${6 * scale} ${4 * scale}` : undefined);
 
-/** The round badge in a line's middle, inside an svg: centred on (cx, cy); hovered, "<label>: <meaning>". */
+/**
+ * Each state's mark, an SVG stroke icon on a 24 box centred at (12, 12): the same family as the
+ * status chips' icons, readable at r 7. The portal's lineLook.tsx draws the same paths.
+ */
+const MARK: Record<LineKey, string> = {
+  matched: 'M7 12.5l3.2 3.2L17 9',
+  to_confirm: 'M9.3 9.4a2.8 2.8 0 1 1 3.9 2.6c-.8.4-1.2.9-1.2 1.7v.4M12 16.8v.1',
+  conflict: 'M12 7v6M12 16.6v.1',
+  cannot_tell: 'M6.5 10c1.8-1.5 3.7-1.5 5.5 0s3.7 1.5 5.5 0M6.5 14.5c1.8-1.5 3.7-1.5 5.5 0s3.7 1.5 5.5 0',
+  phases_unclear: 'M6.5 10c1.8-1.5 3.7-1.5 5.5 0s3.7 1.5 5.5 0M6.5 14.5c1.8-1.5 3.7-1.5 5.5 0s3.7 1.5 5.5 0',
+  newer_run: 'M16.5 9.5A5 5 0 1 0 17 13M16.8 6.5v3.2h-3.2',
+  replaced: 'M7 9.5h9.5l-2.5-2.5M17 14.5H7.5l2.5 2.5',
+  cleared: 'M9 8h8v8H9l-3.5-4zM11 10.2l3.6 3.6M14.6 10.2L11 13.8',
+  not_right: 'M8.5 8.5l7 7M15.5 8.5l-7 7',
+  no_head: 'M8.5 8.5l7 7M15.5 8.5l-7 7',
+};
+
+/**
+ * The round badge in a line's middle, inside an svg: centred on (cx, cy); hovered, "<label>: <meaning>".
+ * In its 24 box (scaled to r / 11), as the portal draws it: live, r 11 filled in the state's colour
+ * with a white mark; no longer counts, a step bigger (r + 1) on the graph, r 10.3 white with a 1.5
+ * grey ring and a gray-700 mark (dark: gray-900 with a gray-200 mark).
+ */
 export function LineBadge({ k, cx, cy, r = 10 }: { k: LineKey; cx: number; cy: number; r?: number }) {
   const s = LINE[k];
+  const rr = s.live ? r : r + 1;
+  const sc = rr / 11;
   return (
     <g className="pointer-events-auto">
       <title>{`${s.label}: ${s.meaning}`}</title>
       {s.live ? (
-        <circle cx={cx} cy={cy} r={r} fill={s.color} />
+        <circle cx={cx} cy={cy} r={rr} fill={s.color} />
       ) : (
-        <circle cx={cx} cy={cy} r={r - 0.75} className="fill-white dark:fill-gray-900" stroke={GREY} strokeWidth={1.5} />
+        <circle cx={cx} cy={cy} r={10.3 * sc} className="fill-white dark:fill-gray-900" stroke={GREY} strokeWidth={1.5} />
       )}
-      <text
-        x={cx}
-        y={cy}
-        textAnchor="middle"
-        dominantBaseline="central"
-        fontSize={r * 1.3}
-        fontWeight={700}
-        className={s.live ? 'fill-white' : 'fill-gray-600 dark:fill-gray-300'}
-      >
-        {s.glyph}
-      </text>
+      <path
+        d={MARK[k]}
+        transform={`translate(${cx - 12 * sc},${cy - 12 * sc}) scale(${sc})`}
+        fill="none"
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={s.live ? 'stroke-white' : 'stroke-gray-700 dark:stroke-gray-200'}
+      />
     </g>
   );
 }
 
-/** The badge on its own, in a line of text (a run's row, a Results row). */
+/** The badge on its own, in a line of text (a run's row, a Results row): sized for a grey one (r + 1). */
 export function BadgeDot({ k, r = 8 }: { k: LineKey; r?: number }) {
+  const box = (r + 1) * 2 + 2;
   return (
-    <svg width={r * 2 + 2} height={r * 2 + 2} viewBox={`0 0 ${r * 2 + 2} ${r * 2 + 2}`} className="shrink-0">
-      <LineBadge k={k} cx={r + 1} cy={r + 1} r={r} />
+    <svg width={box} height={box} viewBox={`0 0 ${box} ${box}`} className="shrink-0">
+      <LineBadge k={k} cx={box / 2} cy={box / 2} r={r} />
     </svg>
   );
 }
@@ -192,51 +215,116 @@ export function StateWire({ k, shape, ch, phases = false, className = 'w-5' }: {
   );
 }
 
-/** A state's line as drawn in the legend: in ch1's colour, with its badge. */
-function Sample({ s }: { s: LineState }) {
+/** The legend's words beyond the states' own (the portal's lineLook.tsx has the same). */
+export const LEGEND_WORDS = {
+  lines: 'Lines',
+  solid: "Solid: one head found. Each line in its channel's colour.",
+  dashed: 'Dashed: heads it could not tell apart, one line to each.',
+  orange: 'Orange dashed: which phase goes with which is not known.',
+  dotted: 'Dotted, no head: the run found none.',
+  badge: 'The badge on the line',
+  live: 'Still counts',
+  gone: 'Does not count any more — the badge says why',
+  noHead: 'No head (no line): the run found no head — check the clamps, then run mapping again.',
+};
+
+/** A line's shape as drawn in the legend: in ch1's colour, orange for phases, grey dotted for no head. */
+function ShapeSample({ kind }: { kind: 'solid' | 'dashed' | 'orange' | 'dotted' }) {
   return (
-    <svg viewBox="0 0 56 20" className="h-5 w-14" aria-hidden>
-      {s.shape === 'none' ? (
-        <line x1={20} y1={10} x2={56} y2={10} stroke={GREY} strokeWidth={2} strokeDasharray="2 4" />
+    <svg viewBox="0 0 48 12" className="h-3 w-12 shrink-0" aria-hidden>
+      {kind === 'dotted' ? (
+        <line x1={12} y1={6} x2={48} y2={6} stroke={GREY} strokeWidth={2} strokeDasharray="2 4" />
       ) : (
-        <>
-          <line x1={0} y1={10} x2={56} y2={10} stroke={strokeOf(s.key, 1)} strokeWidth={2.5} strokeDasharray={lineDash(s.shape)} />
-          <LineBadge k={s.key} cx={28} cy={10} r={8} />
-        </>
+        <line
+          x1={0}
+          y1={6}
+          x2={48}
+          y2={6}
+          stroke={kind === 'orange' ? LINE.phases_unclear.color : chColor(1)}
+          strokeWidth={2.5}
+          strokeDasharray={kind === 'solid' ? undefined : '6 4'}
+        />
       )}
     </svg>
   );
 }
 
-/** The legend: a row a state, with its line, its chip on the card, what it means and what you can do. */
+/**
+ * The legend: the lines' shapes once (their colour is the channel's), then the badge on the line, a
+ * row a state in two groups (still counts; does not count any more), and no head under it.
+ */
 export function LineLegend() {
+  const shapes: { kind: 'solid' | 'dashed' | 'orange' | 'dotted'; text: string }[] = [
+    { kind: 'solid', text: LEGEND_WORDS.solid },
+    { kind: 'dashed', text: LEGEND_WORDS.dashed },
+    { kind: 'orange', text: LEGEND_WORDS.orange },
+    { kind: 'dotted', text: LEGEND_WORDS.dotted },
+  ];
+  const rows = (live: boolean) =>
+    LINE_STATES.filter((s) => s.live === live && s.key !== 'no_head').map((s) => (
+      <tr key={s.key} className="border-t border-gray-100 align-top dark:border-gray-700">
+        <td className="py-1.5 pr-1">
+          {/* Every badge 24 px here, live or not. */}
+          <svg viewBox="0 0 24 24" className="size-6" aria-hidden>
+            <LineBadge k={s.key} cx={12} cy={12} r={live ? 11 : 10} />
+          </svg>
+        </td>
+        <td className="py-1.5 pr-1.5">
+          <LineChip k={s.key} className="!px-1.5 !py-0 text-[10.5px]" />
+        </td>
+        <td className="py-1.5 pr-1.5 text-gray-700 dark:text-gray-200">{s.meaning}</td>
+        <td className="py-1.5 text-gray-600 dark:text-gray-300">{s.todo}</td>
+      </tr>
+    ));
+  const group = (text: string) => (
+    <tr>
+      <td colSpan={4} className="bg-gray-50 px-1.5 pt-2 pb-1 text-[11px] font-semibold text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+        {text}
+      </td>
+    </tr>
+  );
   return (
     <>
+      <div className="mb-1 text-xs font-semibold text-gray-700 dark:text-gray-200">{LEGEND_WORDS.lines}</div>
+      <div className="mb-3 divide-y divide-gray-100 text-[11px] leading-snug dark:divide-gray-700">
+        {shapes.map((x) => (
+          <div key={x.kind} className="flex items-center gap-2 py-1.5 text-gray-700 dark:text-gray-200">
+            <ShapeSample kind={x.kind} />
+            <span>
+              {x.text}
+              {/* The three channels together: they go to a line of their own as a group. */}
+              {x.kind === 'solid' && (
+                <span className="inline-flex whitespace-nowrap">
+                  {[1, 2, 3].map((c) => (
+                    <span key={c} className="ml-1 inline-flex items-center gap-0.5">
+                      <span className="inline-block size-2 rounded-full" style={{ background: chColor(c) }} />
+                      ch{c}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="mb-1 text-xs font-semibold text-gray-700 dark:text-gray-200">{LEGEND_WORDS.badge}</div>
       <table className="w-full border-collapse text-left text-[11px] leading-snug">
         <thead>
           <tr className="text-gray-500 dark:text-gray-400">
-            <th className="pr-1.5 pb-1 font-semibold">Line</th>
+            <th className="pb-1" />
             <th className="pr-1.5 pb-1 font-semibold">On the card</th>
             <th className="pr-1.5 pb-1 font-semibold">Meaning</th>
             <th className="pb-1 font-semibold">What you can do</th>
           </tr>
         </thead>
         <tbody>
-          {LINE_STATES.map((s) => (
-            <tr key={s.key} className="border-t border-gray-100 align-top dark:border-gray-700">
-              <td className="py-1.5 pr-1.5">
-                <Sample s={s} />
-              </td>
-              <td className="py-1.5 pr-1.5">
-                <LineChip k={s.key} className="!px-1.5 !py-0 text-[10.5px]" />
-              </td>
-              <td className="py-1.5 pr-1.5 text-gray-700 dark:text-gray-200">{s.meaning}</td>
-              <td className="py-1.5 text-gray-600 dark:text-gray-300">{s.todo}</td>
-            </tr>
-          ))}
+          {group(LEGEND_WORDS.live)}
+          {rows(true)}
+          {group(LEGEND_WORDS.gone)}
+          {rows(false)}
         </tbody>
       </table>
-      <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">The line keeps its channel's colour; the badge on it says how it stands. Grey badge: does not count any more.</p>
+      <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">{LEGEND_WORDS.noHead}</p>
     </>
   );
 }

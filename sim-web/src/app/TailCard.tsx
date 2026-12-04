@@ -594,8 +594,8 @@ function MiniWiring({
           ))
         )}
         {k && shape !== 'none' && (
-          <svg width={20} height={20} viewBox="0 0 20 20" className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
-            <LineBadge k={k} cx={10} cy={10} r={9} />
+          <svg width={22} height={22} viewBox="0 0 22 22" className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+            <LineBadge k={k} cx={11} cy={11} r={9} />
           </svg>
         )}
       </div>

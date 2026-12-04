@@ -4,7 +4,7 @@ import { endBox, idleBox } from './cableEnd';
 import { chColor } from './channels';
 import { type Status, STATUS, StatusChip } from './StatusChip';
 import { WatchTag } from './WatchTag';
-import { GoneChip, LegendLink, LineBadge, lineDash, StateWire, strokeOf, type LineKey } from './lineStates';
+import { BadgeDot, GoneChip, LEGEND_WORDS, LegendLink, LINE, LineBadge, lineDash, StateWire, strokeOf, type LineKey } from './lineStates';
 import { noteClass, readingOf } from './reading';
 import { useNow } from './UserBar';
 import { issueSentence } from './startCheck';
@@ -244,32 +244,37 @@ export function OwnerTag({ end, user }: { end?: Pick<CableEnd, 'side' | 'user'>;
 }
 
 /**
- * What the lines between heads and tails mean, under the Map and the Results, in one line: drawn as
- * the board draws them (solid when matched, dashed to confirm, red for a conflict), and their colour
- * is the channel's.
+ * Under a board: its lines are solid (said as the legend says it, with the channels' colours), the
+ * badges it shows, and the whole legend a tap away.
  */
 export function LineLegend() {
-  const line = (k: LineKey) => (
-    <svg viewBox="0 0 36 16" className="h-4 w-9 shrink-0" aria-hidden>
-      <line x1="0" y1="8" x2="36" y2="8" stroke={k === 'conflict' ? STATUS.conflict.color : chColor(1)} strokeWidth={2.2} strokeDasharray={lineDash(k === 'cannot_tell' ? 'dashed' : 'solid')} />
-      <LineBadge k={k} cx={18} cy={8} r={6.5} />
-    </svg>
-  );
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-      <span className="inline-flex items-center gap-1">{line('matched')} matched</span>
-      <span className="inline-flex items-center gap-1">{line('to_confirm')} to confirm</span>
-      <span className="inline-flex items-center gap-1">{line('conflict')} conflict</span>
-      <span className="inline-flex items-center gap-1">
-        line colour:
-        {[1, 2, 3].map((c) => (
-          <span key={c} className="inline-flex items-center gap-0.5">
-            <span className="h-2 w-2 rounded-full" style={{ background: chColor(c) }} />
-            ch{c}
+    <div className="space-y-1 text-xs text-gray-500 dark:text-gray-400">
+      <div className="flex items-start gap-1.5">
+        <svg viewBox="0 0 24 8" className="mt-1.5 h-2 w-6 shrink-0" aria-hidden>
+          <line x1="0" y1="4" x2="24" y2="4" stroke={chColor(1)} strokeWidth={2.5} />
+        </svg>
+        <span>
+          {LEGEND_WORDS.solid}
+          <span className="inline-flex whitespace-nowrap">
+            {[1, 2, 3].map((c) => (
+              <span key={c} className="ml-1 inline-flex items-center gap-0.5">
+                <span className="inline-block h-2 w-2 rounded-full" style={{ background: chColor(c) }} />
+                ch{c}
+              </span>
+            ))}
+          </span>
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {(['matched', 'to_confirm', 'conflict'] as LineKey[]).map((k) => (
+          <span key={k} className="inline-flex items-center gap-1">
+            <BadgeDot k={k} r={7} />
+            {LINE[k].label}
           </span>
         ))}
-      </span>
-      <LegendLink />
+        <LegendLink />
+      </div>
     </div>
   );
 }
