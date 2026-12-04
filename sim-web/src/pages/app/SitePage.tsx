@@ -13,7 +13,8 @@ import { Badge, Button, ErrorBanner } from '../../components/ui';
 import { statusOfEnd } from '../../app/StatusChip';
 import { issueSentence, notReadySentences, startCheck } from '../../app/startCheck';
 import { BlockedBox } from '../../app/Blocked';
-import { CableEndCard, CableLines, ColumnTitle, fillPairs, LineLegend, linkedChannels, measureBoard } from '../../app/CableEndCard';
+import { CableEndCard, CableLines, ColumnTitle, fillPairs, linkedChannels, measureBoard } from '../../app/CableEndCard';
+import { LegendLink } from '../../app/lineStates';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
@@ -315,6 +316,10 @@ function SiteBoard({
 
   return (
     <div>
+      {/* What the lines mean: the legend a tap away, at the board's top right. */}
+      <div className="mb-1 flex justify-end">
+        <LegendLink />
+      </div>
       <div ref={boardRef} className="relative grid grid-cols-[minmax(0,1fr)_48px_minmax(0,1fr)]">
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
           {lines.map((l) => (
@@ -331,7 +336,6 @@ function SiteBoard({
           {tails.map(block)}
         </div>
       </div>
-      <LineLegend />
     </div>
   );
 }

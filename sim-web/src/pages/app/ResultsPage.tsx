@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { appApi, type CableEnd, type DeviceView, type EndStatus, type ResultRow } from '../../api/app';
-import { CableEndCard, CableLines, ColumnTitle, EndPill, EndWire, fillPairs, LineLegend, linkedChannels, measureBoard, OwnerTag } from '../../app/CableEndCard';
+import { CableEndCard, CableLines, ColumnTitle, EndPill, EndWire, fillPairs, linkedChannels, measureBoard, OwnerTag } from '../../app/CableEndCard';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { useSite } from '../../app/SiteLayout';
 import { appErrorNode } from '../../app/ErrorText';
@@ -9,7 +9,7 @@ import { appBase, runShort, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { STATUS, STATUS_ORDER, StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
 import { useTokenRenewed } from '../../app/UserBar';
-import { GoneChip, goneKeyOfRow } from '../../app/lineStates';
+import { GoneChip, goneKeyOfRow, LegendLink } from '../../app/lineStates';
 import { ErrorBanner, Spinner, Toggle } from '../../components/ui';
 
 /** The kinds of result a tail can have: the 8 words of every page, in their order. */
@@ -190,6 +190,10 @@ function Board({
   const linked = linkedChannels(lines.map(({ t, head, pairs }) => ({ head, tail: t.cable_end.id, pairs })));
   return (
     <div>
+      {/* What the lines mean: the legend a tap away, at the board's top right. */}
+      <div className="mb-1 flex justify-end">
+        <LegendLink />
+      </div>
       <div ref={ref} className="relative grid grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)]">
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
           {lines.map(({ t, head, pairs }) => (
@@ -233,7 +237,6 @@ function Board({
           ))}
         </div>
       </div>
-      <LineLegend />
     </div>
   );
 }
