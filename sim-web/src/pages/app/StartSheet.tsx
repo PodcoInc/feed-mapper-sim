@@ -5,7 +5,7 @@ import { endBox, idleBox } from '../../app/cableEnd';
 import { Amps, CardColumns, cardNames, DeviceCard, type CardLook } from '../../app/DeviceCard';
 import { appErrorNode } from '../../app/ErrorText';
 import { appBase, who } from '../../app/results';
-import { SiteHeader } from '../../app/SiteHeader';
+import { Sheet } from '../../app/Sheet';
 import { useSite } from '../../app/SiteLayout';
 import { notReadySentences } from '../../app/startCheck';
 import { useTokenRenewed } from '../../app/UserBar';
@@ -18,13 +18,13 @@ export const endNames = cardNames;
 export const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 
 /**
- * Measure (B): which of my tails this run takes (all mine, or only those not settled yet, said in
+ * Measure (B), a sheet over the map: which of my tails this run takes (all mine, or only those not settled yet, said in
  * devices: a run takes devices, and every tail on a device is measured with it), the site's devices
  * as named cards in two columns (heads, tails): the ones that need a look first, then the tails this
  * run takes (blue), then the others (grey). Only what the server refuses stops it (red): no head
  * device, no tail chosen, a head or a chosen tail offline.
  */
-export default function StartSheet() {
+export default function StartSheet({ onClose }: { onClose: () => void }) {
   const { user = '', site = '' } = useParams();
   const navigate = useNavigate();
   const d = useSite();
@@ -57,7 +57,8 @@ export default function StartSheet() {
 
   // What stops it (red, said above the cards) and each device's card.
   const lines: { key: string; text: string }[] = [];
-  const devTo = (id: string) => `${base}/install?mac=${encodeURIComponent(id)}`;
+  // A device opens its check over the map (this sheet closes).
+  const devTo = (id: string) => `${base}?mac=${encodeURIComponent(id)}`;
   if (state && heads.length === 0) lines.push({ key: 'no_heads', text: 'No head device on this site yet: install one first.' });
   if (state && chosen.length === 0)
     lines.push({ key: 'no_tails', text: mine.length === 0 ? 'You have no tail device here: install one first.' : 'Every tail of yours is settled: choose All mine to measure them again.' });
@@ -96,7 +97,7 @@ export default function StartSheet() {
     try {
       const r = await d.api.startRun(site, chosen);
       d.setRun({ run: r, progress: null });
-      navigate(`${base}/measure/${encodeURIComponent(r.id)}`, { replace: true });
+      navigate(`${base}/runs/${encodeURIComponent(r.id)}`, { replace: true });
     } catch (e) {
       setError(e instanceof AppError && e.body.code === 'not_ready' && e.body.readiness ? notReadySentences(e.body.readiness, state).join(' ') : appErrorNode(e));
     } finally {
@@ -105,10 +106,9 @@ export default function StartSheet() {
   };
 
   // Already measuring: its progress, not a second start.
-  if (myRun) return <Navigate to={`${base}/measure/${encodeURIComponent(myRun.id)}`} replace />;
+  if (myRun) return <Navigate to={`${base}/runs/${encodeURIComponent(myRun.id)}`} replace />;
   return (
-    <div className="mx-auto max-w-xl pb-44">
-      <SiteHeader user={user} site={site} title="Measure" back={{ to: base, label: 'Map' }} history={false} />
+    <Sheet title="Measure" onClose={onClose} full>
       {error && (
         <div className="mb-3">
           <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>
@@ -221,6 +221,6 @@ export default function StartSheet() {
           </div>
         </div>
       </div>
-    </div>
+    </Sheet>
   );
 }

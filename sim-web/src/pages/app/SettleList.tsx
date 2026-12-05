@@ -9,7 +9,8 @@ import { useSite } from '../../app/SiteLayout';
 import { STATUS, StatusIcon, statusOfEnd, type Status } from '../../app/StatusChip';
 import { TailSheet } from '../../app/TailSheet';
 import { useTokenRenewed } from '../../app/UserBar';
-import { Button, ErrorBanner, Spinner } from '../../components/ui';
+import { ErrorBanner, Spinner } from '../../components/ui';
+import { BottomBar } from '../../app/BottomBar';
 
 /** The groups, conflicts first: they stand against a confirmed result and need a look before the rest. */
 const GROUPS: { key: string; label: string; has: Status[]; hint?: string }[] = [
@@ -123,15 +124,7 @@ export default function SettleList() {
           />
         </div>
       )}
-      {!sheetTail && order.length > 0 && (
-        <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900">
-          <div className="mx-auto max-w-xl">
-            <Button className="w-full py-3 text-base" onClick={() => open(order[0].cable_end.id)}>
-              Start from the first ›
-            </Button>
-          </div>
-        </div>
-      )}
+      {order.length > 0 && <BottomBar hidden={!!sheetTail} primary={{ label: 'Start from the first ›', onClick: () => open(order[0].cable_end.id) }} />}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { EndResult, ResultRow } from '../api/app';
 import { chColor } from './channels';
 import { GoneChip, goneKey, type LineKey } from './lineStates';
-import { EndBox, Wires, type WireLabel, type WireLine } from './Wires';
+import { boxHeight, EndBox, PORT_GAP, Wires, type WireLabel, type WireLine } from './Wires';
 import { shortReason } from './explain';
 import { STATUS, StatusChip, statusOfEnd, statusOfOutcome, type Status } from './StatusChip';
 
@@ -74,62 +74,64 @@ export function MiniRow({
       onClick={onOpen}
       onKeyDown={(ev) => ev.key === 'Enter' && onOpen()}
       className={[
-        'flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2',
+        'cursor-pointer rounded-xl border px-2.5 py-2',
         gone ? 'border-dashed border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800' : 'border-gray-200 bg-white hover:border-brand-400 dark:border-gray-700 dark:bg-gray-900',
       ].join(' ')}
     >
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
-          {gone ? <GoneChip k={gone} className="!px-2 !py-0 text-[11px]" /> : <StatusChip status={status} className="!px-2 !py-0 text-[11px]" />}
-          {runAt && <span className="ml-auto text-[11px] text-gray-500 dark:text-gray-400">{runAt}</span>}
-        </div>
-        <Drawing
-          tail={row.cable_end.name}
-          head={head?.name ?? null}
-          pairs={pairs}
-          fork={fork ? cands : []}
-          status={status}
-          reading={reading}
-          grey={!!gone}
-          badge={gone ?? badgeOf(status, !!reading)}
-        />
-        {why && <p className="mt-0.5 truncate text-[12px] text-gray-600 dark:text-gray-300">{why}</p>}
+      {/* The drawing first, the card's whole width: the names whole, the strands long enough to see. */}
+      <Drawing
+        tail={row.cable_end.name}
+        head={head?.name ?? null}
+        pairs={pairs}
+        fork={fork ? cands : []}
+        status={status}
+        reading={reading}
+        grey={!!gone}
+        badge={gone ?? badgeOf(status, !!reading)}
+      />
+      {/* One line under it: the state (small) and why, the run's time, and the two answers as icons. */}
+      <div className="mt-1 flex min-h-8 items-center gap-1.5">
+        {gone ? <GoneChip k={gone} className="!px-2 !py-0 text-[11px]" /> : <StatusChip status={status} className="!px-2 !py-0 text-[11px]" />}
+        <span className="min-w-0 flex-1 truncate text-[12px] text-gray-600 dark:text-gray-300">{why}</span>
+        {runAt && <span className="shrink-0 text-[11px] text-gray-500 dark:text-gray-400">{runAt}</span>}
+        {actions && !gone && (
+          <div className="flex shrink-0 items-center gap-1.5" onClick={(ev) => ev.stopPropagation()}>
+            {rejecting ? (
+              <>
+                <button type="button" onClick={() => setRejecting(false)} className="cursor-pointer px-1 text-[12px] text-gray-500 dark:text-gray-400">
+                  Cancel
+                </button>
+                <button type="button" disabled={actions.busy} onClick={actions.onReject} className="h-8 cursor-pointer rounded-lg border-[1.5px] border-warning-400 bg-warning-50 px-2.5 text-[12px] font-semibold text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+                  Not right? Yes
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  aria-label="Not right"
+                  title="Not right"
+                  disabled={actions.busy}
+                  onClick={() => setRejecting(true)}
+                  className="flex size-8 cursor-pointer items-center justify-center rounded-lg border-[1.5px] border-gray-300 bg-white text-[15px] font-bold text-gray-600 hover:border-gray-400 disabled:text-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                >
+                  ✕
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Confirm ${head?.name ?? ''}`}
+                  title={`Confirm ${head?.name ?? ''}`}
+                  disabled={actions.busy}
+                  onClick={actions.onConfirm}
+                  className="flex size-8 cursor-pointer items-center justify-center rounded-lg bg-brand-600 text-[15px] font-bold text-white hover:bg-brand-700 disabled:bg-brand-300 dark:disabled:bg-brand-500/40"
+                >
+                  ✓
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
-      {actions && !gone && (
-        <div className="flex shrink-0 flex-col gap-1" onClick={(ev) => ev.stopPropagation()}>
-          {rejecting ? (
-            <>
-              <button type="button" disabled={actions.busy} onClick={actions.onReject} className="cursor-pointer rounded-lg border border-warning-400 bg-warning-50 px-2 py-1 text-[11px] font-semibold text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
-                Not right?
-              </button>
-              <button type="button" onClick={() => setRejecting(false)} className="cursor-pointer text-[11px] text-gray-500">
-                Cancel
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                aria-label={`Confirm ${head?.name ?? ''}`}
-                disabled={actions.busy}
-                onClick={actions.onConfirm}
-                className="size-9 cursor-pointer rounded-lg bg-brand-500 text-base font-bold text-white hover:bg-brand-600 disabled:opacity-60"
-              >
-                ✓
-              </button>
-              <button
-                type="button"
-                aria-label="Not right"
-                disabled={actions.busy}
-                onClick={() => setRejecting(true)}
-                className="size-9 cursor-pointer rounded-lg border border-gray-300 bg-white text-base font-bold text-gray-700 hover:border-gray-400 dark:bg-gray-800 dark:text-gray-200"
-              >
-                ✕
-              </button>
-            </>
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -174,47 +176,60 @@ function Drawing({
   const shown = fork.slice(0, MAX_FORK);
   const more = fork.length - shown.length;
   const rows = Math.max(1, shown.length);
-  const rowH = 26;
-  const forkH = rows * rowH + 4;
-  const H = Math.max(30, forkH + (more > 0 ? 14 : 0));
-  const tailY = forkH / 2 > 15 ? forkH / 2 : H / 2;
+  // Large boxes (the map's looks, a big icon) and their ports, so each strand is seen going in.
+  const hs = head ? [...pairs].sort((a, b) => a[0] - b[0]) : [];
+  const ts = head ? [...pairs].map((p) => p[1]).sort((a, b) => a - b) : [];
+  const boxH = boxHeight('lg', hs.length);
+  const rowH = boxHeight('lg') + 6;
+  const forkH = head ? boxH + (hs.length > 1 ? 22 : 8) : rows * rowH + 4;
+  const H = forkH + (more > 0 ? 14 : 0);
+  // Room above a bundle for its badge: the boxes sit a little lower.
+  const tailY = forkH / 2 + (head && hs.length > 1 ? 7 : 0);
   const ink = grey ? 'var(--color-gray-400)' : undefined;
   const lines: WireLine[] = [];
   const labels: WireLabel[] = [];
   const badges: { k: LineKey; x?: number; y: number; r?: number }[] = [];
   const left: { y: number; node: ReactNode; key: string }[] = [];
   if (head) {
-    // Strands of a cable: the head's channels in order, each to its tail channel.
-    const hs = [...pairs].sort((a, b) => a[0] - b[0]);
-    const ts = [...pairs].map((p) => p[1]).sort((a, b) => a - b);
+    // Strands of a cable: the head's channels in order, each from its port to its tail channel's port.
     const k = hs.length;
-    const y = (i: number) => tailY + (i - (k - 1) / 2) * 6;
-    hs.forEach(([h, t], i) => lines.push({ y1: y(i), y2: y(ts.indexOf(t)), color: ink ?? chColor(h) }));
-    left.push({ key: 'head', y: tailY, node: <EndBox side="head" name={head} grey={grey} /> });
+    const y = (i: number) => tailY + (i - (k - 1) / 2) * PORT_GAP;
+    hs.forEach(([h, t], i) => lines.push({ y1: y(i), y2: y(ts.indexOf(t)), color: ink ?? chColor(h), width: 2.6 }));
+    left.push({ key: 'head', y: tailY, node: <EndBox side="head" size="lg" name={head} grey={grey} ports={k > 1 ? hs.map((p) => p[0]) : []} /> });
   }
   if (!head)
     shown.forEach((c, i) => {
       const y = shown.length === 1 ? tailY : 2 + rowH / 2 + i * rowH;
       const one = status === 'phases_unclear' && fork.length === 1;
-      lines.push({ y1: y, y2: tailY, color: ink ?? (one ? STATUS.phases_unclear.color : STATUS.cannot_tell.color), dash: '5 4', width: one ? 3 : 1.6 });
-      left.push({ key: `c-${c.name}`, y, node: <EndBox side="head" name={c.name} dashed grey={grey} /> });
-      if (c.to) labels.push({ x: 4, y: y - 8, text: `matched to ${c.to}`, className: 'text-[9.5px] text-warning-700 dark:text-warning-400' });
+      lines.push({ y1: y, y2: tailY, color: ink ?? (one ? STATUS.phases_unclear.color : STATUS.cannot_tell.color), dash: '6 4', width: one ? 3 : 2 });
+      left.push({ key: `c-${c.name}`, y, node: <EndBox side="head" size="lg" name={c.name} dashed grey={grey} /> });
+      if (c.to) labels.push({ x: 4, y: y - 10, text: `matched to ${c.to}`, className: 'text-[10px] text-warning-700 dark:text-warning-400' });
     });
-  if (more > 0) left.push({ key: 'more', y: H - 6, node: <span className="text-[10px] text-gray-500 dark:text-gray-400">+{more} more</span> });
+  if (more > 0) left.push({ key: 'more', y: H - 6, node: <span className="text-[11px] text-gray-500 dark:text-gray-400">+{more} more</span> });
   if (!head && !shown.length) {
     if (reading) {
-      lines.push({ x1: 62, y1: tailY, y2: tailY, color: ink ?? STATUS.cannot_tell.color });
-      if (badge) badges.push({ k: badge, x: 62, y: tailY });
-      labels.push({ x: 52, y: tailY, anchor: 'end', text: reading, className: grey ? 'text-[11px] text-gray-400' : 'text-[11px] text-warning-700 dark:text-warning-400' });
+      lines.push({ x1: 62, y1: tailY, y2: tailY, color: ink ?? STATUS.cannot_tell.color, width: 2.6 });
+      if (badge) badges.push({ k: badge, x: 62, y: tailY, r: 11 });
+      labels.push({ x: 52, y: tailY, anchor: 'end', text: reading, className: grey ? 'text-[12px] text-gray-400' : 'text-[12px] text-warning-700 dark:text-warning-400' });
     } else if (status === 'not_connected') {
-      labels.push({ x: 96, y: tailY, anchor: 'end', text: 'not connected', className: 'text-[11px] text-gray-600 dark:text-gray-300' });
-    } else if (badge) badges.push({ k: badge, x: 90, y: tailY });
+      labels.push({ x: 96, y: tailY, anchor: 'end', text: 'not connected', className: 'text-[12px] text-gray-600 dark:text-gray-300' });
+    } else if (badge) badges.push({ k: badge, x: 88, y: tailY, r: 11 });
   }
   // On a cable or a fork: the badge in the middle, over the lines.
-  if (badge && (head || shown.length > 0)) badges.push({ k: badge, x: 50, y: tailY });
+  // A cable of several strands: above the bundle, so where the phases cross stays in view.
+  if (badge && (head || shown.length > 0)) badges.push({ k: badge, x: 50, y: hs.length > 1 ? tailY - ((hs.length - 1) / 2) * PORT_GAP - 14 : tailY, r: 11 });
   return (
-    <div className="mt-1">
-      <Wires height={H} left={left} right={[{ key: 'tail', y: tailY, node: <EndBox side="tail" name={tail} grey={grey} /> }]} lines={lines} labels={labels} badges={badges} />
+    <div className="mt-1.5">
+      <Wires
+        height={H}
+        leftW="35%"
+        rightW="35%"
+        left={left}
+        right={[{ key: 'tail', y: tailY, node: <EndBox side="tail" size="lg" name={tail} grey={grey} ports={hs.length > 1 ? ts : []} /> }]}
+        lines={lines}
+        labels={labels}
+        badges={badges}
+      />
     </div>
   );
 }

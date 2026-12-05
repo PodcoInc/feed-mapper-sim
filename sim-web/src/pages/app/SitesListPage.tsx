@@ -171,6 +171,12 @@ function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Stand
       </div>
       <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
         {tailTerminals} tail{tailTerminals === 1 ? '' : 's'}
+        {/* As the map's summary says it: settled (matched, or confirmed not connected) of all tails. */}
+        {total > 0 && (
+          <>
+            {' · '}mapped <b className="text-gray-800 dark:text-gray-100">{(counts.get('matched') ?? 0) + (counts.get('not_connected') ?? 0)}</b> / {total}
+          </>
+        )}
         {devs && ` · devices online ${online} / ${devs.length}`}
         {st && st.queued > 0 && ` · ${st.queued} run${st.queued === 1 ? '' : 's'} queued`}
       </div>

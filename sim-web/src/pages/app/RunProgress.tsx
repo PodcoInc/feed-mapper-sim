@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import type { DeviceProgress, RunSummary, RunView } from '../../api/app';
 import { appErrorNode } from '../../app/ErrorText';
 import { deviceWords, Explain } from '../../app/ExplainBox';
 import { explainFailure, runProblem } from '../../app/explain';
-import { appBase, who } from '../../app/results';
+import { appBase, runShort, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { useSite } from '../../app/SiteLayout';
 import { useNow, useTokenRenewed } from '../../app/UserBar';
-import { Button, ErrorBanner } from '../../components/ui';
+import { ErrorBanner } from '../../components/ui';
+import { BottomBar } from '../../app/BottomBar';
 import { CardColumns, DeviceCard, markResultsSeen, type CardLook } from '../../app/DeviceCard';
 import { endNames, ordinal } from './StartSheet';
 
@@ -40,11 +41,11 @@ function cardOf(p: DeviceProgress, state?: RunSummary['state']): { look: CardLoo
  * run's own), then a named card per recorded device (every head too) with its own state: problems
  * first, then the ones still going, the uploaded ones folded into one line on a long run. Queued
  * behind another user's run: only that it goes and this run's place (another user's run steps are
- * not sent to this app). Done: on to this run's results at once. The socket says when it ends; the
+ * not sent to this app). Done: this run's results in the same place (RunScreen). The socket says when it ends; the
  * run is also read again every 2 s while it uploads or matches, and when the window comes back, in
  * case that message was missed (a reconnect while matching).
  */
-export default function RunProgress() {
+export default function RunProgress({ onDone }: { onDone?: () => void } = {}) {
   const { user = '', site = '', runId = '' } = useParams();
   const navigate = useNavigate();
   const d = useSite();
@@ -89,11 +90,12 @@ export default function RunProgress() {
       document.removeEventListener('visibilitychange', back);
     };
   }, [load]);
+  // Ended: the results take this page's place (RunScreen), seen here, so the map does not offer them.
   useEffect(() => {
     if (run?.state !== 'done') return;
     markResultsSeen(runId);
-    navigate(`${base}/runs/${encodeURIComponent(runId)}/results`, { replace: true });
-  }, [run?.state, base, runId, navigate]);
+    onDone?.();
+  }, [run?.state, runId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const at = run ? ORDER.indexOf(run.state) : -1;
   const devs = progress?.devices ?? [];
@@ -131,7 +133,14 @@ export default function RunProgress() {
 
   return (
     <div className="mx-auto max-w-xl pb-40">
-      <SiteHeader user={user} site={site} title={run?.state === 'failed' ? 'Run failed' : run?.state === 'cancelled' ? 'Run cancelled' : 'Measuring'} back={{ to: base, label: 'Map' }} history={false} />
+      {/* The run's one name, the same as its results will have: its time; who, its tails and its id under it. */}
+      <SiteHeader user={user} site={site} title={run ? `Run ${when(run.queued_at).slice(5, 16)}` : 'Run'} back={{ to: base, label: 'Map' }} />
+      {run && (
+        <p className="-mt-2 mb-3 text-sm text-gray-500 dark:text-gray-400">
+          {run.user.id === user ? 'Your run' : `${who(run.user)}'s run`} · {tailEnds} tail{tailEnds === 1 ? '' : 's'} · <span className="font-mono text-xs">{runShort(run.id)}</span>
+          {run.state === 'failed' ? ' · failed' : run.state === 'cancelled' ? ' · cancelled' : ''}
+        </p>
+      )}
       {error && (
         <div className="mb-3">
           <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>
@@ -181,7 +190,7 @@ export default function RunProgress() {
           </div>
           <div className="mb-3 text-center">
             <b className="text-lg text-gray-900 dark:text-white">
-              {run?.state === 'queued' ? 'Queued' : `Measuring ${tailEnds} tail${tailEnds === 1 ? '' : 's'}`}
+              {run?.state === 'queued' ? 'Queued' : 'Measuring…'}
             </b>
             <div className="text-sm text-gray-500 tabular-nums dark:text-gray-400">
               {left !== null ? `${left} s left to record` : run?.state === 'uploading' && devs.length ? `${uploaded} of ${devs.length} uploaded` : run?.state === 'matching' ? (
@@ -224,32 +233,16 @@ export default function RunProgress() {
             {at >= ORDER.indexOf('uploading')
               ? 'The recordings are in: moving a CT no longer changes this run. The results open here when it is done.'
               : 'Don\u2019t move or unclamp the CTs while it records. Load changes are fine: they help tell cables apart. The results open here when it is done.'}
+            {' You can leave this page: the map says when the results are ready.'}
           </p>
         </>
       )}
-      <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900">
-        <div className="mx-auto flex max-w-xl gap-2">
-          {run?.state === 'queued' ? (
-            // Only a run still in the queue can be called off.
-            <Button variant="secondary" className="w-full py-3 text-base" loading={busy} onClick={() => void cancel()}>
-              Cancel this run
-            </Button>
-          ) : run && ['failed', 'cancelled'].includes(run.state) ? (
-            <>
-              <Link to={base} className="flex flex-1 items-center justify-center rounded-xl border-[1.5px] border-brand-500 py-3 font-semibold text-brand-600 dark:text-brand-400">
-                See the map
-              </Link>
-              <Link to={`${base}/measure`} className="flex flex-1 items-center justify-center rounded-xl bg-brand-600 py-3 font-semibold text-white hover:bg-brand-700">
-                ▶ Measure again
-              </Link>
-            </>
-          ) : (
-            <Link to={base} className="flex w-full items-center justify-center rounded-xl border-[1.5px] border-gray-300 py-3 font-semibold text-gray-700 dark:border-gray-600 dark:text-gray-200">
-              Wait on the map (the results open when done)
-            </Link>
-          )}
-        </div>
-      </div>
+      {run?.state === 'queued' ? (
+        // Only a run still in the queue can be called off.
+        <BottomBar secondary={{ label: 'Cancel this run', onClick: () => void cancel(), loading: busy }} />
+      ) : run && ['failed', 'cancelled'].includes(run.state) ? (
+        <BottomBar primary={{ label: '▶ Measure again', to: `${base}?measure=1` }} />
+      ) : null}
     </div>
   );
 }

@@ -1,28 +1,79 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
+import { chColor } from './channels';
 import { LineBadge, type LineKey } from './lineStates';
 
+/** The gap between two ports on a box's edge (and between their strands), px. */
+export const PORT_GAP = 13;
+
+/** A box's height for `ports` ports at its edge (at least one row of text). */
+export const boxHeight = (size: 'sm' | 'md' | 'lg', ports = 0) => Math.max(size === 'sm' ? 22 : size === 'md' ? 28 : 38, ports > 1 ? ports * PORT_GAP + 12 : 0);
+
 /**
- * A cable end as a small box, in the map's looks: a head square with a blue bar on the left, a tail
- * round with an orange bar on the right, each with its icon. `dashed`: a candidate, not a result.
- * `grey`: an answer that no longer counts.
+ * A name made to wrap only where it reads well: after a hyphen whose next part has two characters
+ * or more ("H-Feeder-" / "3P-2", never "H-Feeder-3P-" / "2"); the other hyphens do not break.
  */
-export function EndBox({ side, name, dashed, grey, size = 'sm' }: { side: 'head' | 'tail'; name: string; dashed?: boolean; grey?: boolean; size?: 'sm' | 'md' }) {
+export const wrapName = (name: string) => name.split('-').map((part, i, all) => (i < all.length - 1 && all[i + 1].length < 2 ? `${part}\u2011` : i < all.length - 1 ? `${part}-` : part)).join('');
+
+/**
+ * A cable end as a box, in the map's looks: a head square with a blue bar on the left, a tail round
+ * with an orange bar on the right, each with its icon. `ports`: its channels in the order their
+ * strands leave it, each a dot in its channel's colour on the edge the strands come from (head:
+ * right, tail: left), PORT_GAP apart around the middle, so each strand is seen going into its own
+ * port. `dashed`: a candidate, not a result. `grey`: an answer that no longer counts.
+ */
+export function EndBox({
+  side,
+  name,
+  dashed,
+  grey,
+  size = 'sm',
+  ports = [],
+}: {
+  side: 'head' | 'tail';
+  name: string;
+  dashed?: boolean;
+  grey?: boolean;
+  size?: 'sm' | 'md' | 'lg';
+  ports?: number[];
+}) {
+  const h = boxHeight(size, ports.length);
+  const k = ports.length;
   return (
     <div
       title={name}
       // Dashed: the outline only; the side's bar stays solid, as on a result's box.
-      style={dashed ? (side === 'head' ? { borderLeftStyle: 'solid' } : { borderRightStyle: 'solid' }) : undefined}
+      style={{ height: h, ...(dashed ? (side === 'head' ? { borderLeftStyle: 'solid' } : { borderRightStyle: 'solid' }) : {}) }}
       className={[
-        'flex w-full min-w-0 items-center gap-1 px-1.5',
-        size === 'sm' ? 'h-[22px]' : 'h-7',
+        'relative flex w-full min-w-0 items-center',
+        size === 'lg' ? 'gap-1 pr-1.5 pl-1.5' : 'gap-1 px-1.5',
         grey ? idleBox(side) : endBox(side),
         dashed ? 'border-dashed' : '',
       ].join(' ')}
     >
-      {side === 'head' ? <HeadIcon /> : <TailIcon />}
-      <b className={['min-w-0 truncate', size === 'sm' ? 'text-[11px]' : 'text-[13px]', grey ? 'text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-white'].join(' ')}>{name}</b>
+      {/* The icon, larger on a large box. */}
+      <span className={['inline-flex shrink-0', size === 'lg' ? '[&>svg]:h-[22px] [&>svg]:w-5' : ''].join(' ')}>{side === 'head' ? <HeadIcon /> : <TailIcon />}</span>
+      <b
+        className={[
+          // A large box gives a long name two lines (at its hyphens) rather than cutting it.
+          size === 'lg' ? 'line-clamp-2 min-w-0 leading-tight [overflow-wrap:normal]' : 'min-w-0 truncate',
+          // A long name a step smaller first, then on two lines.
+          size === 'sm' ? 'text-[11px]' : size === 'lg' && name.length > 10 ? 'text-[12px]' : 'text-[13px]',
+          grey ? 'text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-white',
+          k && side === 'head' ? 'pr-1.5' : '',
+        ].join(' ')}
+      >
+        {size === 'lg' ? wrapName(name) : name}
+      </b>
+      {ports.map((ch, i) => (
+        <span
+          key={`${ch}-${i}`}
+          title={`ch${ch}`}
+          className={['absolute size-[11px] rounded-full border-[2.5px] bg-white dark:bg-gray-900', side === 'head' ? '-right-[7px]' : '-left-[7px]'].join(' ')}
+          style={{ top: `calc(50% + ${(i - (k - 1) / 2) * PORT_GAP}px - 5.5px)`, borderColor: grey ? 'var(--color-gray-400)' : chColor(ch) }}
+        />
+      ))}
     </div>
   );
 }

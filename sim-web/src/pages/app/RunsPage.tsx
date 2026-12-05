@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
+import { Donut } from '../../app/Donut';
 import { appBase, runShort, when, who } from '../../app/results';
-import { STATUS_ORDER, StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
+import { STATUS, STATUS_ORDER, StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
 import { GoneChip, goneKey, LINE, lineOfEnd, type LineKey, type LineLook } from '../../app/lineStates';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
@@ -302,7 +303,8 @@ function RunCard({
   return (
     <Link
       // Done: that run's results (D); going, failed or cancelled: its progress page, which says so.
-      to={r.state === 'done' ? `${base}/runs/${encodeURIComponent(r.id)}/results` : `${base}/measure/${encodeURIComponent(r.id)}`}
+      // The run's page: its progress while it goes (or why it failed), its results once done.
+      to={`${base}/runs/${encodeURIComponent(r.id)}`}
       className={[
         'mb-2.5 block rounded-2xl border border-l-4 border-gray-200 p-3 shadow-sm hover:shadow-md dark:border-gray-700 dark:hover:bg-gray-700/70',
         sum.stripe,
@@ -349,7 +351,15 @@ function RunCard({
       )}
       {lines.length > 0 && !(sum.faded && n('outdated') === lines.length) && (
         // What it found, summed up (not again when the top right says it all: every tail a newer run): a chip a state with its count (the run's page lists each tail).
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {/* The same ring as the run's page, small: what its tails came to. */}
+          <Donut
+            className="size-11"
+            total={lines.length}
+            parts={tally(lines).map((t) =>
+              'status' in t ? { k: t.status, n: t.n, color: STATUS[t.status].color, label: STATUS[t.status].label } : { k: t.gone, n: t.n, color: 'var(--color-gray-400)', label: LINE[t.gone].label },
+            )}
+          />
           {tally(lines).map((t) =>
             'status' in t ? (
               <StatusChip key={t.status} status={t.status} detail={t.n} className="!px-2 !py-0 text-[11px]" />

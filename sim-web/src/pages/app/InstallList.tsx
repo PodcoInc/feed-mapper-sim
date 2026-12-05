@@ -6,6 +6,8 @@ import type { Site } from '../../api/types';
 import { endBox } from '../../app/cableEnd';
 import { Amps } from '../../app/DeviceCard';
 import { appBase } from '../../app/results';
+import { BottomBar } from '../../app/BottomBar';
+import { InstallOverlay } from './InstallPage';
 import { SiteHeader } from '../../app/SiteHeader';
 import { useSite } from '../../app/SiteLayout';
 
@@ -20,8 +22,8 @@ interface Item {
  * Install (F): the site as a small board, heads left and tails right, a card a cable end. The ones
  * without a device are dashed with a ＋ and come first; an installed one shows its device online and
  * its current now (orange when a clamped channel has none, under 2 A). A tap opens the install steps
- * (or the check of its device); Done there comes back here, the end just installed ringed. Done here
- * goes back to the map. The cable ends come from the simulator's site (in the real app, the partner's
+ * (or the check of its device) as a sheet over this list; Done there opens the next cable end without
+ * a device, or closes the sheet with the end just installed ringed. Done here goes back to the map. The cable ends come from the simulator's site (in the real app, the partner's
  * system names them).
  */
 export default function InstallList() {
@@ -79,7 +81,8 @@ export default function InstallList() {
 
   const card = (e: Item) => {
     const dev = e.end ? d.state?.devices.find((x) => x.device_id === e.end!.device_id) : undefined;
-    const to = e.end ? `${base}/install?mac=${encodeURIComponent(e.end.device_id)}` : `${base}/install?end=${encodeURIComponent(e.id)}`;
+    // Its steps open over this list (the address keeps the list under the sheet).
+    const to = e.end ? `?mac=${encodeURIComponent(e.end.device_id)}` : `?end=${encodeURIComponent(e.id)}`;
     const ring = e.id === flash ? 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900' : '';
     if (!e.end)
       return (
@@ -142,16 +145,8 @@ export default function InstallList() {
           </div>
         ))}
       </div>
-      <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900">
-        <div className="mx-auto max-w-xl">
-          <Link
-            to={last ? `${base}?installed=${encodeURIComponent(last)}` : base}
-            className="flex w-full items-center justify-center rounded-xl border-[1.5px] border-brand-500 py-3 text-base font-semibold text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10"
-          >
-            Done, back to the map
-          </Link>
-        </div>
-      </div>
+      <BottomBar hidden={!!(params.get('end') || params.get('mac'))} primary={{ label: 'Done, back to the map', to: last ? `${base}?installed=${encodeURIComponent(last)}` : base }} />
+      <InstallOverlay />
     </div>
   );
 }

@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { AppError, type EndResult, type ResultRow, type RunView } from '../../api/app';
+import { BottomBar } from '../../app/BottomBar';
+import { Donut } from '../../app/Donut';
 import { MiniRow } from '../../app/MiniRow';
-import { appBase, when } from '../../app/results';
+import { SiteHeader } from '../../app/SiteHeader';
+import { appBase, runShort, when, who } from '../../app/results';
 import { useSite } from '../../app/SiteLayout';
 import { STATUS, type Status } from '../../app/StatusChip';
 import { saidByCard } from '../../app/TailCard';
@@ -14,7 +17,8 @@ import { ErrorBanner, Spinner } from '../../components/ui';
 /** The donut's parts, in order: what a run's answer for a tail comes to now. */
 type Part = 'same' | 'to_confirm' | 'conflict' | 'unclear' | 'no_head';
 const PARTS: { k: Part; label: string; color: string }[] = [
-  { k: 'same', label: 'Same as confirmed', color: STATUS.matched.color },
+  // This run's own answer, settled (from this run, or the same as what stands): a run's results are its own.
+  { k: 'same', label: STATUS.matched.label, color: STATUS.matched.color },
   { k: 'to_confirm', label: 'To confirm', color: STATUS.to_confirm.color },
   { k: 'conflict', label: 'Conflict', color: STATUS.conflict.color },
   { k: 'unclear', label: 'Cannot tell', color: STATUS.cannot_tell.color },
@@ -44,22 +48,21 @@ function classify(e: EndResult, row: ResultRow | undefined): { part: Part; live:
 }
 
 /**
- * This run's results (design D): a donut of what its tails came to, then the tails in groups: to
- * confirm (✓ / ✕ on the row), to settle (tap: the sheet; a conflict is never settled on the row),
- * the same as confirmed (folded). An answer a newer run took over is grey, without buttons. Opened
+ * One run's results (design D), named by its time: a donut of what its own answers came to, then the
+ * tails in groups: to confirm (✓ / ✕ on the row), to settle (tap: the sheet; a conflict is never
+ * settled on the row), matched (its answer settled; folded while anything else waits). An answer a newer run took over is grey, without buttons. Opened
  * after a run, and from the run list.
  */
 export default function RunResultsPage() {
   const { user = '', site = '', runId = '' } = useParams();
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const d = useSite();
   const base = appBase(user, site);
   const [run, setRun] = useState<RunView | null>(null);
   const [rows, setRows] = useState<ResultRow[]>([]);
   const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [sameOpen, setSameOpen] = useState(false);
+  const [sameOpen, setSameOpen] = useState<boolean | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -87,6 +90,8 @@ export default function RunResultsPage() {
   const toSettle = items.filter((x) => x.live && (x.part === 'conflict' || x.part === 'unclear' || x.part === 'no_head'));
   const same = items.filter((x) => x.live && x.part === 'same');
   const gone = items.filter((x) => !x.live);
+  // Folded while something else waits; open when it is all there is.
+  const sameShown = sameOpen ?? (toConfirm.length + toSettle.length === 0);
   // The sheet's Next: the next one to act on, in the order listed.
   const order = [...toConfirm, ...toSettle].map((x) => x.e.cable_end.id);
   const sheetTail = params.get('tail');
@@ -134,26 +139,21 @@ export default function RunResultsPage() {
 
   return (
     <div className="mx-auto max-w-xl space-y-3 pb-28">
-      <div className="flex items-center gap-2 text-sm">
-        <Link to={base} className="text-brand-600 hover:underline dark:text-brand-400">
-          ‹ Map
-        </Link>
-        <b className="text-gray-900 dark:text-white">This run's results</b>
-        <Link to={`${base}/runs`} className="ml-auto text-xs text-brand-600 hover:underline dark:text-brand-400">
-          All runs ›
-        </Link>
-      </div>
+      {/* Which run: its time in the title; who ran it, its tails and its id under it. */}
+      <SiteHeader user={user} site={site} title={run ? `Run ${when(run.queued_at).slice(5, 16)}` : 'Run'} back={{ to: base, label: 'Map' }} />
+      {run && (
+        <p className="-mt-2 text-sm text-gray-500 dark:text-gray-400">
+          {owner ? 'Your run' : `${who(run.user)}'s run`} · {tails.length} tail{tails.length === 1 ? '' : 's'} · <span className="font-mono text-xs">{runShort(run.id)}</span>
+        </p>
+      )}
       {error && !d.blocked && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {!run && !error && <Spinner />}
       {run && (
         <>
           <div className="flex items-center gap-4 rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
-            <Donut parts={PARTS.map((p) => ({ ...p, n: count(p.k) }))} total={tails.length} />
+            <Donut parts={PARTS.map((p) => ({ ...p, n: count(p.k) }))} total={tails.length} label={tails.length === 1 ? 'tail' : 'tails'} />
             <div className="min-w-0 flex-1">
-              <div className="text-xs text-gray-500 dark:text-gray-400">
-                {when(run.finished_at ?? run.queued_at).slice(5, 16)} · {tails.length} tail{tails.length === 1 ? '' : 's'}
-                {!owner && ` · ${run.user.name ?? run.user.id}'s run`}
-              </div>
+              <div className="text-xs text-gray-500 dark:text-gray-400">What this run found</div>
               <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
                 {PARTS.filter((p) => count(p.k)).map((p) => (
                   <span key={p.k} className="inline-flex items-center gap-1 text-[13px] text-gray-800 dark:text-gray-100">
@@ -178,12 +178,12 @@ export default function RunResultsPage() {
           )}
           {same.length > 0 && (
             <div>
-              <button type="button" onClick={() => setSameOpen(!sameOpen)} className="flex w-full cursor-pointer items-center gap-2 text-left text-sm font-semibold text-gray-800 dark:text-gray-100">
-                Same as confirmed · {same.length}
-                <span className="text-xs font-normal text-gray-500 dark:text-gray-400">nothing to do</span>
-                <span className="ml-auto text-xs text-brand-600">{sameOpen ? 'Hide' : 'Show'}</span>
+              <button type="button" onClick={() => setSameOpen(!sameShown)} className="flex w-full cursor-pointer items-center gap-2 text-left text-sm font-semibold text-gray-800 dark:text-gray-100">
+                {STATUS.matched.label} · {same.length}
+                <span className="text-xs font-normal text-gray-500 dark:text-gray-400">settled, nothing to do</span>
+                <span className="ml-auto text-xs text-brand-600">{sameShown ? 'Hide' : 'Show'}</span>
               </button>
-              {sameOpen && <div className="mt-1.5 space-y-1.5">{same.map((x) => row(x, false))}</div>}
+              {sameShown && <div className="mt-1.5 space-y-1.5">{same.map((x) => row(x, false))}</div>}
             </div>
           )}
           {gone.length > 0 && (
@@ -194,16 +194,7 @@ export default function RunResultsPage() {
         </>
       )}
 
-      <div className={['app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900', sheetTail ? 'hidden' : ''].join(' ')}>
-        <div className="mx-auto flex max-w-xl gap-2">
-          <Link to={base} className="flex-1 rounded-xl border border-brand-300 py-2.5 text-center text-sm font-semibold text-brand-700 dark:text-brand-300">
-            See the map
-          </Link>
-          <button type="button" onClick={() => navigate(`${base}/measure`)} className="flex-1 cursor-pointer rounded-xl bg-brand-500 py-2.5 text-sm font-semibold text-white hover:bg-brand-600">
-            ▶ Measure again
-          </button>
-        </div>
-      </div>
+      <BottomBar hidden={!!sheetTail} primary={{ label: '▶ Measure again', to: `${base}?measure=1` }} />
 
       {sheetTail && (
         <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-xl">
@@ -231,45 +222,5 @@ function Group({ title, hint, children }: { title: string; hint: string; childre
       </div>
       <div className="mt-1.5 space-y-1.5">{children}</div>
     </div>
-  );
-}
-
-/** A ring of the tails' parts; the total in the middle. */
-function Donut({ parts, total }: { parts: { k: string; n: number; color: string; label: string }[]; total: number }) {
-  const R = 40;
-  const C = 2 * Math.PI * R;
-  let at = 0;
-  return (
-    <svg viewBox="0 0 100 100" className="size-24 shrink-0" role="img" aria-label={parts.filter((p) => p.n).map((p) => `${p.label} ${p.n}`).join(', ')}>
-      <circle cx={50} cy={50} r={R} fill="none" stroke="var(--color-gray-100)" strokeWidth={14} />
-      {total > 0 &&
-        parts
-          .filter((p) => p.n)
-          .map((p) => {
-            const len = (p.n / total) * C;
-            const el = (
-              <circle
-                key={p.k}
-                cx={50}
-                cy={50}
-                r={R}
-                fill="none"
-                stroke={p.color}
-                strokeWidth={14}
-                strokeDasharray={`${Math.max(0, len - 1.5)} ${C - Math.max(0, len - 1.5)}`}
-                strokeDashoffset={-at}
-                transform="rotate(-90 50 50)"
-              />
-            );
-            at += len;
-            return el;
-          })}
-      <text x={50} y={49} textAnchor="middle" fontSize={20} fontWeight={700} fill="var(--color-gray-900)">
-        {total}
-      </text>
-      <text x={50} y={64} textAnchor="middle" fontSize={10} fill="var(--color-gray-500)">
-        {total === 1 ? 'tail' : 'tails'}
-      </text>
-    </svg>
   );
 }

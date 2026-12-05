@@ -14,8 +14,9 @@ export const shortWhen = (iso: string) => (Date.now() - Date.parse(iso) < 86_400
 export type SiteTab = 'map' | 'runs' | 'results';
 
 /**
- * The top of a site's pages in the app: back (to the sites, or to the page given), the site's name,
- * one line of where it stands (its cable ends, your tails, the last run) and History › at the right.
+ * The top of a site's pages in the app, two patterns: the map (‹ Sites, the site's name, one line of
+ * where it stands: its cable ends, your tails, the last run) and every other page (‹ Map, the page's
+ * name); History › at the right on both, unless the page is History.
  */
 export function SiteHeader({
   user,
@@ -76,13 +77,16 @@ export function SiteHeader({
 
   return (
     <div className="mb-3">
-      <div className="flex items-center gap-2">
-        <Link
-          to={back?.to ?? `/app/u/${encodeURIComponent(user)}/sites`}
-          className="min-w-0 truncate text-lg font-semibold text-gray-900 hover:text-brand-600 dark:text-white dark:hover:text-brand-400"
-        >
-          ‹ {back?.label ?? rec?.name ?? site}
-        </Link>
+      {/* Two patterns only. Back: always a small ‹ at the top left, saying where it goes. Then the
+          page's name, large, and one link at the right (History ›); the map adds the site's line. */}
+      <Link
+        to={back?.to ?? `/app/u/${encodeURIComponent(user)}/sites`}
+        className="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400"
+      >
+        ‹ {back?.label ?? 'Sites'}
+      </Link>
+      <div className="mt-0.5 flex items-center gap-2">
+        <h1 className="min-w-0 truncate text-xl font-semibold text-gray-900 dark:text-white">{title ?? rec?.name ?? site}</h1>
         {badge}
         {history && (
           <Link to={`${base}/runs`} className="ml-auto shrink-0 text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400">
@@ -90,11 +94,7 @@ export function SiteHeader({
           </Link>
         )}
       </div>
-      {title ? (
-        <h1 className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">{title}</h1>
-      ) : (
-        <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{summary}</div>
-      )}
+      {!title && <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{summary}</div>}
       {/* Signed out or no server: said on every site page, above what is still on screen. */}
       {banner && (
         <div className="mt-3 empty:hidden">
