@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -39,16 +40,28 @@ func (s *Server) login(c *gin.Context) {
 	}
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name: auth.Cookie, Value: id, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: c.Request.TLS != nil, MaxAge: int(auth.SessionTTL / time.Second),
+		Secure: secureRequest(c.Request), MaxAge: int(auth.SessionTTL / time.Second),
 	})
 	c.JSON(http.StatusOK, s.meBody(body.Name))
+}
+
+// secureRequest: the browser reached us over HTTPS, directly or through the
+// proxy in front (Caddy terminates TLS and sets X-Forwarded-Proto). The
+// session cookie is then Secure. sim-server is only reached through that
+// proxy when deployed, so the header can be trusted.
+func secureRequest(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	proto, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
+	return strings.EqualFold(strings.TrimSpace(proto), "https")
 }
 
 func (s *Server) logout(c *gin.Context) {
 	if ck, err := c.Request.Cookie(auth.Cookie); err == nil {
 		s.Auth.Logout(ck.Value)
 	}
-	http.SetCookie(c.Writer, &http.Cookie{Name: auth.Cookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(c.Writer, &http.Cookie{Name: auth.Cookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: secureRequest(c.Request), MaxAge: -1})
 	c.Status(http.StatusNoContent)
 }
 
