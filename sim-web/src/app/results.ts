@@ -22,9 +22,14 @@ export function waitingInConflict(standing: Standing | null | undefined, d: Resu
  * settled (Not connected ✓, or marked not right: run again). Settled + to settle + not tested = all.
  */
 export function toSettle(rows: ResultRow[], user: string): number {
-  return rows.filter(
-    (r) => r.cable_end.side === 'tail' && r.cable_end.user?.id === user && !r.how && r.status !== 'untested' && r.status !== 'matched',
-  ).length;
+  return settleRows(rows, user).length;
+}
+
+/** The rows `toSettle` counts, in the board's order (by external id, numbers as numbers). */
+export function settleRows(rows: ResultRow[], user: string): ResultRow[] {
+  return rows
+    .filter((r) => r.cable_end.side === 'tail' && r.cable_end.user?.id === user && !r.how && r.status !== 'untested' && r.status !== 'matched')
+    .sort((a, b) => a.cable_end.external_id.localeCompare(b.cable_end.external_id, undefined, { numeric: true }));
 }
 
 export function endLabel(e: EndInfo): string {

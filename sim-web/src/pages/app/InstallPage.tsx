@@ -55,7 +55,16 @@ const PORT_OFF = 'border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900
  * it shows here and anyone may stop it; leaving the page does not stop it. Done keeps the device
  * (and stops the watch); Take off removes it again.
  */
-export default function InstallPage() {
+/**
+ * The install page, afresh for each cable end or device in its address: "install next" opens the
+ * next cable end without a device on a clean page.
+ */
+export default function InstallRoute() {
+  const [p] = useSearchParams();
+  return <InstallPage key={`${p.get('end') ?? ''}|${p.get('mac') ?? ''}`} />;
+}
+
+function InstallPage() {
   const { user = '', site = '' } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -127,6 +136,12 @@ export default function InstallPage() {
   // The ports whose CT is on this cable end: the first ones on, as many as it has conductors (an
   // assignment with more, made before, leaves the rest on nothing: they count as not used).
   const used = ports.map((on, i) => on && ports.slice(0, i).filter(Boolean).length < (term?.channels ?? 3));
+  // The site's other cable ends without a device: how many are left, and the next to install (one
+  // on the same side first, in the board's order).
+  const free = (siteRec?.terminals ?? [])
+    .filter((t) => t.id !== endId && !d.state?.cable_ends.some((c) => c.external_id === t.id))
+    .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  const nextEnd = free.find((t) => t.side === term?.side) ?? free[0];
 
   /** Assigns the device to the cable end with these ports and CT (PUT). */
   const assign = async (m: string, p: boolean[], model: string) => {
@@ -197,9 +212,10 @@ export default function InstallPage() {
       setBusy(false);
     }
   };
+  /** Finished: back to the site's map, the cable end just installed ringed there for a moment. */
   const done = () => {
     if (watching) d.watch(mac, false);
-    navigate(back);
+    navigate(term ? `${back}?installed=${encodeURIComponent(term.id)}` : back);
   };
 
   // Its watch, whoever started it: on (also while a run pauses it) as the device says.
@@ -232,6 +248,11 @@ export default function InstallPage() {
               {term.side === 'head' ? <HeadIcon /> : <TailIcon />}
               {term.side === 'head' ? 'head · switchboard end' : 'tail · downstream end'}
               {owner && <OwnerTag end={placed} user={user} />}
+            </div>
+          )}
+          {siteRec && (
+            <div className="text-xs text-gray-500 dark:text-gray-400">
+              {free.length ? `${free.length} more cable end${free.length === 1 ? '' : 's'} to install on this site` : 'Every other cable end on this site has a device'}
             </div>
           )}
         </div>
@@ -360,6 +381,7 @@ export default function InstallPage() {
                     onToggle={toggle}
                   />
                 )}
+                <ClampWords ports={used} need={term.channels} />
               </Step>
 
               <Step n={3} title="Check the current" hint={watching ? undefined : assigned ? 'no CT or no load reads 0 A' : 'clamp a CT first'}>
@@ -379,7 +401,7 @@ export default function InstallPage() {
               <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
                 <div className="mx-auto flex max-w-xl gap-2">
                   <Button className="flex-1 py-2.5 text-base" disabled={busy || !assigned} onClick={done}>
-                    Done
+                    Done, back to the site ›
                   </Button>
                   {changeable && !assigned ? (
                     // Nothing saved yet: back to the site, nothing to undo (each tap saves at once).
@@ -407,6 +429,22 @@ export default function InstallPage() {
                     </Button>
                   )}
                 </div>
+                {nextEnd && changeable && assigned && (
+                  // Not the default: the map shows the ends left (+ Install) and offers the next one too.
+                  <div className="mx-auto mt-1 max-w-xl text-center">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="text-sm text-brand-600 hover:underline disabled:text-gray-400 dark:text-brand-400"
+                      onClick={() => {
+                        if (watching) d.watch(mac, false);
+                        navigate(`${back}/install?end=${encodeURIComponent(nextEnd.id)}`, { replace: true });
+                      }}
+                    >
+                      or install next ({nextEnd.name || nextEnd.id}) ›
+                    </button>
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -690,6 +728,27 @@ function CurrentCheck({
       <Button variant="secondary" onClick={() => onWatch(false)} title="Stop watching the current">
         ■ Stop
       </Button>
+    </div>
+  );
+}
+
+/** Which ports have their CT on the cable, in words: "ch1 clamped ✓", and how many are still to clamp. */
+function ClampWords({ ports, need }: { ports: boolean[]; need: number }) {
+  const on = ports.flatMap((x, i) => (x ? [i + 1] : []));
+  const left = Math.max(0, need - on.length);
+  if (on.length === 0) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+      {on.map((n) => (
+        <span key={n} className="rounded-full bg-success-50 px-2 py-0.5 font-medium text-success-700 dark:bg-success-500/15 dark:text-success-400">
+          ch{n} clamped ✓
+        </span>
+      ))}
+      {left > 0 && (
+        <span className="rounded-full border border-dashed border-gray-400 px-2 py-0.5 text-gray-700 dark:text-gray-200">
+          {left} more to clamp
+        </span>
+      )}
     </div>
   );
 }

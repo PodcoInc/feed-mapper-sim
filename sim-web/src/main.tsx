@@ -11,7 +11,6 @@ import SitesPage from './pages/SitesPage';
 import InstallPage from './pages/app/InstallPage';
 import RunPage from './pages/app/RunPage';
 import RunsPage from './pages/app/RunsPage';
-import ResultsPage from './pages/app/ResultsPage';
 import TailPage from './pages/app/TailPage';
 import { SiteLayout } from './app/SiteLayout';
 import SitePage from './pages/app/SitePage';
@@ -52,7 +51,8 @@ const router = createBrowserRouter([
           { path: 'install', element: <InstallPage /> },
           { path: 'runs', element: <RunsPage /> },
           { path: 'runs/:runId', element: <RunPage /> },
-          { path: 'results', element: <ResultsPage /> },
+          // Results is on the Map now: its tails to settle.
+          { path: 'results', element: <Navigate to={{ pathname: '..', search: '?show=settle' }} replace /> },
           { path: 'tails/:tailId', element: <TailPage /> },
         ],
       },

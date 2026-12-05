@@ -28,8 +28,11 @@ export function CableEndCard({
   linked = [],
   action,
   selected = false,
+  ringed = false,
   faded = false,
   gone = null,
+  note,
+  noReading,
   onClick,
 }: {
   side: 'head' | 'tail';
@@ -54,7 +57,13 @@ export function CableEndCard({
   /** Beside the name when no device is on it, e.g. "+ Install". */
   action?: React.ReactNode;
   selected?: boolean;
+  /** A head the selected tail could be on (Cannot tell): an orange ring. */
+  ringed?: boolean;
   faded?: boolean;
+  /** One more line on the card: the heads a run could not choose between, or why it could not tell. */
+  note?: React.ReactNode;
+  /** The last run could not use this end's recording ("No current", "Above CT range", "No recording"): an orange ≈ chip. */
+  noReading?: string | null;
   onClick?: () => void;
 }) {
   // Its currents: from its device's last report, or live while watched.
@@ -64,7 +73,7 @@ export function CableEndCard({
   const look = [
     'mb-2.5 block w-full text-left shadow-sm',
     onClick ? 'cursor-pointer hover:shadow-md' : '',
-    selected ? 'ring-2 ring-brand-400' : '',
+    selected ? 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900' : ringed ? 'ring-2 ring-warning-500 ring-offset-1 dark:ring-offset-gray-900' : '',
     // Not tested: grey fill and edge over its colours (the chip says so too), not faded.
     faded ? '!border-gray-300 !bg-gray-100 dark:!border-gray-600 dark:!bg-gray-800' : '',
   ].join(' ');
@@ -114,6 +123,17 @@ export function CableEndCard({
             status && <StatusChip status={status} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />
           )}
         </div>
+        {noReading && (
+          <div className="mt-0.5">
+            <span
+              title="The last run could not compare it: lines to it may be missing"
+              className="inline-flex items-center gap-1 rounded-full bg-warning-50 px-1.5 text-[10px] font-semibold text-warning-700 dark:bg-warning-500/15 dark:text-warning-400"
+            >
+              ≈ {noReading}
+            </span>
+          </div>
+        )}
+        {note && <div className="mt-0.5 text-[11px] leading-snug text-gray-700 dark:text-gray-200">{note}</div>}
         <Amps
           title={reading.title}
           id={id}
@@ -247,7 +267,7 @@ export function OwnerTag({ end, user }: { end?: Pick<CableEnd, 'side' | 'user'>;
 export function ColumnTitle({ children }: { children: string }) {
   return (
     <div className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
-      {children} <span className="font-normal tracking-normal normal-case">· current</span>
+      {children} <span className="font-normal tracking-normal normal-case" title="Each channel's current now, as its device last reported it (a run's own currents are in its sheet)">· current now</span>
     </div>
   );
 }
@@ -301,26 +321,57 @@ export function measureBoard(b: HTMLElement): Map<string, DOMRect> {
 
 /**
  * The lines of one cable between a head card and a tail card: one a channel pair, from the head's
- * channel row to the tail's, in the head channel's colour (a conflict red, phases unclear orange, as
- * before), dashed when the run could not tell, with
+ * channel row to the tail's, in the head channel's colour (phases unclear orange; a conflict keeps the
+ * channel colours, its badge says it), dashed when the run could not tell, with
  * the state's badge in their middle. Without its channel pairs (several channels, which goes where
  * unknown), one line card to card: orange dashed when the run could not tell, else neutral grey.
  */
-export function CableLines({ at, head, tail, pairs, status }: { at: Map<string, DOMRect>; head: string; tail: string; pairs: number[][] | null; status: Status }) {
+export function CableLines({
+  at,
+  head,
+  tail,
+  pairs,
+  status,
+  lineKey,
+  onTap,
+}: {
+  at: Map<string, DOMRect>;
+  head: string;
+  tail: string;
+  pairs: number[][] | null;
+  status?: Status;
+  /** The line's state when not one of the live statuses (a grey one: replaced, cleared, not right). */
+  lineKey?: LineKey;
+  /** A tap on the line (its badge or a wire): open its tail. */
+  onTap?: () => void;
+}) {
   const h = at.get(head);
   const t = at.get(tail);
   if (!h || !t) return null;
-  const k = lineKeyOf(status);
-  const dash = lineDash(status === 'cannot_tell' || status === 'phases_unclear' ? 'dashed' : 'solid');
+  const k = lineKey ?? (status ? lineKeyOf(status) : null);
+  const unsure = status === 'cannot_tell' || status === 'phases_unclear';
+  const dash = lineDash(unsure ? 'dashed' : 'solid');
+  const tap = onTap ? { onClick: onTap, className: 'pointer-events-auto cursor-pointer' } : {};
   const path = (y1: number, y2: number, x1 = h.right, x2 = t.left) => `M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`;
   const rows = (pairs ?? []).map(([hc, tc]) => ({ hc, a: at.get(`${head}|${hc}`), b: at.get(`${tail}|${tc}`) }));
   if (!rows.length || rows.some((r) => !r.a || !r.b)) {
-    const y1 = h.top + h.height / 2;
-    const y2 = t.top + t.height / 2;
+    // One line for the cable: from the middle of each card's channel column (not a channel's port,
+    // which would read as that channel's pair), else the card's middle.
+    const mid = (id: string, r: DOMRect) => {
+      const ys = [...at.entries()].filter(([k]) => k.startsWith(`${id}|`)).map(([, v]) => v.top + v.height / 2);
+      return ys.length ? (Math.min(...ys) + Math.max(...ys)) / 2 : r.top + r.height / 2;
+    };
+    const y1 = mid(head, h);
+    const y2 = mid(tail, t);
     return (
       <>
-        <path d={path(y1, y2)} fill="none" stroke={k === 'cannot_tell' || k === 'phases_unclear' ? STATUS.cannot_tell.color : 'var(--color-gray-400)'} strokeWidth={2.5} strokeDasharray={dash} />
-        {k && <LineBadge k={k} cx={(h.right + t.left) / 2} cy={(y1 + y2) / 2} r={8} />}
+        {/* Stopped short of the cards' ports (rings of r 6 on their edges), thicker: a cable, no channel's pair. */}
+        <path d={path(y1, y2, h.right + 10, t.left - 10)} fill="none" stroke={unsure ? STATUS.cannot_tell.color : 'var(--color-gray-400)'} strokeWidth={3.5} strokeLinecap="round" strokeDasharray={dash} />
+        {k && (
+          <g {...tap}>
+            <LineBadge k={k} cx={(h.right + t.left) / 2} cy={(y1 + y2) / 2} r={8} />
+          </g>
+        )}
       </>
     );
   }
@@ -330,9 +381,60 @@ export function CableLines({ at, head, tail, pairs, status }: { at: Map<string, 
   return (
     <>
       {ends.map((e, i) => (
-        <path key={rows[i].hc} d={path(e.y1, e.y2, e.x1, e.x2)} fill="none" stroke={k === 'conflict' ? STATUS.conflict.color : strokeOf(k, rows[i].hc)} strokeWidth={2.2} strokeDasharray={dash} />
+        // Every line keeps its channel's colour, a conflict too: the badge says the state.
+        <path key={rows[i].hc} d={path(e.y1, e.y2, e.x1, e.x2)} fill="none" stroke={strokeOf(k, rows[i].hc)} strokeWidth={2.2} strokeDasharray={dash} />
       ))}
-      {k && <LineBadge k={k} cx={cx} cy={cy} r={8} />}
+      {k && (
+        <g {...tap}>
+          <LineBadge k={k} cx={cx} cy={cy} r={8} />
+        </g>
+      )}
     </>
+  );
+}
+
+/**
+ * A tail the run could not choose a head for (Cannot tell): a dashed orange line to each head it
+ * could be on, card to card; drawn only while that tail is selected, so the board stays readable.
+ */
+export function CandidateLines({ at, heads, tail }: { at: Map<string, DOMRect>; heads: string[]; tail: string }) {
+  const t = at.get(tail);
+  if (!t) return null;
+  const y2 = t.top + t.height / 2;
+  return (
+    <>
+      {heads.map((id) => {
+        const h = at.get(id);
+        if (!h) return null;
+        const y1 = h.top + h.height / 2;
+        return (
+          <path
+            key={id}
+            d={`M${h.right},${y1} C${h.right + 30},${y1} ${t.left - 30},${y2} ${t.left},${y2}`}
+            fill="none"
+            stroke={STATUS.cannot_tell.color}
+            strokeWidth={2.5}
+            strokeDasharray={lineDash('dashed')}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * A tail with no line to draw (no head; cannot tell, the heads not drawn): its badge just left of
+ * its card, with a short stub to it when the run could not tell (none for no head).
+ */
+export function EdgeBadge({ at, tail, k, stub = false, onTap }: { at: Map<string, DOMRect>; tail: string; k: LineKey; stub?: boolean; onTap?: () => void }) {
+  const t = at.get(tail);
+  if (!t) return null;
+  const y = t.top + t.height / 2;
+  const x = t.left - 14;
+  return (
+    <g onClick={onTap} className={onTap ? 'pointer-events-auto cursor-pointer' : undefined}>
+      {stub && <line x1={x} y1={y} x2={t.left} y2={y} stroke={STATUS.cannot_tell.color} strokeWidth={2.5} strokeDasharray={lineDash('dashed', 0.6)} />}
+      <LineBadge k={k} cx={x} cy={y} r={8} />
+    </g>
   );
 }

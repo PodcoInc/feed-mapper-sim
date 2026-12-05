@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
-import { ChannelPairs } from '../../app/ChannelPairs';
 import { appBase, runShort, when, who } from '../../app/results';
-import { StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
-import { EndPill } from '../../app/CableEndCard';
-import { GoneChip, goneKey, LINE, lineOfEnd, StateWire, type LineKey, type LineLook } from '../../app/lineStates';
+import { STATUS_ORDER, StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
+import { GoneChip, goneKey, LINE, lineOfEnd, type LineKey, type LineLook } from '../../app/lineStates';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
@@ -80,8 +78,11 @@ export default function RunsPage() {
   const nameOf = (mac: string) => d.state?.cable_ends.find((c) => c.device_id === mac)?.name ?? d.state?.devices.find((x) => x.device_id === mac)?.name ?? mac.slice(-5);
   const deviceOf = deviceWords(d.state);
   const days: [string, RunSummary[]][] = [];
-  for (const r of runs ?? []) {
-    const k = dayLabel(r.queued_at);
+  // A run going or waiting its turn on top, under "Now"; then the rest by day.
+  const going = (r: RunSummary) => !['done', 'failed', 'cancelled'].includes(r.state);
+  const ordered = [...(runs ?? []).filter(going), ...(runs ?? []).filter((r) => !going(r))];
+  for (const r of ordered) {
+    const k = going(r) ? 'Now' : dayLabel(r.queued_at);
     const last = days[days.length - 1];
     if (last && last[0] === k) last[1].push(r);
     else days.push([k, [r]]);
@@ -255,7 +256,6 @@ function RunCard({
   /** A device as words for a sentence ("the device on DB-1"). */
   deviceOf: (mac: string) => string;
 }) {
-  const navigate = useNavigate();
   const going = !['done', 'failed', 'cancelled'].includes(r.state);
   const lines = (view?.result?.ends ?? [])
     .filter((e) => e.cable_end.side === 'tail')
@@ -345,50 +345,37 @@ function RunCard({
           ))}
         </div>
       )}
-      {lines.length > 0 && (
-        <div className="mt-2 divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-700 dark:border-gray-700">
-          {lines.map((l) => (
-            // A tail's row opens that tail in this run; the rest of the card opens the run.
-            <div
-              key={l.e.cable_end.id}
-              role="link"
-              tabIndex={0}
-              title={`Open ${l.e.cable_end.name} in this run`}
-              onClick={(ev) => {
-                ev.preventDefault();
-                ev.stopPropagation();
-                navigate(`${base}/tails/${l.e.cable_end.id}?run=${r.id}`);
-              }}
-              className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md py-1.5 text-xs hover:bg-gray-50 dark:hover:bg-white/5"
-            >
-              {/* The head it goes to (or the heads it could not choose between), a line, and the tail: head left, tail right, as on the board. */}
-              <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-gray-500 dark:text-gray-400">
-                {/* The head on the left; the line fills a set width, so the tails line up row to row. */}
-                <span className="flex w-28 shrink-0 items-center gap-1.5">
-                  {/* A long head name is cut (in full on the tail's page), never the line and its badge. */}
-                  {l.found.kind === 'none' ? (
-                    <span>{l.found.text}</span>
-                  ) : (
-                    <span className="flex min-w-0" title={l.found.text}>
-                      <EndPill side="head" name={l.found.text} unsure={l.found.kind === 'pick'} />
-                    </span>
-                  )}
-                  <StateWire k={l.found.kind === 'none' ? null : l.wire.key} shape={l.found.kind === 'none' ? 'none' : l.wire.shape} ch={l.found.pairs?.[0]?.[0]} phases={!!l.wire.phases} className="min-w-6 flex-1" />
-                </span>
-                <EndPill side="tail" name={l.e.cable_end.name} />
-                {l.found.pairs && <ChannelPairs pairs={l.found.pairs} />}
-              </span>
-              {'status' in l.now ? (
-                <StatusChip status={l.now.status} detail={l.now.detail} className="justify-self-end !px-2 !py-0 text-[11px]" />
-              ) : (
-                <GoneChip k={l.now.gone} title={l.now.title} className="justify-self-end !px-2 !py-0 text-[11px]" />
-              )}
-            </div>
-          ))}
+      {lines.length > 0 && !(sum.faded && n('outdated') === lines.length) && (
+        // What it found, summed up (not again when the top right says it all: every tail a newer run): a chip a state with its count (the run's page lists each tail).
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {tally(lines).map((t) =>
+            'status' in t ? (
+              <StatusChip key={t.status} status={t.status} detail={t.n} className="!px-2 !py-0 text-[11px]" />
+            ) : (
+              <GoneChip key={t.gone} k={t.gone} title={LINE[t.gone].meaning} className="!px-2 !py-0 text-[11px]" />
+            ),
+          )}
+          <span className="self-center text-[11px] text-gray-500 dark:text-gray-400">
+            {lines.length} tail{lines.length === 1 ? '' : 's'}
+          </span>
         </div>
       )}
     </Link>
   );
+}
+
+/** A run's tails counted by where each stands now, in the states' order; the grey ones after. */
+function tally(lines: Line[]): ({ status: Status; n: number } | { gone: LineKey; n: number })[] {
+  const st = new Map<Status, number>();
+  const gone = new Map<LineKey, number>();
+  for (const l of lines) {
+    if ('status' in l.now) st.set(l.now.status, (st.get(l.now.status) ?? 0) + 1);
+    else gone.set(l.now.gone, (gone.get(l.now.gone) ?? 0) + 1);
+  }
+  return [
+    ...STATUS_ORDER.filter((k) => st.has(k)).map((k) => ({ status: k, n: st.get(k)! })),
+    ...[...gone].map(([k, n]) => ({ gone: k, n })),
+  ];
 }
 
 /** A small ring: the capture counting down, or how far the run is through its steps. */
