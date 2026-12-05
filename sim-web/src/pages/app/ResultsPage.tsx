@@ -5,6 +5,8 @@ import { CableEndCard, CableLines, ColumnTitle, EndPill, EndWire, fillPairs, lin
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { useSite } from '../../app/SiteLayout';
 import { appErrorNode } from '../../app/ErrorText';
+import { Explain } from '../../app/ExplainBox';
+import { explainReason } from '../../app/explain';
 import { appBase, runShort, when, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { STATUS, STATUS_ORDER, StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
@@ -266,6 +268,12 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
         // Yours and waiting: settle it on its run (only a tail's owner settles it).
         const waits = (r.status === 'suggested' || r.status === 'inconclusive' || r.status === 'conflict') && r.run_id && r.cable_end.user?.id === user;
         const map = (r.channel_map ?? []).filter((p) => typeof p.r === 'number');
+        // Why the run left it without a head, and what to do, as its card says it (no numbers here:
+        // its run's page has them, through Settle ›).
+        const why =
+          r.status === 'inconclusive' || (r.status === 'conflict' && r.reason)
+            ? explainReason(r.reason, { candidates: r.candidates.map((c) => c.name), head: r.candidates[0]?.name })
+            : null;
         return (
           <div
             key={r.cable_end.id}
@@ -345,6 +353,11 @@ function ResultList({ tails, user, base, picked, onPick }: { tails: ResultRow[];
                 </Link>
               )}
             </div>
+            {why && (
+              <div className="mt-1.5 rounded-lg bg-gray-50 px-2 py-1.5 dark:bg-white/5">
+                <Explain x={why} tone="plain" />
+              </div>
+            )}
             {/* A row a channel pair: both currents at the run, and how alike. */}
             {map.length > 0 && (
               <div className="mt-1 grid grid-cols-[auto_1fr_auto] items-end gap-2 text-[10px] text-gray-400 dark:text-gray-500">
