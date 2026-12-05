@@ -336,7 +336,7 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
     case 'not_right':
       return {
         title: `${c.by} marked ${c.head ?? 'the head the run found'} not right`,
-        next: 'Check the clamps, then run mapping again.',
+        next: c.by === 'You' ? 'Check the clamps, then run mapping again.' : `Ask ${c.by} to check the clamps and run mapping again.`,
       };
     case 'not_tested':
       return c.notRecorded

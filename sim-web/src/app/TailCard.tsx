@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { EndInfoLine, OwnerTag } from './CableEndCard';
 import { useSite } from './SiteLayout';
 import { type AppApi, AppError, type CableEnd, type ChannelPair, type EndInfo, type EndResult, type PriorResult, type ResultDetail, type RunView } from '../api/app';
@@ -45,7 +45,7 @@ export function confirmsAtOnce(e: EndResult, detail: ResultDetail | undefined, r
 /**
  * One tail of a run, to settle (design v19). In the list: its name, status and one button on a
  * line (Confirm, Not connected, Choose, Match phases), and a small drawing of head and tail below.
- * Tapping the card opens the tail's own page (TailPage), which shows it `inline`: what happened and
+ * Tapping the card opens the tail's sheet (TailSheet, ?tail=&run=), which shows it `inline`: what happened and
  * what to do, the result in force, the heads it could not tell apart, the channels (set per head
  * channel from the phase marks: the run gives no guess when it cannot tell them), how you know (kept
  * as the note), and the buttons.
@@ -112,10 +112,9 @@ export function TailCard({
   const [basis, setBasis] = useState(bases[0]);
   const [other, setOther] = useState('');
   const note = basis === OTHER ? other.trim() : basis;
-  const navigate = useNavigate();
-  // The tail's own page, from this run: where it is settled when it takes more than one tap.
-  const page = `${base}/tails/${id}?run=${runId}`;
-  const openPage = () => navigate(page);
+  // The tail's sheet, from this run, over the page it is on: where it is settled when it takes more than one tap.
+  const [, setParams] = useSearchParams();
+  const openPage = () => setParams((p) => (p.set('tail', id), p.set('run', runId), p));
   // A confirm that would clear what someone confirmed earlier: replace it, with a note.
   const [replaces, setReplaces] = useState<PriorResult[] | null>(null);
   // Said by the server after a tap: more is in the way than listed ("tap again"), or Not right on

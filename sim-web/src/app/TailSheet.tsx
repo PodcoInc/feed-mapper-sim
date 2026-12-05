@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type ResultDetail, type RunChannelReading, type RunView } from '../api/app';
 import { appBase, waitingInConflict, when, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
@@ -43,6 +43,7 @@ export function TailSheet({
   const api = useMemo(() => appApi(user), [user]);
   const base = appBase(user, site);
   const { d, run, cableEnds, error, setError, load } = useTailResult(api, site, tailId, runId);
+  const [, setParams] = useSearchParams();
   const [busy, setBusy] = useState<string | null>(null);
   const { run: live, blocked } = useSite();
   // Any run of the site finishing may take this one over: read again.
@@ -60,7 +61,18 @@ export function TailSheet({
       onChanged?.();
     } catch (e) {
       if (e instanceof AppError && e.body.code === 'run_outdated') {
-        setError('A newer run tested this tail after this one: settle it there.');
+        // A newer run of the owner tested it: settle it there, in this same sheet.
+        const newer = typeof e.body.newer_run_id === 'string' ? e.body.newer_run_id : null;
+        setError(
+          <span>
+            A newer run tested this tail after this one: settle it there.{' '}
+            {newer && (
+              <button type="button" className="cursor-pointer font-semibold underline" onClick={() => setParams((p) => (p.set('tail', tailId), p.set('run', newer), p))}>
+                Open it ›
+              </button>
+            )}
+          </span>,
+        );
         void load();
       } else if (!saidByCard(e)) setError(appErrorNode(e));
       throw e;
@@ -78,18 +90,23 @@ export function TailSheet({
 
   return (
     <div className="flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-gray-200 bg-white shadow-[0_-8px_24px_rgba(16,24,40,0.14)] dark:border-gray-700 dark:bg-gray-900">
-      <div className="flex shrink-0 items-center gap-2 px-4 pt-2">
-        <span className="mx-auto h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden />
-      </div>
-      <div className="min-h-0 overflow-y-auto px-4 pb-3">
-        <div className="flex items-center gap-2 pt-1">
-          <b className="text-[15px] text-gray-900 dark:text-white">{d?.cable_end.name ?? end?.cable_end.name ?? ''}</b>
+      {/* Fixed at the top, as every sheet: the grip, the tail and its state, the run (link), ×. */}
+      <div className="shrink-0 border-b border-gray-100 px-4 pt-2 pb-2 dark:border-gray-800">
+        <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden />
+        <div className="flex items-center gap-2">
+          <b className="min-w-0 truncate text-lg text-gray-900 dark:text-white">{d?.cable_end.name ?? end?.cable_end.name ?? ''}</b>
           {view && (view.gone ? <GoneChip k={view.gone} /> : <StatusChip status={view.status} />)}
-          {view?.runAt && <span className="text-[11px] text-gray-500 dark:text-gray-400">run of {view.runAt}</span>}
-          <button type="button" onClick={onClose} aria-label="Close" className="ml-auto cursor-pointer rounded-full px-2 py-0.5 text-lg leading-none text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800">
+          <button type="button" onClick={onClose} aria-label="Close" className="ml-auto cursor-pointer px-1 text-2xl leading-none text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white">
             ×
           </button>
         </div>
+        {view?.runAt && run && (
+          <Link to={`${base}/runs/${run.id}`} className="text-[12px] text-brand-600 hover:underline dark:text-brand-400">
+            Run of {view.runAt} ›
+          </Link>
+        )}
+      </div>
+      <div className="min-h-0 overflow-y-auto px-4 pt-2 pb-3">
         {error && !blocked && (
           <div className="mt-2">
             <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>
@@ -144,21 +161,22 @@ export function TailSheet({
             )}
           </div>
         )}
-        <div className="mt-3 flex items-center gap-4 text-xs">
-          {run && (
-            <Link to={`${base}/runs/${run.id}/results`} className="text-brand-600 hover:underline dark:text-brand-400">
-              See this run ›
-            </Link>
-          )}
-          <Link to={`${base}/tails/${tailId}${run ? `?run=${run.id}` : ''}`} className="text-brand-600 hover:underline dark:text-brand-400">
-            Details ›
-          </Link>
-          {onNext && (
-            <button type="button" onClick={onNext} className="ml-auto cursor-pointer rounded-full bg-brand-500 px-3 py-1 font-semibold text-white hover:bg-brand-600">
-              {nextLabel ?? 'Next'} ›
-            </button>
-          )}
-        </div>
+        {/* Next in the host's list: the one action left when there is nothing to settle (solid, whole
+            row); under the settle buttons, the second one (outline). */}
+        {onNext && (
+          <button
+            type="button"
+            onClick={onNext}
+            className={[
+              'mt-3 block w-full cursor-pointer rounded-xl py-3 text-center text-base font-semibold',
+              settle
+                ? 'border-[1.5px] border-brand-500 bg-white text-brand-600 hover:bg-brand-50 dark:bg-gray-900 dark:text-brand-400 dark:hover:bg-brand-500/10'
+                : 'bg-brand-600 text-white hover:bg-brand-700',
+            ].join(' ')}
+          >
+            {nextLabel ?? 'Next'} ›
+          </button>
+        )}
       </div>
     </div>
   );
@@ -483,7 +501,7 @@ function sheetView(
   if (d.replaced_by && !useRun)
     notes.push(
       d.replaced_by.result
-        ? `Its confirmed result was replaced by ${who(d.replaced_by.user)}, ${when(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}.`
+        ? `Its confirmed result was replaced by ${who(d.replaced_by.user)}, ${when(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}. What stands: ${who(d.replaced_by.result.user)}'s ${d.replaced_by.result.cable_end.name} ↔ ${d.replaced_by.result.matched_end?.name ?? 'not connected'}. Run mapping again to check, or ask ${who(d.replaced_by.user)}.`
         : `Cleared in Feed Portal by ${who(d.replaced_by.user)}, ${when(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}.`,
     );
   return { ...v, gone, runAt, notes };
