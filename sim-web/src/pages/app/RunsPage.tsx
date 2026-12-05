@@ -16,8 +16,9 @@ import { Button, ErrorBanner, Spinner, Toggle } from '../../components/ui';
 const PAGE = 50;
 
 /**
- * GET /domains/{id}/runs: the site's runs, newest first, optionally only this user's, as cards by
- * day. A finished run lists what it found for each tail; one going shows its phase.
+ * History (G), from the map's History ›: GET /domains/{id}/runs, the site's runs, newest first,
+ * optionally only this user's, as cards by day with a tally of where their tails stand. A tap opens
+ * a done run's results (D), else its progress page.
  */
 export default function RunsPage() {
   const { user = '', site = '' } = useParams();
@@ -91,7 +92,7 @@ export default function RunsPage() {
   useTokenRenewed(load);
   return (
     <div className="mx-auto max-w-xl pb-16">
-      <SiteHeader user={user} site={site} tab="runs" refresh={liveState} />
+      <SiteHeader user={user} site={site} title="History" back={{ to: base, label: 'Map' }} history={false} refresh={liveState} />
       {/* The same control as Results: a switch, "Only mine". */}
       <div className="mb-2 flex items-center">
         <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
@@ -300,7 +301,8 @@ function RunCard({
 
   return (
     <Link
-      to={`${base}/runs/${r.id}`}
+      // Done: that run's results (D); going, failed or cancelled: its progress page, which says so.
+      to={r.state === 'done' ? `${base}/runs/${encodeURIComponent(r.id)}/results` : `${base}/measure/${encodeURIComponent(r.id)}`}
       className={[
         'mb-2.5 block rounded-2xl border border-l-4 border-gray-200 p-3 shadow-sm hover:shadow-md dark:border-gray-700 dark:hover:bg-gray-700/70',
         sum.stripe,

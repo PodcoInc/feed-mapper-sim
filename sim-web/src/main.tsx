@@ -11,6 +11,10 @@ import SitesPage from './pages/SitesPage';
 import InstallPage from './pages/app/InstallPage';
 import RunPage from './pages/app/RunPage';
 import RunsPage from './pages/app/RunsPage';
+import RunProgress from './pages/app/RunProgress';
+import RunResultsPage from './pages/app/RunResultsPage';
+import SettleList from './pages/app/SettleList';
+import StartSheet from './pages/app/StartSheet';
 import TailPage from './pages/app/TailPage';
 import { SiteLayout } from './app/SiteLayout';
 import SitePage from './pages/app/SitePage';
@@ -48,11 +52,16 @@ const router = createBrowserRouter([
         element: <SiteLayout />,
         children: [
           { index: true, element: <SitePage /> },
+          // Install (F, the list; with ?end= or ?mac= its steps), Measure (B) and its progress (C).
           { path: 'install', element: <InstallPage /> },
+          { path: 'measure', element: <StartSheet /> },
+          { path: 'measure/:runId', element: <RunProgress /> },
+          { path: 'settle', element: <SettleList /> },
           { path: 'runs', element: <RunsPage /> },
           { path: 'runs/:runId', element: <RunPage /> },
-          // Results is on the Map now: its tails to settle.
-          { path: 'results', element: <Navigate to={{ pathname: '..', search: '?show=settle' }} replace /> },
+          { path: 'runs/:runId/results', element: <RunResultsPage /> },
+          // The old Results page: what is left to settle.
+          { path: 'results', element: <Navigate to="../settle" replace /> },
           { path: 'tails/:tailId', element: <TailPage /> },
         ],
       },

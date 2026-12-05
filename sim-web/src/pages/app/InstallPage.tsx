@@ -6,6 +6,7 @@ import type { SimDevice, Site, Terminal } from '../../api/types';
 import { lineOf } from '../../app/clamps';
 import { chColor } from '../../app/channels';
 import { appBase } from '../../app/results';
+import InstallList from './InstallList';
 import { OwnerTag } from '../../app/CableEndCard';
 import { endBox } from '../../app/cableEnd';
 import { useSite } from '../../app/SiteLayout';
@@ -61,6 +62,8 @@ const PORT_OFF = 'border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900
  */
 export default function InstallRoute() {
   const [p] = useSearchParams();
+  // No cable end or device named: the list of the site's cable ends to choose from (F).
+  if (!p.get('end') && !p.get('mac')) return <InstallList />;
   return <InstallPage key={`${p.get('end') ?? ''}|${p.get('mac') ?? ''}`} />;
 }
 
@@ -71,7 +74,9 @@ function InstallPage() {
   const confirm = useConfirm();
   const d = useSite();
   const { devices: simDevices, me } = useSim();
-  const back = appBase(user, site);
+  // Back to where it was opened from: the map (a card tapped there) or the install list.
+  const fromMap = params.get('from') === 'map';
+  const back = fromMap ? appBase(user, site) : `${appBase(user, site)}/install`;
 
   const [siteRec, setSiteRec] = useState<Site | null>(null);
   const [cts, setCts] = useState<CtType[]>([]);
@@ -212,7 +217,7 @@ function InstallPage() {
       setBusy(false);
     }
   };
-  /** Finished: back to the site's map, the cable end just installed ringed there for a moment. */
+  /** Finished: back to the map or the list, the cable end just installed ringed there for a moment. */
   const done = () => {
     if (watching) d.watch(mac, false);
     navigate(term ? `${back}?installed=${encodeURIComponent(term.id)}` : back);
@@ -238,7 +243,7 @@ function InstallPage() {
   return (
     <div className="mx-auto max-w-xl space-y-3 pb-28">
       <div className="flex items-center gap-2.5">
-        <Link to={back} className="text-2xl leading-none text-brand-600 dark:text-brand-400" title="Back to the site">
+        <Link to={back} className="text-2xl leading-none text-brand-600 dark:text-brand-400" title={fromMap ? 'Back to the map' : 'Back to the list'}>
           ‹
         </Link>
         <div>
@@ -401,7 +406,7 @@ function InstallPage() {
               <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
                 <div className="mx-auto flex max-w-xl gap-2">
                   <Button className="flex-1 py-2.5 text-base" disabled={busy || !assigned} onClick={done}>
-                    Done, back to the site ›
+                    {fromMap ? 'Done, back to the map ›' : 'Done, back to the list ›'}
                   </Button>
                   {changeable && !assigned ? (
                     // Nothing saved yet: back to the site, nothing to undo (each tap saves at once).
@@ -438,7 +443,7 @@ function InstallPage() {
                       className="text-sm text-brand-600 hover:underline disabled:text-gray-400 dark:text-brand-400"
                       onClick={() => {
                         if (watching) d.watch(mac, false);
-                        navigate(`${back}/install?end=${encodeURIComponent(nextEnd.id)}`, { replace: true });
+                        navigate(`${appBase(user, site)}/install?end=${encodeURIComponent(nextEnd.id)}${fromMap ? '&from=map' : ''}`, { replace: true });
                       }}
                     >
                       or install next ({nextEnd.name || nextEnd.id}) ›

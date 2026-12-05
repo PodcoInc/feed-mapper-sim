@@ -52,6 +52,9 @@ export function useDomain(user: string, site: string) {
   // A call was refused for the token (401): signed out until a new token.
   const [signedOut, setSignedOut] = useState(false);
   const ws = useRef<WebSocket | null>(null);
+  // The run followed now, for the reconnect (which reads it again if it ended meanwhile).
+  const runRef = useRef<RunSummary | null>(null);
+  runRef.current = run?.run ?? null;
 
   const apply = useCallback((m: ServerMessage) => {
     switch (m.type) {
@@ -127,6 +130,15 @@ export function useDomain(user: string, site: string) {
           api
             .run(site, mine.run_id)
             .then((r) => setRun((cur) => (cur && cur.run.id === r.id ? cur : { run: r, progress: null })))
+            .catch(() => undefined);
+        }
+        // A run this page follows that ended while the socket was down (a reconnect while it
+        // matched): its last message was missed, so read how it ended.
+        const followed = runRef.current;
+        if (s && followed && !['done', 'failed', 'cancelled'].includes(followed.state) && followed.id !== mine?.run_id) {
+          api
+            .run(site, followed.id)
+            .then((r) => setRun((cur) => (cur && cur.run.id === r.id ? { run: r, progress: cur.progress } : cur)))
             .catch(() => undefined);
         }
       });
