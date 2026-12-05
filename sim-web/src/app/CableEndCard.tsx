@@ -4,7 +4,7 @@ import { endBox, idleBox } from './cableEnd';
 import { chColor } from './channels';
 import { type Status, STATUS, StatusChip } from './StatusChip';
 import { WatchTag } from './WatchTag';
-import { GoneChip, LineBadge, lineDash, StateWire, strokeOf, type LineKey } from './lineStates';
+import { GoneChip, LineBadge, lineDash, strokeOf, type LineKey } from './lineStates';
 import { noteClass, readingOf } from './reading';
 import { useNow } from './UserBar';
 import { issueSentence } from './startCheck';
@@ -297,16 +297,6 @@ export function EndPill({ side, name, unsure = false }: { side: 'head' | 'tail';
 /** A status as the line of a pair that stands now (Results, the Map). */
 export const lineKeyOf = (status: Status): LineKey | null =>
   status === 'matched' || status === 'to_confirm' || status === 'conflict' || status === 'cannot_tell' || status === 'phases_unclear' ? status : null;
-
-/**
- * The short line between a head and a tail in a line of text (head left, tail right, as on the board):
- * in its (first) channel's colour with the state's badge; dashed when the run could not tell, dotted when
- * there is no head.
- */
-export function EndWire({ status, ch, className = 'w-5' }: { status: Status; ch?: number | null; className?: string }) {
-  const k = lineKeyOf(status);
-  return <StateWire k={k} ch={ch} shape={!k ? 'none' : status === 'cannot_tell' || status === 'phases_unclear' ? 'dashed' : 'solid'} className={className} />;
-}
 
 /** Where the cards and their channel rows are on a board, measured: `end id` and `end id|channel`. */
 export function measureBoard(b: HTMLElement): Map<string, DOMRect> {
