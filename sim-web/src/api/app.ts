@@ -169,9 +169,35 @@ export interface EndResult {
   channel_map: ChannelPair[] | null;
 }
 
-/** Only the fields the app doc guarantees: devices, result.pairs and result.detail are left out. */
+/** One recorded channel of a run (result.detail.channels): how much current it carried. */
+export interface RunChannelReading {
+  device_id: string;
+  channel: number;
+  rms_a: number;
+  /** Carried current above the run's floor (thresholds.min_amps). */
+  active: boolean;
+  /** Above the CT's range. */
+  clipped: boolean;
+}
+
+/** One compared (head, tail) pair of a run, at its best channel pairing. */
+export interface RunPair {
+  head: EndInfo;
+  tail: EndInfo;
+  channel_map: ChannelPair[];
+  score: number;
+  passed: boolean;
+  matched: boolean;
+  channel_margin?: number | null;
+}
+
+/**
+ * The fields the app doc guarantees, and (optional) the run's thresholds, every compared pair and
+ * every recorded channel, which the tail sheet reads to say why; devices are left out.
+ */
 export interface RunView extends RunSummary {
-  result: { ends: EndResult[] } | null;
+  result: { ends: EndResult[]; pairs?: RunPair[]; detail?: { channels?: RunChannelReading[] } | null } | null;
+  thresholds?: { rms_ratio_max?: number; min_amps?: number } | null;
 }
 
 export interface ChannelRef {
@@ -230,9 +256,12 @@ export interface ChannelPair {
   accuracy_pct: number;
   nrmse: number;
   same_line: boolean;
-  /** The current on each side over the capture, amperes (diagnostic). */
+  /** The current on each side over the part compared, amperes (diagnostic). */
   rms_head: number;
   rms_tail: number;
+  /** rms_head / rms_tail; absent on older rows. */
+  rms_ratio?: number;
+  lag_ms?: number;
 }
 
 export interface Confirmed {

@@ -61,6 +61,7 @@ export function TailCard({
   api,
   base,
   inline = false,
+  sheet = false,
 }: {
   e: EndResult;
   detail?: ResultDetail;
@@ -73,6 +74,12 @@ export function TailCard({
   api: AppApi;
   base: string;
   inline?: boolean;
+  /**
+   * Inside the tail sheet (with `inline`): the sheet says what happened, why and the currents, so
+   * the card keeps only what settles it (what stands now, the heads to pick, the phases, how you
+   * know, the buttons); its button row stays at the sheet's bottom.
+   */
+  sheet?: boolean;
 }) {
   const id = e.cable_end.id;
   const cands = e.reason_detail?.candidates ?? [];
@@ -288,14 +295,14 @@ export function TailCard({
 
   const body = (
     <>
-      {words && <p className="text-xs text-gray-500 dark:text-gray-400">{words}</p>}
+      {words && !sheet && <p className="text-xs text-gray-500 dark:text-gray-400">{words}</p>}
       {e.standing === 'outdated' && detail?.run_id && detail.run_id !== runId && (
         <Link className="text-xs text-brand-600 hover:underline dark:text-brand-400" to={`${base}/runs/${detail.run_id}`}>
           Open the newer run ›
         </Link>
       )}
 
-      {why && (
+      {why && !sheet && (
         <div className="mt-2 rounded-lg bg-gray-50 px-2.5 py-2 dark:bg-white/5">
           <Explain x={why} code={e.reason} tone="plain" />
         </div>
@@ -344,7 +351,7 @@ export function TailCard({
             >
               <b className="text-[13px]">{c.cable_end.name}</b>
               {/* Its score is the mean r of its channel pairs. */}
-              <span className="block text-[10.5px] text-gray-500">r {c.score.toFixed(3)}</span>
+              {!sheet && <span className="block text-[10.5px] text-gray-500">r {c.score.toFixed(3)}</span>}
               {c.matched_to && <span className="block text-[10.5px] text-warning-600">also on {c.matched_to.name}</span>}
             </button>
           ))}
@@ -355,7 +362,7 @@ export function TailCard({
         <>
           {/* The run cannot tell the phases apart: no guess of its own, only what is seen on site (said
               once: the box above says it when it is shown). */}
-          {!why && (
+          {!why && !sheet && (
             <p className="mt-3 text-sm text-gray-700 dark:text-gray-200">
               Which phase is which could not be told. Check the phase marks on site, then match the phases.
             </p>
@@ -367,7 +374,7 @@ export function TailCard({
           <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={pairs} amps={amps} dashed={false} editable={false} onChange={setPairs} />
           <PhasePicker pairs={pairs} onChange={setPairs} />
         </>
-      ) : e.outcome === 'inconclusive' && !decidable && !settled ? null : (
+      ) : (e.outcome === 'inconclusive' && !decidable && !settled) || sheet ? null : (
         <Wiring
           head={head.ce}
           headName={head.info?.name ?? null}
@@ -451,7 +458,7 @@ export function TailCard({
       )}
 
       {waiting && !rejecting && (
-        <div className="mt-4 flex gap-2">
+        <div className={sheet ? 'sticky bottom-0 -mx-4 mt-4 flex gap-2 border-t border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900' : 'mt-4 flex gap-2'}>
           {replaceIds.length > 0 ? (
             <>
               {e.outcome === 'matched' && (

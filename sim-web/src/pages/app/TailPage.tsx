@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type EndStatus, type ResultDetail, type ResultRow, type RunView } from '../../api/app';
 import { appBase, runShort, waitingInConflict, when, who, whoTo } from '../../app/results';
@@ -6,9 +6,9 @@ import { SiteHeader } from '../../app/SiteHeader';
 import { StatusChip, statusOfEnd, statusOfOutcome } from '../../app/StatusChip';
 import { useSite } from '../../app/SiteLayout';
 import { appErrorNode } from '../../app/ErrorText';
+import { useTailResult } from '../../app/useTailResult';
 import { ChannelPairs } from '../../app/ChannelPairs';
 import { saidByCard, TailCard, Wiring } from '../../app/TailCard';
-import { useTokenRenewed } from '../../app/UserBar';
 import { GoneChip, goneKey, LegendLink, LINE, lineOfEnd, lineOfRow } from '../../app/lineStates';
 import { ErrorBanner, Spinner } from '../../components/ui';
 
@@ -28,37 +28,8 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
   const navigate = useNavigate();
   const api = useMemo(() => appApi(user), [user]);
   const base = appBase(user, site);
-  const [row, setRow] = useState<ResultRow | null>(null);
-  const [d, setD] = useState<ResultDetail | null>(null);
-  const [run, setRun] = useState<RunView | null>(null);
-  const [cableEnds, setCableEnds] = useState<CableEnd[]>([]);
-  // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
-  const [error, setError] = useState<ReactNode>(null);
+  const { row, d, run, cableEnds, error, setError, load } = useTailResult(api, site, tailId, from, { list: true });
   const [busy, setBusy] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const [list, a, dom] = await Promise.all([api.results(site), api.result(site, tailId), api.domain(site)]);
-      setRow(list.ends.find((r) => r.cable_end.id === tailId) ?? null);
-      setD(a);
-      setCableEnds(dom.cable_ends);
-      const rid = from ?? a.run_id;
-      setRun(rid ? await api.run(site, rid).catch(() => null) : null);
-      setError(null);
-    } catch (e) {
-      setError(appErrorNode(e));
-    }
-  }, [api, site, tailId, from]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  useTokenRenewed(
-    useCallback(() => {
-      // What failed while signed out is not true any more.
-      setError(null);
-      void load();
-    }, [load]),
-  );
 
   const runPage = from ? `${base}/runs/${from}` : null;
   // Settled here, opened from a run that has more to settle: stay, and offer the next one.

@@ -195,3 +195,152 @@ export function explainReason(
       return { title: 'Cannot tell', next: `Check the CTs on site, ${RUN_AGAIN}` };
   }
 }
+
+/**
+ * Why one channel pair of a run is not the same line (✕ in the tail sheet), in a word or two: no
+ * current or over range on either side (the run's own reading of the channel), else the size (head
+ * RMS ÷ tail RMS past the run's `rms_ratio_max`), else the shape. Not a score: a pair's agreement
+ * figure ignores size, so it is never shown as how well they match.
+ */
+export function phaseWhy(
+  p: { same_line: boolean; rms_head: number; rms_tail: number; rms_ratio?: number },
+  read: { head?: { active: boolean; clipped: boolean }; tail?: { active: boolean; clipped: boolean } } = {},
+  ratioMax = 1.5,
+): string | null {
+  if (p.same_line) return null;
+  if (read.head && !read.head.active) return 'No current at the head';
+  if (read.tail && !read.tail.active) return 'No current at the tail';
+  if (read.head?.clipped) return "Above the head CT's range";
+  if (read.tail?.clipped) return "Above the tail CT's range";
+  const ratio = p.rms_ratio ?? (p.rms_tail > 0 ? p.rms_head / p.rms_tail : NaN);
+  if (Number.isFinite(ratio) && (ratio > ratioMax || ratio < 1 / ratioMax)) return 'Different size';
+  return 'Different shape';
+}
+
+/** "A, B or C": the heads a run could not choose between. */
+const orList = (names: string[]) => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
+
+/** What the tail sheet says, by case; names are the cable ends' names. */
+export type SheetCase =
+  | { k: 'matched'; tail: string; head: string; how: 'confirmed' | 'decided'; by: string; at: string; note?: string | null }
+  | { k: 'not_connected'; tail: string; by: string; at: string; note?: string | null }
+  | { k: 'to_confirm'; tail: string; head: string }
+  | { k: 'conflict'; tail: string; head: string; other: string | null }
+  | { k: 'phases_unclear'; heads: string[]; takenBy?: string | null }
+  | { k: 'cannot_tell'; heads: { name: string; matchedTo?: string | null }[]; rival?: string | null }
+  | { k: 'no_reading'; reason: string; device?: string | null }
+  | { k: 'no_head'; tail: string; phases: number; sameCount: boolean; notCompared: { name: string; why: string }[]; deadPhases: { name: string; channel: number; why: string }[] }
+  | { k: 'not_right'; tail: string; head: string | null; by: string }
+  | { k: 'not_tested'; notRecorded: boolean };
+
+/** A head that was not compared, or one of its phases, in words: why. */
+export function readingWhy(r: { active: boolean; clipped: boolean } | undefined | null, reason?: string | null): string {
+  if (reason === 'capture_missing') return 'its recording did not arrive';
+  if (reason === 'clipped' || r?.clipped) return "above its CT's range";
+  return 'no current (CT not clamped, or no load)';
+}
+
+/**
+ * The tail sheet's words: `title` the one-line answer, `why` the reason when it helps, `next` what
+ * to do. Only what the run knows: e.g. "most likely" only for one candidate head that nobody else
+ * has, and no closest head for a tail with none (the engine's pairing of unrelated ends means
+ * nothing).
+ */
+export function explainSheet(c: SheetCase): Explained & { sub?: string } {
+  switch (c.k) {
+    case 'matched':
+      return {
+        title: `${c.tail} is on ${c.head}`,
+        sub: `${c.how === 'decided' ? 'Decided' : 'Confirmed'} by ${c.by}, ${c.at}${c.note ? `: “${c.note}”` : ''}.`,
+        next: 'Nothing to do.',
+      };
+    case 'not_connected':
+      return {
+        title: `${c.tail} is not connected`,
+        sub: `Confirmed by ${c.by}, ${c.at}${c.note ? `: “${c.note}”` : ''}.`,
+        next: 'Nothing to do.',
+      };
+    case 'to_confirm':
+      return {
+        title: `${c.tail} is on ${c.head}`,
+        sub: 'This run: every phase fits, the phases are clear, and no other head fits as well.',
+        next: `On site, check that this cable comes from ${c.head}; if it does, confirm.`,
+      };
+    case 'conflict':
+      return c.other
+        ? {
+            title: `This run says ${c.tail} is on ${c.head}, but ${c.head} is confirmed on ${c.other}`,
+            sub: `One of them is wrong: on site, see which of ${c.tail} and ${c.other} comes from ${c.head}.`,
+            next: `If it is ${c.tail}, replace ${c.other}'s result (say how you know). If it is ${c.other}, tap Not right and run again; if the run points at ${c.head} again, the two may be on the same feeder: check on site.`,
+          }
+        : {
+            title: `This run says ${c.tail} is on ${c.head}, but a confirmed result says otherwise`,
+            sub: 'One of them is wrong: check on site.',
+            next: 'If this run is right, replace that result (say how you know); if not, tap Not right and run again.',
+          };
+    case 'phases_unclear': {
+      const why = 'Each phase fits, but the run could not tell which phase goes with which: the phases carry currents too alike, or they did not line up at the same time.';
+      const next =
+        'Check the phase marks (L1 / L2 / L3 or colours) on both sets of CTs, then set which phase goes where (say how you know). Or run again when the phases carry different loads; that often settles it.';
+      if (c.heads.length === 1 && !c.takenBy)
+        return {
+          title: `Most likely on ${c.heads[0]}, but which phase is which is not clear`,
+          sub: `${c.heads[0]} is the only head whose currents fit on every phase.`,
+          why,
+          next,
+        };
+      if (c.heads.length === 1)
+        return {
+          title: `${c.heads[0]} fits on every phase, but it is matched to ${c.takenBy}; the phases are not clear either`,
+          why,
+          next: `On site, see which cable comes from ${c.heads[0]}. ${next}`,
+        };
+      return { title: `Maybe on ${orList(c.heads)}; the phases are not clear either`, why, next: `On site, see which head its cable comes from. ${next}` };
+    }
+    case 'cannot_tell': {
+      const names = c.heads.map((h) => h.name);
+      const taken = c.heads.filter((h) => h.matchedTo).map((h) => `${h.name} is matched to ${h.matchedTo}.`);
+      const next = 'On site, see which head its cable comes from, then pick it (say how you know). Or run again while a load on one of them is switched on or off.';
+      if (c.heads.length > 1)
+        return { title: `Maybe on ${orList(names)}`, why: [`${list(names)} fit just as well: too close to tell.`, ...taken].join(' '), next };
+      const h = c.heads[0];
+      if (!h) return { title: 'Cannot tell which head', next };
+      if (h.matchedTo) return { title: `Maybe on ${h.name}`, why: `${h.name} fits, but it is matched to ${h.matchedTo}, which fits it at least as well.`, next };
+      return { title: `Maybe on ${h.name}`, why: `${h.name} fits ${c.rival ?? 'another tail'} just as well.`, next };
+    }
+    case 'no_reading':
+      switch (c.reason) {
+        case 'no_current':
+          return { title: 'No reading: no current on any phase', why: 'The CTs are not clamped, or the cable carries no load now.', next: `Check that each CT is clamped on a cable that carries load, ${RUN_AGAIN}` };
+        case 'clipped':
+          return { title: "No reading: the current is above the CT's range", next: `Choose a CT model with a bigger range on the install page, ${RUN_AGAIN}` };
+        case 'capture_missing':
+          return { title: `No reading: the recording${c.device ? ` of ${c.device}` : ''} did not arrive`, next: `Check that the device is online, ${RUN_AGAIN}` };
+        default:
+          return { title: 'No reading', next: `Check the CTs on site, ${RUN_AGAIN}` };
+      }
+    case 'no_head': {
+      if (!c.sameCount)
+        return {
+          title: `No head has the same number of phases as ${c.tail}`,
+          next: 'Check that its head is installed with the right channels, then run mapping again.',
+        };
+      const dead = [...c.notCompared.map((h) => h.name), ...c.deadPhases.map((h) => `${h.name} ch${h.channel}`)];
+      return {
+        title: c.phases > 1 ? `${c.tail}: no head's currents fit on every phase` : `${c.tail}: no head carries the same current`,
+        next: dead.length
+          ? `Check the CTs of ${list(dead)}, then run again. If ${c.tail} is not connected, confirm Not connected.`
+          : `If it should be connected, check its CTs and run again while a load on this line is on. If it is not connected, confirm Not connected.`,
+      };
+    }
+    case 'not_right':
+      return {
+        title: `${c.by} marked ${c.head ?? 'the head the run found'} not right`,
+        next: 'Check the clamps, then run mapping again.',
+      };
+    case 'not_tested':
+      return c.notRecorded
+        ? { title: 'This run did not record it', next: 'Run mapping again from the site.' }
+        : { title: 'Not tested yet', why: 'No run has tested this tail yet.', next: 'Run mapping from the site.' };
+  }
+}
