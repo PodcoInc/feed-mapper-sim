@@ -160,7 +160,7 @@ export default function TailPage({ embedded }: { embedded?: { tailId: string; ru
           {settle ? (
             // Signed out or no server: its buttons cannot be tapped (the banner says why).
             <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
-              <TailCard e={end} detail={d} owner site={site} runId={run.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline />
+              <TailCard e={end} detail={d} owner site={site} runId={run.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline run={run} />
             </fieldset>
           ) : (
             <>

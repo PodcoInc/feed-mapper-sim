@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { EndInfoLine, OwnerTag } from './CableEndCard';
 import { useSite } from './SiteLayout';
-import { type AppApi, AppError, type CableEnd, type ChannelPair, type EndInfo, type EndResult, type PriorResult, type ResultDetail } from '../api/app';
+import { type AppApi, AppError, type CableEnd, type ChannelPair, type EndInfo, type EndResult, type PriorResult, type ResultDetail, type RunView } from '../api/app';
+import { PickEvidence } from './WhyMatch';
 import { Button, inputClass } from '../components/ui';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox } from './cableEnd';
@@ -62,6 +63,10 @@ export function TailCard({
   base,
   inline = false,
   sheet = false,
+  run,
+  onPick,
+  choice,
+  onChoiceCancel,
 }: {
   e: EndResult;
   detail?: ResultDetail;
@@ -80,6 +85,16 @@ export function TailCard({
    * know, the buttons); its button row stays at the sheet's bottom.
    */
   sheet?: boolean;
+  /** The run (with its pairs and readings): a picked head shows its evidence and the cards the currents at the run. */
+  run?: RunView | null;
+  /** Told the head picked (or none), so the sheet can mark it in its own blocks. */
+  onPick?: (headId: string | null) => void;
+  /**
+   * A conflict decided in the sheet's picture first: 'replace' shows only how you know and Replace;
+   * 'reject' only the Not right question. `onChoiceCancel`: back to the choice.
+   */
+  choice?: 'replace' | 'reject';
+  onChoiceCancel?: () => void;
 }) {
   const id = e.cable_end.id;
   const cands = e.reason_detail?.candidates ?? [];
@@ -88,6 +103,7 @@ export function TailCard({
   // A single candidate is the likely one: picked already, to confirm or not.
   const [pick, setPick] = useState<string | null>(decidable && cands.length === 1 ? cands[0].cable_end.id : null);
   const [pairs, setPairs] = useState<number[][] | null>(null);
+  useEffect(() => onPick?.(pick), [pick]); // eslint-disable-line react-hooks/exhaustive-deps
   // The starting channel pairs, once a head is picked and the cable ends are known.
   useEffect(() => {
     if (pick && channelsUnclear) setPairs(defaultPairs(cableEnds, pick, id));
@@ -107,7 +123,8 @@ export function TailCard({
   const [again, setAgain] = useState<string | null>(null);
   const [standsNote, setStandsNote] = useState(false);
   // Not right asks once before it is sent.
-  const [rejecting, setRejecting] = useState(false);
+  const [rejecting, setRejecting] = useState(choice === 'reject');
+  useEffect(() => setRejecting(choice === 'reject'), [choice]);
   const waiting = e.standing === 'waiting' && owner;
   // Settled: drawn as it was settled (a cable, or not connected), not as the run left it.
   const kept = e.standing === 'confirmed' || e.standing === 'decided' ? detail?.confirmed : null;
@@ -136,6 +153,20 @@ export function TailCard({
     drawn = pairs ?? defaultPairs(cableEnds, pick, id);
   }
   if (!kept && e.outcome !== 'matched') amps = { head: {}, tail: {} };
+  // A head picked: the cards carry each channel's current at the run (the whole recording's RMS).
+  const pickedAtRun = !kept && decidable && !!pick && !!run?.result?.detail?.channels?.length;
+  if (pickedAtRun) {
+    const readings = run!.result!.detail!.channels!;
+    const fill = (end: CableEnd | undefined) =>
+      Object.fromEntries((end?.channels ?? []).flatMap((c) => {
+        const r = readings.find((x) => x.device_id === end!.device_id && x.channel === c.channel);
+        return r ? [[c.channel, r.rms_a]] : [];
+      }));
+    amps = { head: fill(head.ce), tail: fill(tail) };
+  }
+  const runCaption = pickedAtRun && (
+    <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">Currents on the cards: at the run, not now.</p>
+  );
 
   const try_ = (key: string, fn: () => Promise<unknown>) =>
     act(key, fn).catch((err) => {
@@ -351,7 +382,6 @@ export function TailCard({
             >
               <b className="text-[13px]">{c.cable_end.name}</b>
               {/* Its score is the mean r of its channel pairs. */}
-              {!sheet && <span className="block text-[10.5px] text-gray-500">r {c.score.toFixed(3)}</span>}
               {c.matched_to && <span className="block text-[10.5px] text-warning-600">also on {c.matched_to.name}</span>}
             </button>
           ))}
@@ -372,7 +402,16 @@ export function TailCard({
             <span className="text-[11px] text-gray-500 dark:text-gray-400">set each head channel's tail channel</span>
           </div>
           <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={pairs} amps={amps} dashed={false} editable={false} onChange={setPairs} />
+          {runCaption}
           <PhasePicker pairs={pairs} onChange={setPairs} />
+          {run && <PickEvidence site={site} run={run} tailId={id} headId={pick} setPairs={pairs} cableEnds={cableEnds} />}
+        </>
+      ) : decidable && !settled && pick && run ? (
+        <>
+          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={drawn} amps={amps} dashed line={drawn ? line : undefined} editable={false} onChange={setPairs} />
+          {runCaption}
+          {/* In the sheet, its own blocks show every candidate and mark the one picked. */}
+          {!sheet && <PickEvidence site={site} run={run} tailId={id} headId={pick} cableEnds={cableEnds} />}
         </>
       ) : (e.outcome === 'inconclusive' && !decidable && !settled) || sheet ? null : (
         <Wiring
@@ -390,7 +429,7 @@ export function TailCard({
         />
       )}
 
-      {waiting && (replaceIds.length > 0 || same) && (
+      {waiting && !choice && (replaceIds.length > 0 || same) && (
         // The same as now: nothing changes, so plain grey; a different answer replaces something: amber.
         <p className={['mt-2 text-xs', replaceIds.length === 0 ? 'text-gray-500 dark:text-gray-400' : 'text-warning-700 dark:text-warning-400'].join(' ')}>
           {replaceIds.length === 0
@@ -400,7 +439,7 @@ export function TailCard({
       )}
 
       {/* How you know: kept with what you decide or replace, for whoever checks it later. */}
-      {waiting && (decidable || replaceIds.length > 0) && (
+      {waiting && choice !== 'reject' && (decidable || replaceIds.length > 0) && (
         <div className="mt-3">
           <div className="mb-1 text-[11px] text-gray-500 dark:text-gray-400">How do you know? (kept with the result)</div>
           <div className="flex flex-wrap gap-1.5">
@@ -443,7 +482,7 @@ export function TailCard({
             Mark {e.matched_end?.name} not right for {e.cable_end.name}?
           </p>
           <div className="mt-2 flex gap-2">
-            <Button className="flex-1" variant="secondary" onClick={() => setRejecting(false)}>
+            <Button className="flex-1" variant="secondary" onClick={() => (choice ? onChoiceCancel?.() : setRejecting(false))}>
               Cancel
             </Button>
             <Button
@@ -457,11 +496,16 @@ export function TailCard({
         </div>
       )}
 
-      {waiting && !rejecting && (
+      {waiting && !rejecting && choice !== 'reject' && (
         <div className={sheet ? 'sticky bottom-0 -mx-4 mt-4 flex gap-2 border-t border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900' : 'mt-4 flex gap-2'}>
           {replaceIds.length > 0 ? (
             <>
-              {e.outcome === 'matched' && (
+              {choice === 'replace' && (
+                <Button className="flex-1" variant="secondary" onClick={() => onChoiceCancel?.()}>
+                  Back
+                </Button>
+              )}
+              {e.outcome === 'matched' && !choice && (
                 <Button className="flex-1" variant="secondary" onClick={() => setRejecting(true)}>
                   Not right
                 </Button>

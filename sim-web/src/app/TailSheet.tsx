@@ -10,6 +10,8 @@ import { useSite } from './SiteLayout';
 import { StatusChip, type Status } from './StatusChip';
 import { saidByCard, TailCard } from './TailCard';
 import { useTailResult } from './useTailResult';
+import { ConflictView } from './ConflictView';
+import { Bar, WhyCannotTell, WhyMatch, WhyPhases } from './WhyMatch';
 import { ErrorBanner, Spinner } from '../components/ui';
 
 const NO_READING = ['no_current', 'clipped', 'capture_missing'];
@@ -69,7 +71,10 @@ export function TailSheet({
 
   const end = run?.result?.ends.find((e) => e.cable_end.id === tailId);
   const settle = !!end && end.standing === 'waiting' && run!.user.id === user;
-  const view = d ? sheetView(d, run, end, cableEnds, user, !!runId || settle) : null;
+  const [picked, setPicked] = useState<string | null>(null);
+  // A run's match against a confirmed result: drawn first (head with both tails), then two choices.
+  const conflictPicture = !!d && !!run && end?.outcome === 'matched' && !!end.matched_end && (settle ? waitingInConflict(end.standing, d) : d.status === 'conflict' && d.run_id === run.id);
+  const view = d ? sheetView(site, d, run, end, cableEnds, user, !!runId || settle, picked, settle) : null;
 
   return (
     <div className="flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-gray-200 bg-white shadow-[0_-8px_24px_rgba(16,24,40,0.14)] dark:border-gray-700 dark:bg-gray-900">
@@ -103,17 +108,34 @@ export function TailSheet({
                 )}
               </p>
             )}
-            <Words c={view.c} />
-            {view.table}
+            {conflictPicture ? (
+              <ConflictView
+                site={site}
+                run={run!}
+                end={end!}
+                d={d}
+                canSettle={settle}
+                card={(choice, cancel) => (
+                  <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
+                    <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline sheet run={run} choice={choice} onChoiceCancel={cancel} />
+                  </fieldset>
+                )}
+              />
+            ) : (
+              <>
+                <Words c={view.c} />
+                {view.table}
+              </>
+            )}
             {view.notes.map((n, i) => (
               <p key={i} className="rounded-lg bg-warning-50 px-2.5 py-1.5 text-xs text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">
                 {n}
               </p>
             ))}
-            {view.c.k !== 'matched' && view.c.k !== 'not_connected' && !view.gone && <Next text={explainSheet(view.c).next} />}
-            {settle ? (
+            {view.c.k !== 'matched' && view.c.k !== 'not_connected' && !view.gone && !conflictPicture && <Next text={explainSheet(view.c).next} />}
+            {conflictPicture ? null : settle ? (
               <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
-                <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline sheet />
+                <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline sheet run={run} onPick={setPicked} />
               </fieldset>
             ) : (
               end?.standing === 'waiting' &&
@@ -124,7 +146,7 @@ export function TailSheet({
         )}
         <div className="mt-3 flex items-center gap-4 text-xs">
           {run && (
-            <Link to={`${base}/runs/${run.id}`} className="text-brand-600 hover:underline dark:text-brand-400">
+            <Link to={`${base}/runs/${run.id}/results`} className="text-brand-600 hover:underline dark:text-brand-400">
               See this run ›
             </Link>
           )}
@@ -173,7 +195,17 @@ type View = { c: SheetCase; status: Status; gone: ReturnType<typeof goneKey>; ru
  * What the sheet shows. `fromRun`: the run's own answer (opened from a run, or the run waits for this
  * user to settle it); else what stands now, with the run (the owner's latest) for its readings.
  */
-function sheetView(d: ResultDetail, run: RunView | null, end: EndResult | undefined, cableEnds: CableEnd[], viewer: string, fromRun: boolean): View {
+function sheetView(
+  site: string,
+  d: ResultDetail,
+  run: RunView | null,
+  end: EndResult | undefined,
+  cableEnds: CableEnd[],
+  viewer: string,
+  fromRun: boolean,
+  picked: string | null,
+  settling: boolean,
+): View {
   const tail = d.cable_end.name;
   const readings = run?.result?.detail?.channels ?? [];
   const read = (device: string, ch: number) => readings.find((r) => r.device_id === device && r.channel === ch);
@@ -266,21 +298,22 @@ function sheetView(d: ResultDetail, run: RunView | null, end: EndResult | undefi
   const tailOnly = (): ReactNode => {
     const t = endReadings(ce(d.cable_end.id));
     if (!t.length || !readings.length) return null;
+    const top = Math.max(1e-9, ...t.map((x) => x.r?.rms_a ?? 0));
     return (
       <div>
         <div className="text-[11px] text-gray-500 dark:text-gray-400">{tail}'s phases at the run, not now (RMS over the recording)</div>
-        <table className="w-full text-[13px]">
-          <tbody>
-            {t.map((x) => (
-              <tr key={x.ch} className="border-t border-gray-100 dark:border-gray-800">
-                <td className="py-1">
-                  <ChDot ch={x.ch} />
-                </td>
-                <td className="py-1 text-right tabular-nums">{readingCell(x.r)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="mt-1 space-y-1">
+          {t.map((x) => (
+            <div key={x.ch} className="grid grid-cols-[3rem_1fr] items-center gap-2 text-[12px]">
+              <ChDot ch={x.ch} />
+              {x.r && x.r.active && !x.r.clipped ? (
+                <Bar frac={x.r.rms_a / top} color="#ea7a12" label={`${x.r.rms_a.toFixed(1)} A`} />
+              ) : (
+                <span className="text-right">{readingCell(x.r)}</span>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
     );
   };
@@ -296,7 +329,11 @@ function sheetView(d: ResultDetail, run: RunView | null, end: EndResult | undefi
       return {
         c: { k: 'phases_unclear', heads: names, takenBy: taken?.matched_end?.name ?? null },
         status: 'phases_unclear',
-        table: only ? sideBySide(ce(only.id)) : null,
+        table: only
+          ? run && cands.length === 1 && ce(only.id)
+            ? <WhyPhases site={site} run={run} tailId={d.cable_end.id} cand={cands[0]} first={sideBySide(ce(only.id))} waves={!settling} />
+            : sideBySide(ce(only.id))
+          : null,
       };
     }
     if (reason && NO_READING.includes(reason)) {
@@ -313,7 +350,11 @@ function sheetView(d: ResultDetail, run: RunView | null, end: EndResult | undefi
         .sort((a, b) => b.score - a.score)[0];
       rival = other?.tail.name ?? null;
     }
-    return { c: { k: 'cannot_tell', heads, rival }, status: 'cannot_tell', table: null };
+    return {
+      c: { k: 'cannot_tell', heads, rival },
+      status: 'cannot_tell',
+      table: run && cands.length ? <WhyCannotTell site={site} run={run} tailId={d.cable_end.id} cands={cands} picked={settling ? picked : null} /> : null,
+    };
   };
 
   const noHead = (): { c: SheetCase; status: Status; table: ReactNode } => {
@@ -379,7 +420,16 @@ function sheetView(d: ResultDetail, run: RunView | null, end: EndResult | undefi
       const other = d.conflict_with[0] ?? d.would_replace?.find((r) => r.cable_end.id !== d.cable_end.id);
       v = conflict
         ? { c: { k: 'conflict', tail, head, other: other?.cable_end.name ?? null }, status: 'conflict', table: phases(end.channel_map, true) }
-        : { c: { k: 'to_confirm', tail, head }, status: 'to_confirm', table: phases(end.channel_map, true) };
+        : {
+            c: { k: 'to_confirm', tail, head },
+            status: 'to_confirm',
+            table:
+              end.matched_end && end.channel_map?.length ? (
+                <WhyMatch site={site} run={run!} tailId={d.cable_end.id} headId={end.matched_end.id} map={end.channel_map} cableEnds={cableEnds} />
+              ) : (
+                phases(end.channel_map, true)
+              ),
+          };
     } else if (end.outcome === 'no_match') v = noHead();
     else v = unclear(end.reason);
   } else {
@@ -410,7 +460,16 @@ function sheetView(d: ResultDetail, run: RunView | null, end: EndResult | undefi
         v =
           d.status === 'conflict'
             ? { c: { k: 'conflict', tail, head, other: d.conflict_with[0]?.cable_end.name ?? null }, status: 'conflict', table: phases(map, sameRun(d.from_run_id)) }
-            : { c: { k: 'to_confirm', tail, head }, status: 'to_confirm', table: phases(map, sameRun(d.from_run_id)) };
+            : {
+                c: { k: 'to_confirm', tail, head },
+                status: 'to_confirm',
+                table:
+                  run && sameRun(d.from_run_id) && d.matched_end && map?.length ? (
+                    <WhyMatch site={site} run={run} tailId={d.cable_end.id} headId={d.matched_end.id} map={map} cableEnds={cableEnds} />
+                  ) : (
+                    phases(map, sameRun(d.from_run_id))
+                  ),
+              };
         break;
       }
       case 'inconclusive':

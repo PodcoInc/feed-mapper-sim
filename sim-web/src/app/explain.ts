@@ -344,3 +344,50 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
         : { title: 'Not tested yet', why: 'No run has tested this tail yet.', next: 'Run mapping from the site.' };
   }
 }
+
+/**
+ * One short line under a list row, so why a tail stands as it does shows without opening it. Only
+ * what the row and its run's end say: e.g. "CB-16 and CB-2 fit just as well". None for a match.
+ */
+export function shortReason(o: {
+  status: string;
+  /** no_current / clipped / capture_missing, when the run had no reading of the tail. */
+  reading?: string | null;
+  candidates?: { name: string; matchedTo?: string | null }[];
+  /** Where a run's answer went once it no longer counts (lineStates' grey keys). */
+  gone?: string | null;
+  rejected?: boolean;
+}): string | null {
+  const c = o.candidates ?? [];
+  switch (o.gone) {
+    case 'newer_run':
+      return 'A newer run of this tail counts';
+    case 'replaced':
+      return 'Replaced by another result';
+    case 'cleared':
+      return 'Cleared in Feed Portal';
+    case 'not_right':
+      return 'Marked not right: check the clamps, run again';
+  }
+  if (o.reading === 'no_current') return 'No current on any phase';
+  if (o.reading === 'clipped') return "Current above the CT's range";
+  if (o.reading === 'capture_missing') return 'Its recording did not arrive';
+  switch (o.status) {
+    case 'cannot_tell': {
+      if (c.length > 1) {
+        const names = c.slice(0, 3).map((x) => x.name);
+        return `${list(names)}${c.length > 3 ? ` and ${c.length - 3} more` : ''} fit just as well`;
+      }
+      if (c[0]?.matchedTo) return `${c[0].name} fits, but is matched to ${c[0].matchedTo}`;
+      return c[0] ? `${c[0].name} fits another tail just as well` : 'Several heads fit just as well';
+    }
+    case 'phases_unclear':
+      return c.length > 1 ? `${orList(c.map((x) => x.name))}; which phase is which is not clear` : 'Which phase is which is not clear';
+    case 'conflict':
+      return "Its head is in someone else's confirmed result";
+    case 'no_head':
+      return o.rejected ? 'Marked not right: check the clamps, run again' : 'No head carries the same current';
+    default:
+      return null;
+  }
+}
