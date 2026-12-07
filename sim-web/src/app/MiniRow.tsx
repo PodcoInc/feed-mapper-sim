@@ -21,7 +21,7 @@ const MAX_FORK = 3;
  * three, then "+n"), with whom a candidate is matched to. Phases unclear with one head: one orange
  * dashed line. The state's round badge sits in the middle (the map's LineBadge). No head: its ✕
  * badge by the tail, no line. No reading: a short line with ≈ and its word. An answer that no longer
- * counts is grey. `actions`: inline ✓ / ✕ (Not right asks once more).
+ * counts is still drawn as the run found it, on a dashed card with its tag (newer run, replaced…). `actions`: inline ✓ / ✕ (Not right asks once more).
  */
 export function MiniRow({
   row,
@@ -55,8 +55,9 @@ export function MiniRow({
   const cands: { name: string; to?: string }[] = end
     ? (end.reason_detail?.candidates ?? []).map((c) => ({ name: c.cable_end.name, to: c.matched_to?.name }))
     : row.candidates.map((c) => ({ name: c.name }));
+  // An answer that no longer counts says only that (its tag): the group's title says why.
   const why =
-    status === 'to_confirm' && !gone
+    (status === 'to_confirm' && !gone) || gone
       ? null
       : shortReason({
           status,
@@ -86,12 +87,17 @@ export function MiniRow({
         fork={fork ? cands : []}
         status={status}
         reading={reading}
-        grey={!!gone}
-        badge={gone ?? badgeOf(status, !!reading)}
+        // A run's answer is its own: drawn as the run found it, in its colours, even when a newer run
+        // counts now (a dashed card and its ↻ tag say so). This is for a run's own page only (`end`
+        // given: RunResultsPage). The map and the portal keep the shared rule, a line that no longer
+        // counts is grey with its grey badge (lineStates): do not make one match the other.
+        grey={false}
+        badge={badgeOf(status, !!reading)}
       />
       {/* One line under it: the state (small) and why, the run's time, and the two answers as icons. */}
       <div className="mt-1 flex min-h-8 items-center gap-1.5">
-        {gone ? <GoneChip k={gone} className="!px-2 !py-0 text-[11px]" /> : <StatusChip status={status} className="!px-2 !py-0 text-[11px]" />}
+        <StatusChip status={status} className="!px-2 !py-0 text-[11px]" />
+        {gone && <GoneChip k={gone} className="!px-2 !py-0 text-[11px]" />}
         <span className="min-w-0 flex-1 truncate text-[12px] text-gray-600 dark:text-gray-300">{why}</span>
         {runAt && <span className="shrink-0 text-[11px] text-gray-500 dark:text-gray-400">{runAt}</span>}
         {actions && !gone && (
