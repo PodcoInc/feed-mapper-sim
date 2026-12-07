@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { appApi, type RunSummary } from '../api/app';
 import { sim } from '../api/client';
 import type { Site } from '../api/types';
+import { CopyButton } from '../components/ui/CopyButton';
 import { BlockedBanner } from './Blocked';
 import { DeviceIcon } from './DeviceIcon';
 import { allEnds } from './installed';
@@ -74,6 +75,7 @@ export function SiteHeader({
   // Every cable end once: the site's terminals and its cable ends, matched by side and id.
   const total = allEnds(rec?.terminals ?? [], ends);
   const summary = [
+    state ? `config v${state.config_version}` : null,
     `${total} cable end${total === 1 ? '' : 's'}`,
     `your tails ${mine}`,
     last ? `last run ${shortWhen(last.queued_at)} (${last.user.id === user ? 'you' : who(last.user)})` : last === null ? 'no run yet' : null,
@@ -100,7 +102,13 @@ export function SiteHeader({
           </Link>
         )}
       </div>
-      {!title && <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{summary}</div>}
+      {/* The id line, as on the portal's and the simulator's header: the site's id (copy), its config, its ends. */}
+      {!title && (
+        <div className="mt-0.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          <span className="font-mono">{site}</span>
+          <CopyButton text={site} label="Copy the site's id" className="-my-1 !h-5 !w-5 align-middle" /> · {summary}
+        </div>
+      )}
       {/* The site's devices: how many are online (amber with some offline, red with none), how many
           watched; the whole line opens the Devices page. */}
       {!title && devs.length > 0 && (

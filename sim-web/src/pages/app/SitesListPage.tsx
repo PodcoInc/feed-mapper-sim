@@ -5,7 +5,8 @@ import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
 import { endKey, notInstalled } from '../../app/installed';
 import { toSettle, who } from '../../app/results';
-import { STATUS, STATUS_ORDER, StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
+import { statusOfEnd, type Status } from '../../app/StatusChip';
+import { StatusSummary } from '../../app/StatusSummary';
 import { useAppUser } from '../../app/UserBar';
 import { Card, ErrorBanner, Spinner } from '../../components/ui';
 
@@ -179,14 +180,9 @@ function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Stand
             : endsOut
               ? `Install ${endsOut} cable end${endsOut === 1 ? '' : 's'}, then run mapping`
               : NOTHING;
-  const mapped = (counts.get('matched') ?? 0) + (counts.get('not_connected') ?? 0);
   // Drawn only when what is installed is known (devices read, and the site's standing or no device):
   // never a site drawn as not installed, or its Next, from a guess.
   const known = devs != null && installed != null;
-  const parts = [
-    ...STATUS_ORDER.filter((k) => counts.get(k)).map((k) => ({ k, n: counts.get(k)!, color: STATUS[k].color })),
-    ...(tailsOut ? [{ k: 'out' as const, n: tailsOut, color: '' }] : []),
-  ];
   return (
     <Link
       to={`/app/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site.external_id)}`}
@@ -215,36 +211,9 @@ function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Stand
         {st && st.queued > 0 && ` · ${st.queued} run${st.queued === 1 ? '' : 's'} queued`}
       </div>
       {known && total > 0 && (
-        <>
-          {/* As the map's summary says it: settled (matched, or confirmed not connected) of all tails. */}
-          <div className="mt-2.5 flex items-baseline gap-1.5">
-            <b className="text-xl font-bold tracking-tight text-gray-900 dark:text-white">
-              {mapped} / {total}
-            </b>
-            <span className="text-sm text-gray-600 dark:text-gray-300">mapped</span>
-          </div>
-          {/* A segment per status, as wide as its count; not installed solid grey. */}
-          <div className="mt-1.5 flex h-2 gap-0.5" aria-hidden>
-            {parts.map((p) => (
-              <i
-                key={p.k}
-                className={['block min-w-1 rounded-full', p.k === 'out' ? 'bg-gray-200 dark:bg-gray-700' : ''].join(' ')}
-                style={{ flexGrow: p.n, flexBasis: 0, ...(p.color ? { background: p.color } : {}) }}
-              />
-            ))}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1">
-            {STATUS_ORDER.filter((k) => counts.get(k)).map((k) => (
-              <StatusChip key={k} status={k} detail={<b className="font-bold">{counts.get(k)}</b>} className="!px-2 text-[11px]" />
-            ))}
-            {tailsOut > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-gray-200 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-gray-700 dark:bg-gray-700 dark:text-gray-200">
-                <span className="size-2.5 rounded-full border-2 border-current" aria-hidden />
-                Not installed <span className="font-normal">· <b className="font-bold">{tailsOut}</b></span>
-              </span>
-            )}
-          </div>
-        </>
+        <div className="mt-2.5">
+          <StatusSummary counts={{ ...Object.fromEntries(counts), not_installed: tailsOut }} size="sm" />
+        </div>
       )}
       {known && next && (
         // The card is the link; this row says where it leads.
