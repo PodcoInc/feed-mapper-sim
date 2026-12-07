@@ -41,6 +41,8 @@ type User struct {
 }
 
 type token struct {
+	// value: empty while a saved auto_renew user waits for their first
+	// token after a restart (pending): no token to use yet.
 	value     string
 	expiresAt time.Time
 	autoRenew bool
@@ -95,6 +97,11 @@ func Open(st *state.Dir, client *mapper.Client, hub *trace.Hub, log zerolog.Logg
 	for i := range list {
 		user := list[i]
 		u.users[user.ID] = &user
+		// Tokens live in memory only: a saved auto_renew user gets a new one
+		// from RenewLoop's first pass (and is retried until mapper-server answers).
+		if user.AutoRenew {
+			u.tokens[user.ID] = &token{autoRenew: true}
+		}
 	}
 	return u, nil
 }
@@ -110,7 +117,8 @@ func (s *Store) saveLocked() error {
 
 func (s *Store) viewLocked(u *User) View {
 	v := View{User: *u}
-	if t, ok := s.tokens[u.ID]; ok {
+	if t, ok := s.tokens[u.ID]; ok && (t.value != "" || t.renewErr != "") {
+		// Pending: no token yet; after a failed try, only why (with no expiry).
 		v.Token = &TokenView{ExpiresAt: t.expiresAt, AutoRenew: t.autoRenew, RenewError: t.renewErr}
 	}
 	return v
@@ -144,7 +152,7 @@ func (s *Store) Token(id string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tokens[id]
-	if !ok {
+	if !ok || t.value == "" {
 		return "", false
 	}
 	return t.value, true
@@ -234,9 +242,10 @@ func (s *Store) Delete(id string) error {
 	return s.saveLocked()
 }
 
-// RenewLoop renews tokens with auto_renew on when less than RenewBefore is
-// left, until ctx ends.
+// RenewLoop gets saved auto_renew users a token at start, then renews tokens
+// with auto_renew on when less than RenewBefore is left, until ctx ends.
 func (s *Store) RenewLoop(ctx context.Context) {
+	s.renewDue(ctx)
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for {
@@ -245,35 +254,54 @@ func (s *Store) RenewLoop(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		var list []User
-		s.mu.Lock()
-		for id, t := range s.tokens {
-			if t.autoRenew && time.Until(t.expiresAt) < RenewBefore && time.Since(t.renewFailed) > 30*time.Second {
-				if u, ok := s.users[id]; ok {
-					list = append(list, *u)
-				}
+		s.renewDue(ctx)
+	}
+}
+
+// renewDue is one pass: every auto_renew token due (a pending one always is),
+// unless its last try failed less than 30 s ago. No network call under s.mu.
+func (s *Store) renewDue(ctx context.Context) {
+	var list []User
+	s.mu.Lock()
+	for id, t := range s.tokens {
+		if t.autoRenew && time.Until(t.expiresAt) < RenewBefore && time.Since(t.renewFailed) > 30*time.Second {
+			if u, ok := s.users[id]; ok {
+				list = append(list, *u)
 			}
 		}
-		s.mu.Unlock()
-		for _, d := range list {
-			rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			t, err := s.issue(rctx, d)
-			cancel()
-			if err != nil {
-				s.log.Warn().Err(err).Str("user", d.ID).Msg("token renewal")
-				s.mu.Lock()
-				if cur, ok := s.tokens[d.ID]; ok {
-					cur.renewFailed = time.Now()
-					cur.renewErr = "renewing failed: trying again (" + err.Error() + ")"
+	}
+	s.mu.Unlock()
+	for _, d := range list {
+		rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		t, err := s.issue(rctx, d)
+		cancel()
+		s.mu.Lock()
+		cur, ok := s.tokens[d.ID]
+		first := ok && cur.value == ""
+		if err != nil {
+			if ok {
+				cur.renewFailed = time.Now()
+				what := "renewing failed"
+				if first {
+					what = "getting a token at start failed"
 				}
-				s.mu.Unlock()
-				continue
-			}
-			s.mu.Lock()
-			if cur, ok := s.tokens[d.ID]; ok && cur.autoRenew {
-				s.tokens[d.ID] = t
+				cur.renewErr = what + ": trying again (" + err.Error() + ")"
 			}
 			s.mu.Unlock()
+			if first {
+				s.log.Warn().Err(err).Str("user", d.ID).Msg("token at start")
+			} else {
+				s.log.Warn().Err(err).Str("user", d.ID).Msg("token renewal")
+			}
+			continue
+		}
+		// Dropped, deleted or replaced by hand meanwhile: leave it as it is.
+		if ok && cur.autoRenew {
+			s.tokens[d.ID] = t
+		}
+		s.mu.Unlock()
+		if first {
+			s.log.Info().Str("user", d.ID).Time("expires_at", t.expiresAt).Msg("token at start")
 		}
 	}
 }
