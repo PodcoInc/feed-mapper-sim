@@ -46,7 +46,7 @@ var lines = []line{
 	{"i6", "S3-F1", 1, 9606, 1, []string{"CB-6A", "CB-6B"}, []string{"DB-6"}, nil},        // ≈ cannot tell
 	{"i7", "Feeder", 4, 9707, 1, []string{"CB-7"}, []string{"DB-7"}, nil},                 // ↻ newer run
 	{"i8", "Feeder", 5, 9808, 1, []string{"CB-8"}, []string{"DB-8A", "DB-8B"}, nil},       // ⇄ replaced
-	{"i9", "Feeder", 6, 9909, 1, []string{"CB-9"}, []string{"DB-9"}, nil},                 // ⌫ cleared
+	{"i9", "Feeder", 6, 9909, 1, []string{"CB-9"}, []string{"DB-9"}, nil},                 // ✓ matched (no Clear sample: the portal does not offer Clear for now)
 	{"i10", "Feeder", 7, 10010, 1, []string{"CB-10"}, []string{"DB-10"}, nil},             // ✕ not right
 	{"i11", "Feeder", 8, 10111, 1, []string{"CB-11"}, nil, nil},                           // a head with no tail
 	{"i12", "S4-LONE", 1, 10212, 1, nil, []string{"DB-12"}, nil},                          // a tail with no head
@@ -124,14 +124,14 @@ func siteBody(site string) map[string]any {
 	return map[string]any{"external_id": site, "name": "QA Fixture", "instances": inst, "terminals": terms}
 }
 
-// step is one thing a person does in the app (or the portal's Clear).
+// step is one thing a person does in the app.
 type step struct {
 	who, tail, do string
 	note          string
 }
 
-// The story, in order. do: run | confirm | reject | replace | clear (the last four act on the
-// tail's latest run).
+// The story, in order. do: run | confirm | reject | replace (the last three act on the tail's
+// latest run).
 var story = []step{
 	{who: "qa-fx-1", tail: "DB-1", do: "run"},
 	{who: "qa-fx-1", tail: "DB-1", do: "confirm"},
@@ -152,7 +152,6 @@ var story = []step{
 	{who: "qa-fx-8", tail: "DB-8B", do: "replace", note: "QA fixture: DB-8B takes CB-8 over from DB-8A"},
 	{who: "qa-fx-8", tail: "DB-9", do: "run"},
 	{who: "qa-fx-8", tail: "DB-9", do: "confirm"},
-	{who: "qa-fx-8", tail: "DB-9", do: "clear", note: "QA fixture: cleared in Feed Portal"},
 	{who: "qa-fx-2", tail: "DB-10", do: "run"},
 	{who: "qa-fx-2", tail: "DB-10", do: "reject", note: "QA fixture: not right"},
 	{who: "qa-fx-6", tail: "DB-12", do: "run"},
@@ -171,11 +170,11 @@ func installer(tail string) string {
 	return headInstaller
 }
 
-// want is how each tail must read on the Results board once the story is told. A replaced,
-// cleared or rejected result leaves the board on the run's own answer, with the flag beside it.
+// want is how each tail must read on the Results board once the story is told. A replaced or
+// rejected result leaves the board on the run's own answer, with the flag beside it.
 type want struct {
 	status, reason, matched string
-	flag                    string // "", replaced, cleared, rejected
+	flag                    string // "", replaced, rejected
 }
 
 var wants = map[string]want{
@@ -189,7 +188,7 @@ var wants = map[string]want{
 	"DB-7":  {status: "matched", matched: "CB-7"},
 	"DB-8A": {status: "conflict", matched: "CB-8", flag: "replaced"},
 	"DB-8B": {status: "matched", matched: "CB-8"},
-	"DB-9":  {status: "suggested", matched: "CB-9", flag: "cleared"},
+	"DB-9":  {status: "matched", matched: "CB-9"},
 	"DB-10": {status: "no_match", flag: "rejected"},
 	"DB-12": {status: "no_match"},
 }

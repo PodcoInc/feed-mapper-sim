@@ -275,8 +275,6 @@ func (f *fixture) tell() error {
 			}
 		case "replace":
 			err = f.replace(label, s)
-		case "clear":
-			err = f.clear(label, s)
 		default:
 			err = fmt.Errorf("unknown step %q", s.do)
 		}
@@ -366,24 +364,6 @@ func (f *fixture) replace(label string, s step) error {
 		return err
 	}
 	f.logf("%s: %s now holds %s, %d result(s) replaced", label, s.tail, d.MatchedEnd.ExternalID, len(ids))
-	return nil
-}
-
-// clear is Feed Portal's Clear of the tail's confirmed result (admin key).
-func (f *fixture) clear(label string, s step) error {
-	var d detail
-	if err := f.call("GET", f.app(s.who, "domains/"+f.site+"/results/"+f.ids[s.tail]), nil, nil, &d); err != nil {
-		return err
-	}
-	if d.Confirmed == nil {
-		return errors.New("nothing confirmed to clear")
-	}
-	p := person(s.who)
-	body := map[string]any{"result_id": d.Confirmed.ID, "note": s.note, "user": map[string]any{"id": p.ID, "name": p.Name}}
-	if err := f.call("POST", f.mapper+"/api/v1/admin/domains/"+f.site+"/results/"+f.ids[s.tail]+"/clear", f.admin(), body, nil); err != nil {
-		return err
-	}
-	f.logf("%s: cleared in the portal", label)
 	return nil
 }
 
