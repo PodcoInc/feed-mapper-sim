@@ -1,3 +1,4 @@
+import { ColTitle } from '../components/ui/rules';
 import type { CableEnd, DeviceView, Issue } from '../api/app';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
@@ -271,16 +272,14 @@ export function OwnerTag({ end, user }: { end?: Pick<CableEnd, 'side' | 'user'>;
 /** Above a board's column: "Heads" or "Tails", and that its cards show each channel's current. */
 export function ColumnTitle({ children }: { children: string }) {
   return (
-    <div className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
-      {children} <span className="font-normal tracking-normal normal-case" title="Each channel's current now, as its device last reported it (a run's own currents are in its sheet)">· current now</span>
-    </div>
+    <ColTitle main={children} sub="current now" subTitle="Each channel's current now, as its device last reported it (a run's own currents are in its sheet)" className="mb-2" />
   );
 }
 
 /**
  * A cable end in a line of text (a run's card): its name in a small tag shaped as its card is, a head
  * square with a blue stripe on the left, a tail round with an orange stripe on the right. `unsure`:
- * a dashed outline (the heads a run could not choose between).
+ * a grey edge (the heads a run could not choose between; no dashes, rule 7).
  */
 export function EndPill({ side, name, unsure = false }: { side: 'head' | 'tail'; name: string; unsure?: boolean }) {
   return (
@@ -290,7 +289,7 @@ export function EndPill({ side, name, unsure = false }: { side: 'head' | 'tail';
         side === 'head'
           ? 'rounded border border-l-[3px] border-brand-500 bg-brand-500/10'
           : 'rounded-full border border-r-[3px] border-warning-500 bg-warning-500/10',
-        unsure ? '!border-dashed' : '',
+        unsure ? '!border-gray-400 !bg-gray-50 dark:!border-gray-500 dark:!bg-gray-800' : '',
       ].join(' ')}
     >
       {side === 'head' ? <HeadIcon /> : <TailIcon />}

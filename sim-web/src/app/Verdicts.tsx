@@ -1,7 +1,8 @@
+import { SimCounts, SimScore } from '../pages/site/SimScore';
 import { useEffect, useState } from 'react';
 import { errorText, sim } from '../api/client';
 import type { EndVerdict, RunVerdict, VerdictKind } from '../api/types';
-import { Badge, Card, ErrorBanner, Spinner, type Tone } from '../components/ui';
+import { Card, ErrorBanner, Spinner, type Tone } from '../components/ui';
 import { ExpectedChip, expectedDetail, expectedKey } from './expected';
 
 export const VERDICTS: VerdictKind[] = ['wrong', 'missed', 'undecided', 'unexpected', 'correct', 'unknown'];
@@ -47,13 +48,9 @@ export const TONE_TEXT: Record<Tone, string> = {
   violet: 'text-violet-600 dark:text-violet-400',
 };
 
+/** One verdict as the simulator's own score (rule 8): the violet SIM pill (pages/site/SimScore). */
 export function VerdictBadge({ v }: { v: VerdictKind }) {
-  return (
-    <Badge tone={verdictTone(v)} className={v === 'wrong' ? 'font-bold ring-2 ring-error-500' : ''}>
-      {v === 'wrong' ? '✖ ' : ''}
-      {VERDICT[v].label}
-    </Badge>
-  );
+  return <SimScore k={v} />;
 }
 
 /** Non-zero counts in one line, wrong answers first, word then number: "Wrong answer 1 · Correct 3". */
@@ -63,19 +60,10 @@ export function verdictLine(counts: Partial<Record<VerdictKind, number>>): strin
     .join(' · ');
 }
 
-/** Non-zero counts as badges; wrong answers first. */
+/** Non-zero counts as the simulator's own score pills (rule 8), worst first. */
 export function VerdictCounts({ counts }: { counts: Partial<Record<VerdictKind, number>> }) {
-  const shown = VERDICTS.filter((k) => (counts[k] ?? 0) > 0);
-  if (shown.length === 0) return <span className="text-xs text-gray-500">no tail ends</span>;
-  return (
-    <span className="inline-flex flex-wrap gap-1">
-      {shown.map((k) => (
-        <Badge key={k} tone={verdictTone(k)} className={k === 'wrong' ? 'font-bold ring-2 ring-error-500' : ''}>
-          {VERDICT[k].label} {counts[k]}
-        </Badge>
-      ))}
-    </span>
-  );
+  if (!VERDICTS.some((k) => (counts[k] ?? 0) > 0)) return <span className="text-xs text-gray-500">no tail ends</span>;
+  return <SimCounts counts={counts} />;
 }
 
 const pairs = (p?: [number, number][]) => (p && p.length ? p.map(([h, t]) => `${h}→${t}`).join(', ') : '');

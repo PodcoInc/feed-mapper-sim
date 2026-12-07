@@ -296,9 +296,9 @@ export function TailCard({
       onKeyDown={(ev) => ev.key === 'Enter' && openPage()}
       className={[
         'cursor-pointer rounded-2xl border border-l-4 px-3 py-2.5 shadow-sm hover:shadow-md',
-        // No longer counts: a dashed grey card on a light grey, in normal ink; its chip says where it
+        // No longer counts: a grey card (solid edge) on a light grey, in normal ink; its chip says where it
         // went. Settled counts: white, with its status's stripe.
-        gone ? 'border-dashed border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800',
+        gone ? 'border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800',
       ].join(' ')}
       style={{ borderLeftColor: gone ? 'var(--color-gray-400)' : stripe }}
     >
@@ -377,7 +377,7 @@ export function TailCard({
               onClick={() => setPick(c.cable_end.id)}
               className={[
                 'flex-1 cursor-pointer rounded-lg border-[1.5px] px-2 py-1.5 text-center text-xs',
-                pick === c.cable_end.id ? 'border-warning-500 bg-warning-500/10' : 'border-dashed border-warning-400',
+                pick === c.cable_end.id ? 'border-warning-500 bg-warning-500/10' : 'border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800',
               ].join(' ')}
             >
               <b className="text-[13px]">{c.cable_end.name}</b>
@@ -582,7 +582,7 @@ function PhasePicker({ pairs, onChange }: { pairs: number[][]; onChange: (p: num
  * The list's small drawing: the head (or each head it could not tell apart, or "no head") and the
  * tail as cable ends, a dot per channel, and a line per channel in its colour, in the state's shape,
  * with the state's badge in the middle (a dotted grey stub for no head). `gone`: no longer counts, the ends
- * drawn as dashed grey cards.
+ * drawn as grey cards (solid edge, rule 7).
  */
 function MiniWiring({
   heads,
@@ -617,14 +617,14 @@ function MiniWiring({
       {heads.length ? (
         <div className={['flex max-w-[45%] min-w-16 flex-col', many ? 'gap-1' : ''].join(' ')}>
           {heads.map((h) => (
-            <div key={h} className={`py-0.5 ${box('head')} ${many ? '!border-dashed' : 'flex-1'}`}>
+            <div key={h} className={`py-0.5 ${box('head')} ${many ? '' : 'flex-1'}`}>
               <div className="truncate px-2 text-xs font-bold">{h}</div>
               {!many && dots()}
             </div>
           ))}
         </div>
       ) : (
-        <div className="min-w-16 rounded-md border-[1.5px] border-dashed border-gray-300 px-2 py-1 text-xs font-bold text-gray-500 dark:border-gray-600 dark:text-gray-400">no head</div>
+        <div className="min-w-16 rounded-md border-[1.5px] border-gray-300 bg-gray-50 dark:bg-gray-800 px-2 py-1 text-xs font-bold text-gray-500 dark:border-gray-600 dark:text-gray-400">no head</div>
       )}
       <div className="relative flex min-w-10 flex-1 flex-col justify-center gap-1 px-0.5">
         {many ? (
@@ -658,11 +658,11 @@ function MiniWiring({
   );
 }
 
-/** A cable end of a pair that no longer counts: its shape and stripe, dashed, on a light grey. */
+/** A cable end of a pair that no longer counts: its shape and stripe, a grey edge, on a light grey. */
 const goneBox = (side: 'head' | 'tail') =>
   side === 'head'
-    ? 'rounded-md border-[1.5px] border-l-[6px] border-dashed border-gray-300 border-l-brand-500 bg-gray-50 dark:border-gray-600 dark:border-l-brand-500 dark:bg-gray-800'
-    : 'rounded-2xl border-[1.5px] border-r-[6px] border-dashed border-gray-300 border-r-warning-500 bg-gray-50 dark:border-gray-600 dark:border-r-warning-500 dark:bg-gray-800';
+    ? 'rounded-md border-[1.5px] border-l-[6px] border-gray-300 border-l-brand-500 bg-gray-50 dark:border-gray-600 dark:border-l-brand-500 dark:bg-gray-800'
+    : 'rounded-2xl border-[1.5px] border-r-[6px] border-gray-300 border-r-warning-500 bg-gray-50 dark:border-gray-600 dark:border-r-warning-500 dark:bg-gray-800';
 
 /** Head channel i goes with tail channel i, in channel order: the starting point to adjust. */
 function defaultPairs(ends: CableEnd[], head: string, tail: string): number[][] | null {
@@ -707,7 +707,7 @@ export function Wiring({
    * one badge in their middle. Without it (matching phases: a tool, not a state): no badge.
    */
   line?: LineLook;
-  /** No longer counts: head and tail drawn as dashed grey cards. */
+  /** No longer counts: head and tail drawn as grey cards. */
   gone?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -840,7 +840,7 @@ export function Wiring({
           {headChs.map((h) => row('h', h, amps.head[h], editable ? () => setSel(sel === h ? null : h) : undefined, sel === h))}
         </div>
       ) : (
-        <div data-ch="none" className="min-w-0 self-stretch rounded-md border-[1.5px] border-dashed border-gray-300 px-2 py-1 text-[13px] font-bold text-gray-400 dark:border-gray-600">
+        <div data-ch="none" className="min-w-0 self-stretch rounded-md border-[1.5px] border-gray-300 bg-gray-50 dark:bg-gray-800 px-2 py-1 text-[13px] font-bold text-gray-400 dark:border-gray-600">
           no head
         </div>
       )}

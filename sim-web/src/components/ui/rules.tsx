@@ -130,3 +130,41 @@ export function ConnLabel({ online, state, problem = false, className = '' }: { 
 function StateTag({ children }: { children: ReactNode }) {
   return <span className="rounded-full bg-gray-100 px-2 py-px text-[11px] font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-300">{children}</span>;
 }
+
+/**
+ * A board's column title (rule 9): the column in small capitals, what it shows in plain words:
+ * "HEADS · current now".
+ */
+export function ColTitle({ main, sub, subTitle, className = '' }: { main: string; sub?: string; subTitle?: string; className?: string }) {
+  return (
+    <div className={`text-[11px] font-semibold tracking-wide text-gray-500 dark:text-gray-400 ${className}`}>
+      <span className="uppercase">{main}</span>
+      {sub && (
+        <span className="font-normal tracking-normal" title={subTitle}>
+          {' · '}
+          {sub}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "To settle" in one look (rule 10): a tinted brand row, "→ Settle 2 tails ›". The classes for the
+ * row (a Link or, inside a link, a span), and its words.
+ */
+export const settleRowClass =
+  'flex items-center gap-2 rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-[13px] font-semibold text-brand-700 hover:bg-brand-100 dark:border-brand-500/35 dark:bg-brand-500/15 dark:text-brand-300 dark:hover:bg-brand-500/25';
+export function SettleWords({ n }: { n: number }) {
+  return (
+    <>
+      <span aria-hidden>→</span>
+      <span className="min-w-0 flex-1">
+        Settle {n} tail{n === 1 ? '' : 's'}
+      </span>
+      <span className="text-lg leading-none" aria-hidden>
+        ›
+      </span>
+    </>
+  );
+}

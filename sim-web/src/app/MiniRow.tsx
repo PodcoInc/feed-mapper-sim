@@ -21,7 +21,7 @@ const MAX_FORK = 3;
  * three, then "+n"), with whom a candidate is matched to. Phases unclear with one head: one orange
  * dashed line. The state's round badge sits in the middle (the map's LineBadge). No head: its ✕
  * badge by the tail, no line. No reading: a short line with ≈ and its word. An answer that no longer
- * counts is still drawn as the run found it, on a dashed card with its tag (newer run, replaced…). `actions`: inline ✓ / ✕ (Not right asks once more).
+ * counts is still drawn as the run found it, on a grey card with its tag (newer run, replaced…). `actions`: inline ✓ / ✕ (Not right asks once more).
  */
 export function MiniRow({
   row,
@@ -76,7 +76,7 @@ export function MiniRow({
       onKeyDown={(ev) => ev.key === 'Enter' && onOpen()}
       className={[
         'cursor-pointer rounded-xl border px-2.5 py-2',
-        gone ? 'border-dashed border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800' : 'border-gray-200 bg-white hover:border-brand-400 dark:border-gray-700 dark:bg-gray-900',
+        gone ? 'border-[1.5px] border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800' : 'border-gray-200 bg-white hover:border-brand-400 dark:border-gray-700 dark:bg-gray-900',
       ].join(' ')}
     >
       {/* The drawing first, the card's whole width: the names whole, the strands long enough to see. */}
@@ -88,7 +88,7 @@ export function MiniRow({
         status={status}
         reading={reading}
         // A run's answer is its own: drawn as the run found it, in its colours, even when a newer run
-        // counts now (a dashed card and its ↻ tag say so). This is for a run's own page only (`end`
+        // counts now (a grey card and its ↻ tag say so; no dashes, rule 7). This is for a run's own page only (`end`
         // given: RunResultsPage). The map and the portal keep the shared rule, a line that no longer
         // counts is grey with its grey badge (lineStates): do not make one match the other.
         grey={false}

@@ -1,3 +1,4 @@
+import { SettleWords, settleRowClass } from '../../components/ui/rules';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
@@ -329,15 +330,19 @@ function RunCard({
           <div className="font-mono text-[11px] text-gray-400">{runShort(r.id)}</div>
           {going && <div className="text-xs text-brand-600 dark:text-brand-400">{PHASE[r.state] ?? r.state}</div>}
         </div>
-        {mine && waiting > 0 ? (
-          <span className="ml-auto shrink-0 rounded-full bg-warning-500 px-3 py-1 text-xs font-semibold text-white">Settle {waiting} ›</span>
-        ) : (
+        {mine && waiting > 0 ? null : (
           <span title={sum.title} className={['ml-auto flex shrink-0 items-center gap-1.5 text-xs font-semibold', sum.tone].join(' ')}>
             {sum.text}
             <span className="text-base leading-none font-normal text-gray-400">›</span>
           </span>
         )}
       </div>
+      {/* Yours to settle from this run: the one look of "to settle" (rule 10). */}
+      {mine && waiting > 0 && (
+        <span className={`mt-2 ${settleRowClass}`}>
+          <SettleWords n={waiting} />
+        </span>
+      )}
       {r.state === 'failed' && (
         <div className="mt-1 text-xs text-error-600 dark:text-error-400">
           {explainFailure(r.failure_reason, r.failure_detail as Record<string, unknown> | null, deviceOf).title}

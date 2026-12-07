@@ -1,3 +1,4 @@
+import { ColTitle } from '../../components/ui/rules';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { CableEnd } from '../../api/app';
@@ -140,7 +141,7 @@ export default function InstallList() {
           ['Tails', tails],
         ].map(([label, list]) => (
           <div key={label as string} className="min-w-0 space-y-1.5">
-            <div className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">{label as string} · current now</div>
+            <ColTitle main={label as string} sub="current now" />
             {(list as Item[]).map(card)}
           </div>
         ))}

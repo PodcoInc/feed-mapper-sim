@@ -21,7 +21,7 @@ export const wrapName = (name: string) => name.split('-').map((part, i, all) => 
  * with an orange bar on the right, each with its icon. `ports`: its channels in the order their
  * strands leave it, each a dot in its channel's colour on the edge the strands come from (head:
  * right, tail: left), PORT_GAP apart around the middle, so each strand is seen going into its own
- * port. `dashed`: a candidate, not a result. `grey`: an answer that no longer counts.
+ * port. `dashed`: a candidate, not a result (a grey edge, the side's stripe kept: no dashes, rule 7). `grey`: an answer that no longer counts.
  */
 export function EndBox({
   side,
@@ -44,12 +44,11 @@ export function EndBox({
     <div
       title={name}
       // Dashed: the outline only; the side's bar stays solid, as on a result's box.
-      style={{ height: h, ...(dashed ? (side === 'head' ? { borderLeftStyle: 'solid' } : { borderRightStyle: 'solid' }) : {}) }}
+      style={{ height: h }}
       className={[
         'relative flex w-full min-w-0 items-center',
         size === 'lg' ? 'gap-1 pr-1.5 pl-1.5' : 'gap-1 px-1.5',
-        grey ? idleBox(side) : endBox(side),
-        dashed ? 'border-dashed' : '',
+        grey || dashed ? idleBox(side) : endBox(side),
       ].join(' ')}
     >
       {/* The icon, larger on a large box. */}

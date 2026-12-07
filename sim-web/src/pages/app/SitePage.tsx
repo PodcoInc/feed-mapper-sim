@@ -1,3 +1,4 @@
+import { SettleWords, settleRowClass } from '../../components/ui/rules';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { CableEnd, DeviceView, Issue, ResultRow } from '../../api/app';
@@ -256,12 +257,8 @@ export default function SitePage() {
             )}
             {settle.length > 0 && (
               // Yours to settle, across every run: the list (H), one after another from there.
-              <Link
-                to={`${base}/settle`}
-                className="mb-2 flex items-center rounded-xl border-[1.5px] border-warning-400 bg-warning-50 px-3.5 py-2 text-sm font-semibold text-warning-700 hover:bg-warning-100 dark:border-warning-500/60 dark:bg-warning-500/10 dark:text-warning-400"
-              >
-                {settle.length} to settle
-                <span className="ml-auto">Open ›</span>
+              <Link to={`${base}/settle`} className={`mb-2 ${settleRowClass}`}>
+                <SettleWords n={settle.length} />
               </Link>
             )}
             {!runGoing && otherRun && (
