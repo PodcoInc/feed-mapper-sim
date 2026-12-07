@@ -37,6 +37,13 @@ type EndVerdict struct {
 // Judge compares a done run's conclusions with what its records expect.
 func Judge(run *mapper.Run, recs map[string]Record) []EndVerdict {
 	rc := channelsOf(run)
+	// How long the captures were, as the records say (older ones do not).
+	for _, r := range recs {
+		if r.DurationMs > 0 {
+			rc.captureMs = float64(r.DurationMs)
+			break
+		}
+	}
 	out := []EndVerdict{}
 	if run.Result == nil {
 		return out
@@ -139,7 +146,7 @@ func judge(v *EndVerdict) {
 		case v.Outcome == "no_match":
 			v.Verdict, v.Note = Missed, "should match "+ex.Head.Name
 		case v.Outcome == "inconclusive" && ex.Either:
-			v.Verdict, v.Note = Correct, "level loads in the capture: cannot tell is right too; the server: "+reason
+			v.Verdict, v.Note = Correct, "cannot tell is right too ("+eitherWhy(ex)+"); the server: "+reason
 		case v.Outcome == "inconclusive":
 			v.Verdict, v.Note = Undecided, "should match "+ex.Head.Name+"; the server: "+reason
 		default:
@@ -150,7 +157,7 @@ func judge(v *EndVerdict) {
 		case v.Outcome == "no_match":
 			v.Verdict = Correct
 		case v.Outcome == "inconclusive" && ex.Either:
-			v.Verdict, v.Note = Correct, "level loads in the capture: cannot tell is right too; the server: "+reason
+			v.Verdict, v.Note = Correct, "cannot tell is right too ("+eitherWhy(ex)+"); the server: "+reason
 		case matched:
 			v.Verdict, v.Note = Wrong, "should match nothing, matched "+v.MatchedEnd.Name
 		default:
@@ -210,4 +217,12 @@ func Count(ends []EndVerdict) map[string]int {
 		c[e.Verdict]++
 	}
 	return c
+}
+
+// eitherWhy: why cannot tell is right too for an Either expectation, in a few words.
+func eitherWhy(ex Expected) string {
+	if len(ex.MaybeAlike) > 0 {
+		return "the same waveform as on " + few(ex.MaybeAlike) + ", a load that barely changes"
+	}
+	return "level loads in the capture"
 }

@@ -434,6 +434,28 @@ func Alike(a, b *Source, lagUs float64) bool {
 	return math.Min(d, period-d) <= lagUs
 }
 
+// NarrowPct: a random load whose levels lie within this many percent of
+// each other barely changes, however often it changes.
+const NarrowPct = 10
+
+// MaybeAlike: two random loads with the same parameters, apart only by their
+// seeds, whose load barely changes in a capture of captureMs: a new level at
+// most about once in it (slot_ms × 2 ≥ the capture), or a narrow range. Their
+// waveform is the same; only that slow load could tell them apart, so a run
+// may not (or may). Lines that are Alike are not MaybeAlike.
+func MaybeAlike(a, b *Source, captureMs float64) bool {
+	if a == nil || b == nil || a.Load.Kind != "random" || b.Load.Kind != "random" || Same(a, b) {
+		return false
+	}
+	x, y := *a, *b
+	x.Name, y.Name = "", ""
+	x.Load.Seed, y.Load.Seed = 0, 0
+	if fmt.Sprint(x) != fmt.Sprint(y) {
+		return false
+	}
+	return float64(a.Load.SlotMs)*2 >= captureMs || a.Load.MaxPct-a.Load.MinPct <= NarrowPct
+}
+
 // stepsLevel: a steps load whose steps are all at one level (a constant
 // load, in effect).
 func (s *Source) stepsLevel() bool {

@@ -514,9 +514,11 @@ interface Differs {
 
 /**
  * Each tail of the answer key against its portal row: as expected when a match is matched or
- * suggested on the portal on the expected head (and its channel pairs), cannot tell is inconclusive, no head is no match; anything else differs.
- * Why, only where it can be told: settled by a user, run together with a tail on the same line,
- * not tested yet; else said plainly that it differs.
+ * suggested on the portal on the expected head (and its channel pairs), cannot tell is inconclusive, no head is no match,
+ * cannot tell when cannot tell is right too (Either); anything else differs.
+ * Why, only where it can be told: settled by a user, heads it may be alike to, run together with a
+ * tail on the same line (only when the portal says cannot tell, what that causes), not tested yet;
+ * else said plainly that it differs.
  */
 function compareTails(site: Site, r: ResultList): { total: number; same: number; differ: Differs[] } {
   const rows = new Map(r.ends.filter((e) => e.cable_end.side === 'tail').map((e) => [e.cable_end.external_id, e]));
@@ -533,7 +535,12 @@ function compareTails(site: Site, r: ResultList): { total: number; same: number;
     const want = a.expected.pairs?.length ? pairKey(a.expected.pairs) : null;
     const got = row?.channel_pairs?.length ? pairKey(row.channel_pairs) : null;
     const otherPairs = found && !otherHead && want !== null && got !== null && want !== got;
-    const ok = (found && !otherHead && !otherPairs) || (a.expected.kind === 'inconclusive' && st === 'inconclusive') || (a.expected.kind === 'no_match' && st === 'no_match');
+    // Either: cannot tell is right too (level loads, or heads it may be alike to).
+    const ok =
+      (found && !otherHead && !otherPairs) ||
+      (a.expected.kind === 'inconclusive' && st === 'inconclusive') ||
+      (a.expected.kind === 'no_match' && st === 'no_match') ||
+      (!!a.expected.either && st === 'inconclusive');
     if (ok) continue;
     const by = row?.decided_by ? (row.decided_by.name ?? row.decided_by.id) : 'a user';
     const why = otherHead
@@ -546,11 +553,13 @@ function compareTails(site: Site, r: ResultList): { total: number; same: number;
             ? `decided by ${by}`
             : row.how === 'confirmed'
               ? `confirmed by ${by}`
-              : a.with?.length
-                ? `run with ${a.with.join(', ')}: a run cannot tell which tail goes with the head`
-                : st === 'untested'
-                  ? 'not tested yet'
-                  : 'differs from what the simulator expects';
+              : a.expected.maybe_alike?.length
+                ? `may be alike to ${a.expected.maybe_alike.join(', ')}: the same waveform, a load that barely changes`
+                : a.with?.length && st === 'inconclusive'
+                  ? `run with ${a.with.join(', ')}: a run cannot tell which tail goes with the head`
+                  : st === 'untested'
+                    ? 'not tested yet'
+                    : 'differs from what the simulator expects';
     differ.push({ tail: a.terminal, expected: expectedKey(a.expected), portal: row ? statusOfEnd(row.status, row.how, row.reason) : null, why });
   }
   differ.sort((x, y) => x.tail.localeCompare(y.tail, undefined, { numeric: true }));

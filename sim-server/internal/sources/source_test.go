@@ -286,3 +286,55 @@ func TestPhasesAlike(t *testing.T) {
 		t.Fatal("phases with loads of their own: not alike")
 	}
 }
+
+// An LED-like source (DEMO-50): one waveform, a random load that changes every slotMs.
+func led(slotMs int, minPct, maxPct float64) *Source {
+	return mk(Source{Name: "LED", RmsA: 6, Harmonics: []Harmonic{{Order: 3, Pct: 70, PhaseDeg: 180}, {Order: 5, Pct: 40}}, Load: Load{Kind: "random", SlotMs: slotMs, MinPct: minPct, MaxPct: maxPct}})
+}
+
+func TestMaybeAlikeSlowRandom(t *testing.T) {
+	slow := led(3000, 85, 115)
+	a, b := slow.Line(1074, 1), slow.Line(1592, 1)
+	if Alike(a, b, 3.75e6) {
+		t.Fatal("other seeds of a random load are not Alike")
+	}
+	if !MaybeAlike(a, b, 5000) {
+		t.Fatal("a load that changes at most once in a 5 s capture: may be alike")
+	}
+	if MaybeAlike(a, b, 7000) {
+		t.Fatal("a 7 s capture sees more than one change of a 3 s slot")
+	}
+	if MaybeAlike(a, slow.Line(1074, 1), 5000) {
+		t.Fatal("the same line is Same, not MaybeAlike")
+	}
+}
+
+func TestMaybeAlikeFastOrOther(t *testing.T) {
+	fast := led(300, 60, 140)
+	if MaybeAlike(fast.Line(1, 1), fast.Line(2, 1), 5000) {
+		t.Fatal("a load that changes many times, widely, in a capture tells the lines apart")
+	}
+	narrow := led(300, 96, 104)
+	if !MaybeAlike(narrow.Line(1, 1), narrow.Line(2, 1), 5000) {
+		t.Fatal("a narrow range barely changes, however often: may be alike")
+	}
+	other := mk(Source{Name: "LED2", RmsA: 6, Harmonics: []Harmonic{{Order: 3, Pct: 50}}, Load: Load{Kind: "random", SlotMs: 3000, MinPct: 85, MaxPct: 115}})
+	if MaybeAlike(led(3000, 85, 115).Line(1, 1), other.Line(2, 1), 5000) {
+		t.Fatal("another waveform is not alike")
+	}
+}
+
+func TestMaybeAlikeLeavesStepsAlone(t *testing.T) {
+	m := mk(Source{Name: "M", Load: Load{Kind: "steps", PeriodS: 10, Steps: []Step{{0, 100}, {4, 5}}}})
+	for s1 := int64(1); s1 < 30; s1++ {
+		for s2 := s1 + 1; s2 < 30; s2++ {
+			if MaybeAlike(m.Line(s1, 1), m.Line(s2, 1), 5000) {
+				t.Fatal("steps loads: only Alike decides")
+			}
+		}
+	}
+	c := mk(Source{Name: "C", Load: Load{Kind: "constant"}})
+	if MaybeAlike(c.Line(1, 1), c.Line(2, 1), 5000) {
+		t.Fatal("constant loads are Same, not MaybeAlike")
+	}
+}
