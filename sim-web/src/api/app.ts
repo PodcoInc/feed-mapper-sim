@@ -185,10 +185,34 @@ export interface RunPair {
   head: EndInfo;
   tail: EndInfo;
   channel_map: ChannelPair[];
+  /** Mean r over the channel map: how a run ranks the heads of a tail. */
   score: number;
   passed: boolean;
   matched: boolean;
   channel_margin?: number | null;
+}
+
+/** One channel's waveform over a window: every sample, or min/max per bucket. */
+export type Wave =
+  | { mode: 'raw'; t_ms: number[]; amps: number[] }
+  | { mode: 'min_max'; bucket_ms: number; t_ms: number[]; min: number[]; max: number[] };
+
+/** GET …/runs/{run}/tails/{tail}/overlay?head=: a compared pair's channels, lined up as the run did. */
+export interface Overlay {
+  run_id: string;
+  head_end_id: string;
+  tail_end_id: string;
+  period_ms: number;
+  from_ms: number;
+  to_ms: number;
+  channels: {
+    head: { device_id: string; channel: number };
+    tail: { device_id: string; channel: number };
+    same_line: boolean | null;
+    /** Both on the head's time axis, in amps (not scaled to each other). */
+    head_wave: Wave;
+    tail_wave: Wave;
+  }[];
 }
 
 /**
@@ -197,7 +221,7 @@ export interface RunPair {
  */
 export interface RunView extends RunSummary {
   result: { ends: EndResult[]; pairs?: RunPair[]; detail?: { channels?: RunChannelReading[] } | null } | null;
-  thresholds?: { rms_ratio_max?: number; min_amps?: number } | null;
+  thresholds?: { rms_ratio_max?: number; min_amps?: number; margin_min?: number } | null;
 }
 
 export interface ChannelRef {
@@ -429,6 +453,8 @@ export function appApi(user: string) {
       call<RunView>('POST', `${dom(site)}/runs`, { request_id: crypto.randomUUID(), tail_device_ids: tails }),
     cancelQueued: (site: string, runId: string) => call<RunView>('POST', `${dom(site)}/runs/${encodeURIComponent(runId)}/cancel-queued`),
     run: (site: string, runId: string) => call<RunView>('GET', `${dom(site)}/runs/${encodeURIComponent(runId)}`),
+    overlay: (site: string, runId: string, tail: string, head: string) =>
+      call<Overlay>('GET', `${dom(site)}/runs/${encodeURIComponent(runId)}/tails/${encodeURIComponent(tail)}/overlay${query({ head })}`),
     runs: (site: string, q: { user?: string; limit?: number; before?: string } = {}) =>
       call<RunSummary[]>('GET', `${dom(site)}/runs${query(q)}`),
     results: (site: string, q: { user?: string } = {}) => call<ResultList>('GET', `${dom(site)}/results${query(q)}`),

@@ -1,0 +1,241 @@
+import { useState, type ReactNode } from 'react';
+import type { EndResult, ResultRow } from '../api/app';
+import { chColor } from './channels';
+import { GoneChip, goneKey, type LineKey } from './lineStates';
+import { boxHeight, EndBox, PORT_GAP, Wires, type WireLabel, type WireLine } from './Wires';
+import { shortReason } from './explain';
+import { STATUS, StatusChip, statusOfEnd, statusOfOutcome, type Status } from './StatusChip';
+
+const NO_READING: Record<string, string> = {
+  no_current: 'no current',
+  clipped: "above the CT's range",
+  capture_missing: 'recording missing',
+};
+/** At most this many candidate heads are drawn; the rest say "+n". */
+const MAX_FORK = 3;
+
+/**
+ * One tail in a list, drawn small: head box ─ strands ─ tail box (the map's looks), from the run's data when `end`
+ * is given (else from the results row). A cable: one strand per channel pair, crossing as the
+ * channel map says (one strand for one phase). Cannot tell: a dashed fork to each candidate (up to
+ * three, then "+n"), with whom a candidate is matched to. Phases unclear with one head: one orange
+ * dashed line. The state's round badge sits in the middle (the map's LineBadge). No head: its ✕
+ * badge by the tail, no line. No reading: a short line with ≈ and its word. An answer that no longer
+ * counts is still drawn as the run found it, on a dashed card with its tag (newer run, replaced…). `actions`: inline ✓ / ✕ (Not right asks once more).
+ */
+export function MiniRow({
+  row,
+  end,
+  runAt,
+  status: given,
+  onOpen,
+  actions,
+}: {
+  row: ResultRow;
+  end?: EndResult;
+  runAt?: string;
+  /** The chip's status when the caller knows better (e.g. same as confirmed). */
+  status?: Status;
+  onOpen: () => void;
+  actions?: { busy: boolean; onConfirm: () => void; onReject: () => void };
+}) {
+  const [rejecting, setRejecting] = useState(false);
+  const gone = end ? goneKey(end.standing) : null;
+  const settledHere = end?.standing === 'confirmed' || end?.standing === 'decided';
+  const status: Status =
+    given ?? (end && !settledHere ? (row.status === 'conflict' && end.standing === 'waiting' ? 'conflict' : statusOfOutcome(end.outcome, end.reason)) : statusOfEnd(row.status, row.how, row.reason));
+  const reading = end?.reason && NO_READING[end.reason] ? NO_READING[end.reason] : !end && row.reason && NO_READING[row.reason] ? NO_READING[row.reason] : null;
+
+  // What to draw: a cable (head + channel pairs), candidate heads, or nothing.
+  const head = end && !settledHere ? (end.outcome === 'matched' ? end.matched_end : null) : row.matched_end;
+  const pairs: number[][] =
+    end && !settledHere && end.channel_map?.length
+      ? end.channel_map.map((p) => [p.head.channel, p.tail.channel])
+      : (row.channel_pairs ?? (head ? [[1, 1]] : []));
+  const cands: { name: string; to?: string }[] = end
+    ? (end.reason_detail?.candidates ?? []).map((c) => ({ name: c.cable_end.name, to: c.matched_to?.name }))
+    : row.candidates.map((c) => ({ name: c.name }));
+  // An answer that no longer counts says only that (its tag): the group's title says why.
+  const why =
+    (status === 'to_confirm' && !gone) || gone
+      ? null
+      : shortReason({
+          status,
+          reading: end?.reason && NO_READING[end.reason] ? end.reason : !end && row.reason && NO_READING[row.reason] ? row.reason : null,
+          candidates: cands.map((c) => ({ name: c.name, matchedTo: c.to })),
+          gone,
+          rejected: row.rejected && !row.how,
+        });
+  const fork = !head && (status === 'cannot_tell' || status === 'phases_unclear') && !reading && cands.length > 0;
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(ev) => ev.key === 'Enter' && onOpen()}
+      className={[
+        'cursor-pointer rounded-xl border px-2.5 py-2',
+        gone ? 'border-dashed border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800' : 'border-gray-200 bg-white hover:border-brand-400 dark:border-gray-700 dark:bg-gray-900',
+      ].join(' ')}
+    >
+      {/* The drawing first, the card's whole width: the names whole, the strands long enough to see. */}
+      <Drawing
+        tail={row.cable_end.name}
+        head={head?.name ?? null}
+        pairs={pairs}
+        fork={fork ? cands : []}
+        status={status}
+        reading={reading}
+        // A run's answer is its own: drawn as the run found it, in its colours, even when a newer run
+        // counts now (a dashed card and its ↻ tag say so). This is for a run's own page only (`end`
+        // given: RunResultsPage). The map and the portal keep the shared rule, a line that no longer
+        // counts is grey with its grey badge (lineStates): do not make one match the other.
+        grey={false}
+        badge={badgeOf(status, !!reading)}
+      />
+      {/* One line under it: the state (small) and why, the run's time, and the two answers as icons. */}
+      <div className="mt-1 flex min-h-8 items-center gap-1.5">
+        <StatusChip status={status} className="!px-2 !py-0 text-[11px]" />
+        {gone && <GoneChip k={gone} className="!px-2 !py-0 text-[11px]" />}
+        <span className="min-w-0 flex-1 truncate text-[12px] text-gray-600 dark:text-gray-300">{why}</span>
+        {runAt && <span className="shrink-0 text-[11px] text-gray-500 dark:text-gray-400">{runAt}</span>}
+        {actions && !gone && (
+          <div className="flex shrink-0 items-center gap-1.5" onClick={(ev) => ev.stopPropagation()}>
+            {rejecting ? (
+              <>
+                <button type="button" onClick={() => setRejecting(false)} className="cursor-pointer px-1 text-[12px] text-gray-500 dark:text-gray-400">
+                  Cancel
+                </button>
+                <button type="button" disabled={actions.busy} onClick={actions.onReject} className="h-8 cursor-pointer rounded-lg border-[1.5px] border-warning-400 bg-warning-50 px-2.5 text-[12px] font-semibold text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+                  Not right? Yes
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  aria-label="Not right"
+                  title="Not right"
+                  disabled={actions.busy}
+                  onClick={() => setRejecting(true)}
+                  className="flex size-8 cursor-pointer items-center justify-center rounded-lg border-[1.5px] border-gray-300 bg-white text-[15px] font-bold text-gray-600 hover:border-gray-400 disabled:text-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                >
+                  ✕
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Confirm ${head?.name ?? ''}`}
+                  title={`Confirm ${head?.name ?? ''}`}
+                  disabled={actions.busy}
+                  onClick={actions.onConfirm}
+                  className="flex size-8 cursor-pointer items-center justify-center rounded-lg bg-brand-600 text-[15px] font-bold text-white hover:bg-brand-700 disabled:bg-brand-300 dark:disabled:bg-brand-500/40"
+                >
+                  ✓
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The state's round badge on the line (as on the map); none for not connected or not tested. */
+function badgeOf(status: Status, reading: boolean): LineKey | null {
+  if (reading) return 'cannot_tell';
+  switch (status) {
+    case 'matched':
+    case 'to_confirm':
+    case 'conflict':
+    case 'cannot_tell':
+    case 'phases_unclear':
+    case 'no_head':
+      return status;
+    default:
+      return null;
+  }
+}
+
+/** head box ─ strands ─ tail box: the ends in the map's looks (HTML), the lines and badge between. */
+function Drawing({
+  tail,
+  head,
+  pairs,
+  fork,
+  status,
+  reading,
+  grey,
+  badge,
+}: {
+  tail: string;
+  head: string | null;
+  pairs: number[][];
+  fork: { name: string; to?: string }[];
+  status: Status;
+  reading: string | null;
+  grey: boolean;
+  /** The state's badge: in the middle of the strands or the fork; for no head, by the tail. */
+  badge: LineKey | null;
+}) {
+  const shown = fork.slice(0, MAX_FORK);
+  const more = fork.length - shown.length;
+  const rows = Math.max(1, shown.length);
+  // Large boxes (the map's looks, a big icon) and their ports, so each strand is seen going in.
+  const hs = head ? [...pairs].sort((a, b) => a[0] - b[0]) : [];
+  const ts = head ? [...pairs].map((p) => p[1]).sort((a, b) => a - b) : [];
+  const boxH = boxHeight('lg', hs.length);
+  const rowH = boxHeight('lg') + 6;
+  const forkH = head ? boxH + (hs.length > 1 ? 22 : 8) : rows * rowH + 4;
+  const H = forkH + (more > 0 ? 14 : 0);
+  // Room above a bundle for its badge: the boxes sit a little lower.
+  const tailY = forkH / 2 + (head && hs.length > 1 ? 7 : 0);
+  const ink = grey ? 'var(--color-gray-400)' : undefined;
+  const lines: WireLine[] = [];
+  const labels: WireLabel[] = [];
+  const badges: { k: LineKey; x?: number; y: number; r?: number }[] = [];
+  const left: { y: number; node: ReactNode; key: string }[] = [];
+  if (head) {
+    // Strands of a cable: the head's channels in order, each from its port to its tail channel's port.
+    const k = hs.length;
+    const y = (i: number) => tailY + (i - (k - 1) / 2) * PORT_GAP;
+    hs.forEach(([h, t], i) => lines.push({ y1: y(i), y2: y(ts.indexOf(t)), color: ink ?? chColor(h), width: 2.6 }));
+    left.push({ key: 'head', y: tailY, node: <EndBox side="head" size="lg" name={head} grey={grey} ports={k > 1 ? hs.map((p) => p[0]) : []} /> });
+  }
+  if (!head)
+    shown.forEach((c, i) => {
+      const y = shown.length === 1 ? tailY : 2 + rowH / 2 + i * rowH;
+      const one = status === 'phases_unclear' && fork.length === 1;
+      lines.push({ y1: y, y2: tailY, color: ink ?? (one ? STATUS.phases_unclear.color : STATUS.cannot_tell.color), dash: '6 4', width: one ? 3 : 2 });
+      left.push({ key: `c-${c.name}`, y, node: <EndBox side="head" size="lg" name={c.name} dashed grey={grey} /> });
+      if (c.to) labels.push({ x: 4, y: y - 10, text: `matched to ${c.to}`, className: 'text-[10px] text-warning-700 dark:text-warning-400' });
+    });
+  if (more > 0) left.push({ key: 'more', y: H - 6, node: <span className="text-[11px] text-gray-500 dark:text-gray-400">+{more} more</span> });
+  if (!head && !shown.length) {
+    if (reading) {
+      lines.push({ x1: 62, y1: tailY, y2: tailY, color: ink ?? STATUS.cannot_tell.color, width: 2.6 });
+      if (badge) badges.push({ k: badge, x: 62, y: tailY, r: 11 });
+      labels.push({ x: 52, y: tailY, anchor: 'end', text: reading, className: grey ? 'text-[12px] text-gray-400' : 'text-[12px] text-warning-700 dark:text-warning-400' });
+    } else if (status === 'not_connected') {
+      labels.push({ x: 96, y: tailY, anchor: 'end', text: 'not connected', className: 'text-[12px] text-gray-600 dark:text-gray-300' });
+    } else if (badge) badges.push({ k: badge, x: 88, y: tailY, r: 11 });
+  }
+  // On a cable or a fork: the badge in the middle, over the lines.
+  // A cable of several strands: above the bundle, so where the phases cross stays in view.
+  if (badge && (head || shown.length > 0)) badges.push({ k: badge, x: 50, y: hs.length > 1 ? tailY - ((hs.length - 1) / 2) * PORT_GAP - 14 : tailY, r: 11 });
+  return (
+    <div className="mt-1.5">
+      <Wires
+        height={H}
+        leftW="35%"
+        rightW="35%"
+        left={left}
+        right={[{ key: 'tail', y: tailY, node: <EndBox side="tail" size="lg" name={tail} grey={grey} ports={hs.length > 1 ? ts : []} /> }]}
+        lines={lines}
+        labels={labels}
+        badges={badges}
+      />
+    </div>
+  );
+}

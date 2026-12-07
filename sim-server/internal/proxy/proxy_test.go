@@ -24,6 +24,7 @@ func TestAllowed(t *testing.T) {
 	yes := []struct{ m, p string }{
 		{"GET", "domains/SITE-1"},
 		{"GET", "domains/SITE-1/runs/abc"},
+		{"GET", "domains/SITE-1/runs/abc/tails/t/overlay"},
 		{"GET", "domains/SITE-1/results/x/history"},
 		{"GET", "domains/SITE-1/results/x/runs"},
 		{"GET", "devices"},
@@ -51,6 +52,8 @@ func TestAllowed(t *testing.T) {
 		{"WS", "domains/S"},
 		{"POST", "devices/x/assignment"},
 		{"GET", "domains/S/runs/r/captures"},
+		{"GET", "domains/S/runs/r/tails/t"},
+		{"POST", "domains/S/runs/r/tails/t/overlay"},
 		{"POST", "domains/S/results/e/clear"},
 	}
 	for _, c := range no {

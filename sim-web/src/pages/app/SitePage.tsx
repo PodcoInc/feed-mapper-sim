@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AppError, type CableEnd, type DeviceView, type Issue, type ResultRow } from '../../api/app';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import type { CableEnd, DeviceView, Issue, ResultRow } from '../../api/app';
 import { ApiError, errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
 import { appBase, runStateLabel, settleRows, who } from '../../app/results';
+import StartSheet, { ordinal } from './StartSheet';
+import { InstallOverlay } from './InstallPage';
+import { BottomBar } from '../../app/BottomBar';
+import { Donut } from '../../app/Donut';
+import { markResultsSeen, resultsSeen } from '../../app/DeviceCard';
 import { useSite } from '../../app/SiteLayout';
-import { appErrorNode } from '../../app/ErrorText';
 import type { Blocked, Conn } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
-import { STATUS, STATUS_ORDER, StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
-import { issueSentence, notReadySentences, startCheck } from '../../app/startCheck';
+import { STATUS, StatusIcon, statusOfEnd, type Status } from '../../app/StatusChip';
+import { issueSentence } from '../../app/startCheck';
 import { BlockedBox } from '../../app/Blocked';
 import { CableEndCard, CableLines, CandidateLines, ColumnTitle, EdgeBadge, fillPairs, linkedChannels, measureBoard } from '../../app/CableEndCard';
-import { goneKeyOfRow, LegendLink, LINE, type LineKey } from '../../app/lineStates';
+import { goneKeyOfRow, LegendLink, type LineKey } from '../../app/lineStates';
 import { TailSheet } from '../../app/TailSheet';
 
 /**
@@ -25,7 +29,6 @@ import { TailSheet } from '../../app/TailSheet';
  */
 export default function SitePage() {
   const { user = '', site = '' } = useParams();
-  const navigate = useNavigate();
   const d = useSite();
   const [siteRec, setSiteRec] = useState<Site | null>(null);
   // The site is not there (deleted, or a wrong address): nothing but that, and the way back.
@@ -33,13 +36,22 @@ export default function SitePage() {
   const [results, setResults] = useState<ResultRow[]>([]);
   // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
   const [error, setError] = useState<ReactNode>(null);
-  const [busy, setBusy] = useState(false);
-  // What the board shows (a filter, from a tile or a chip) and the tail whose sheet is open: in the
+  // What the board shows (a filter: a status chip) and the tail whose sheet is open: in the
   // address, so Back closes the sheet and a link can open either.
   const [params, setParams] = useSearchParams();
   const show = (params.get('show') ?? 'all') as Show;
   const sheetTail = params.get('tail');
   const sheetRun = params.get('run') ?? undefined;
+  // Over the map: Measure (B) and a cable end's install steps, in the address too.
+  const measuring = params.get('measure') === '1';
+  const installing = !!(params.get('end') || params.get('mac'));
+  const setOver = (k: string, v: string | null) =>
+    setParams((p) => {
+      const n = new URLSearchParams(p);
+      for (const x of ['measure', 'end', 'mac', 'tail', 'run']) n.delete(x);
+      if (v) n.set(k, v);
+      return n;
+    });
   const setShow = (k: Show) =>
     setParams((p) => {
       const n = new URLSearchParams(p);
@@ -108,34 +120,36 @@ export default function SitePage() {
     if (state && !runGoing) loadResults();
   }, [state === null, runGoing, loadResults]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Runs ahead of a new one (anyone's, going or waiting), and someone else's going or waiting, in words.
+  const ahead = (state?.active_run ? 1 : 0) + (state?.queue.length ?? 0);
+  const othersActive = state?.active_run && state.active_run.user.id !== user ? state.active_run : null;
+  const othersQueued = (state?.queue ?? []).filter((q) => q.user.id !== user);
+  const otherRun = othersActive
+    ? `${who(othersActive.user)} is measuring now${othersQueued.length ? `, ${othersQueued.length} more waiting` : ''}`
+    : othersQueued.length
+      ? `${who(othersQueued[0].user)}'s run waits to start${othersQueued.length > 1 ? `, ${othersQueued.length - 1} more after it` : ''}`
+      : null;
   const mine = useMemo(() => (state?.devices ?? []).filter((x) => x.side === 'tail' && x.user?.id === user), [state, user]);
   const ends = useMemo(() => board(siteRec, state?.cable_ends ?? []), [siteRec, state]);
-  const missing = ends.filter((e) => !e.end).length;
   // No state to draw (signed out, no server, not read yet): the page shows a box, not the board.
   const boxed = siteRec !== null && (!!d.blocked || (!state && d.conn.kind !== 'not_found'));
-  // Whether the test can start, as the server will check it: before the tap, not after.
-  const check = useMemo(() => startCheck(state, user), [state, user]);
   // Each tail's look on the board (its status, what is drawn, a note), and each head's reading.
   const rowOf = useMemo(() => new Map(results.map((r) => [r.cable_end.external_id, r])), [results]);
   const looks = useMemo(() => new Map(ends.filter((e) => e.side === 'tail').map((e) => [e.id, lookOf(e, rowOf.get(e.id))])), [ends, rowOf]);
   const settle = useMemo(() => settleRows(results, user), [results, user]);
-  const settleIds = new Set(settle.map((r) => r.cable_end.external_id));
-  const outEnds = ends.filter((e) => !e.end);
-  const firstOut = outEnds.find((e) => e.side === 'tail');
-  // The filter chips: how many tails each would show (only those with any).
+  // The site at a glance: every tail (everyone's) by where it stands; a row filters the board.
+  const tailEnds = ends.filter((e) => e.side === 'tail');
+  const kindOf = (e: BoardEnd): Show => {
+    const l = looks.get(e.id);
+    return !e.end ? 'uninstalled' : l?.gone ? 'gone' : (l?.status ?? 'not_tested');
+  };
   const counts = new Map<Show, number>();
-  for (const l of looks.values()) {
-    const k: Show | null = l.gone ?? l.status;
-    if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
-  }
+  for (const e of tailEnds) counts.set(kindOf(e), (counts.get(kindOf(e)) ?? 0) + 1);
   const shows = (e: BoardEnd): boolean => {
-    if (show === 'out') return !e.end;
     if (show === 'all') return true;
     // A filter on tails: the heads stay, so the lines still have their two ends.
     if (e.side === 'head') return !!e.end;
-    if (show === 'settle') return settleIds.has(e.id);
-    const l = looks.get(e.id);
-    return !!l && (l.gone ?? l.status) === show;
+    return kindOf(e) === show;
   };
   // Settle, one tail after another: the next of yours to settle after this one, in the board's order.
   const nextAfter = (id: string | null) => {
@@ -143,20 +157,6 @@ export default function SitePage() {
     return settle.find((r) => r.cable_end.id !== id && r.cable_end.external_id.localeCompare(ext, undefined, { numeric: true }) > 0) ?? null;
   };
   const next = sheetTail ? nextAfter(sheetTail) : null;
-
-  const run = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await d.api.startRun(site, mine.map((x) => x.device_id));
-      d.setRun({ run: r, progress: null });
-      navigate(`${base}/runs/${encodeURIComponent(r.id)}`);
-    } catch (e) {
-      setError(e instanceof AppError && e.body.code === 'not_ready' && e.body.readiness ? notReadySentences(e.body.readiness, state).join(' ') : appErrorNode(e));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   useTokenRenewed(d.reconnect);
   if (gone)
@@ -183,14 +183,15 @@ export default function SitePage() {
       {/* Signed out is said by the banner or the box; this is for the other reasons it closed. */}
       {d.blocked !== 'signed_out' && <ConnProblem conn={d.conn} onReconnect={d.reconnect} />}
 
-      {ownRun && runState !== 'cancelled' && (
+      {/* Your run while it goes (or why it failed); once done, the bottom bar's Results ready says it. */}
+      {ownRun && (runGoing || runState === 'failed') && (
         <Link
           to={`${base}/runs/${encodeURIComponent(ownRun.run.id)}`}
           className="mb-3 flex items-center gap-2 rounded-xl border border-brand-300 bg-brand-50 px-4 py-2.5 text-sm hover:bg-brand-100 dark:border-brand-500/40 dark:bg-brand-500/10 dark:hover:bg-brand-500/20"
         >
           <b>Your run</b>
-          <Badge tone={runState === 'done' ? 'success' : runState === 'failed' ? 'error' : 'brand'}>{runStateLabel(runState ?? '')}</Badge>
-          <span className="ml-auto text-brand-600 dark:text-brand-400">{runState === 'done' ? 'Results →' : 'Open →'}</span>
+          <Badge tone={runState === 'failed' ? 'error' : 'brand'}>{runStateLabel(runState ?? '')}</Badge>
+          <span className="ml-auto text-brand-600 dark:text-brand-400">Open →</span>
         </Link>
       )}
 
@@ -203,7 +204,7 @@ export default function SitePage() {
         </p>
       ) : (
         <>
-          <FilterChips show={show} setShow={setShow} counts={counts} settle={settle.length} out={outEnds.length} all={ends.length} />
+          <SiteSummary show={show} setShow={setShow} counts={counts} total={tailEnds.length} />
         <SiteBoard
           ends={ends.filter(shows)}
           looks={looks}
@@ -215,9 +216,7 @@ export default function SitePage() {
           warnings={state?.warnings ?? []}
           watching={(state?.devices ?? []).filter((x) => x.watched).map((x) => x.device_id)}
           user={user}
-          onOpen={(e) =>
-            navigate(e.end ? `${base}/install?mac=${encodeURIComponent(e.end.device_id)}` : `${base}/install?end=${encodeURIComponent(e.id)}`)
-          }
+          onOpen={(e) => (e.end ? setOver('mac', e.end.device_id) : setOver('end', e.id))}
         />
         </>
       )}
@@ -238,83 +237,51 @@ export default function SitePage() {
           />
         </div>
       )}
-      <div className={['fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900', sheetTail ? 'hidden' : 'app-bar'].join(' ')}>
-        <div className="mx-auto max-w-xl">
-          {(() => {
-            const runLabel = `▶ Run mapping${mine.length ? ` · ${mine.length} tail${mine.length === 1 ? '' : 's'}` : ''}`;
-            const canRun = !!state && !d.blocked && mine.length > 0 && !runGoing && check.blocked.length === 0;
-            const install = firstOut ? () => navigate(`${base}/install?end=${encodeURIComponent(firstOut.id)}`) : null;
-            // The next step is the big button: install your first tail, settle what a run left, or run.
-            const step: 'install' | 'settle' | 'run' = runGoing ? 'run' : mine.length === 0 && install ? 'install' : settle.length > 0 ? 'settle' : 'run';
-            const second = (label: string, onClick: () => void, disabled = false) => (
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={onClick}
-                className="mt-1.5 w-full cursor-pointer rounded-lg py-1 text-center text-sm font-semibold text-brand-600 hover:bg-brand-50 disabled:cursor-default disabled:text-gray-400 dark:text-brand-400 dark:hover:bg-brand-500/10"
+      {measuring && !sheetTail && <StartSheet onClose={() => setOver('measure', null)} />}
+      {installing && !sheetTail && <InstallOverlay />}
+      <BottomBar
+        hidden={!!sheetTail || measuring || installing}
+        top={
+          <>
+            {ownRun && runState === 'done' && !resultsSeen(ownRun.run.id) && (
+              // Your run ended while you were here (or elsewhere on the site): its results, one tap away.
+              <Link
+                to={`${base}/runs/${encodeURIComponent(ownRun.run.id)}`}
+                onClick={() => markResultsSeen(ownRun.run.id)}
+                className="mb-2 flex items-center rounded-xl bg-success-600 px-3.5 py-3 text-base font-semibold text-white hover:bg-success-700"
               >
-                {label}
-              </button>
-            );
-            if (step === 'install')
-              return (
-                <Button className="w-full py-3 text-base" onClick={install!}>
-                  ＋ Install {firstOut!.name}
-                </Button>
-              );
-            if (step === 'settle')
-              return (
-                <>
-                  <Button className="w-full py-3 text-base" onClick={() => openTail(settle[0].cable_end.id)}>
-                    Settle {settle.length} ›
-                  </Button>
-                  {second(`or ▶ run mapping again${mine.length ? ` · ${mine.length} tail${mine.length === 1 ? '' : 's'}` : ''}`, () => void run(), !canRun || busy)}
-                </>
-              );
-            return (
-              <>
-                <Button className="w-full py-3 text-base" disabled={!canRun} loading={busy} onClick={() => void run()}>
-                  {runLabel}
-                </Button>
-                {install && !runGoing && second(`or ＋ install ${firstOut!.name}`, install)}
-              </>
-            );
-          })()}
-          {d.blocked || !state ? (
-            <div className="mt-1.5 text-center text-xs text-gray-500 dark:text-gray-400">
-              {d.blocked === 'signed_out' ? 'Signed out: the test cannot start.' : d.blocked ? 'No server: the test cannot start.' : 'Reading the site…'}
-            </div>
-          ) : !runGoing && mine.length > 0 && check.blocked.length > 0 ? (
-            // What stops the test, named, and what to do.
-            <div className="mt-1.5 space-y-0.5 rounded-lg bg-error-50 px-2.5 py-1.5 text-xs text-error-700 dark:bg-error-500/15 dark:text-error-300">
-              {check.blocked.map((t) => (
-                <p key={t}>{t}</p>
-              ))}
-            </div>
-          ) : (
-            <div className="mt-1.5 text-center text-xs text-gray-500 dark:text-gray-400">
-              {runGoing
-                ? runState === 'queued' && d.state?.active_run
-                  ? `Your run waits for ${who(d.state.active_run.user)}'s run to end.`
-                  : 'Your run is going: open it above.'
-                : mine.length === 0
-                  ? 'Install a tail first: then the test can start.'
-                  : missing
-                    ? `${missing} cable end${missing === 1 ? '' : 's'} without a device. The test can start.`
-                    : 'Every cable end has a device. The test can start.'}
-            </div>
-          )}
-          {!runGoing && mine.length > 0 && check.warnings.length > 0 && (
-            // Worth knowing, but the test can still start.
-            <div className="mt-1.5 space-y-0.5 rounded-lg bg-warning-50 px-2.5 py-1.5 text-xs text-warning-700 dark:bg-warning-500/15 dark:text-warning-400">
-              {check.warnings.slice(0, 2).map((t) => (
-                <p key={t}>{t}</p>
-              ))}
-              {check.warnings.length > 2 && <p>and {check.warnings.length - 2} more</p>}
-            </div>
-          )}
-        </div>
-      </div>
+                ✓ Your run is done
+                <span className="ml-auto">Results ready ›</span>
+              </Link>
+            )}
+            {settle.length > 0 && (
+              // Yours to settle, across every run: the list (H), one after another from there.
+              <Link
+                to={`${base}/settle`}
+                className="mb-2 flex items-center rounded-xl border-[1.5px] border-warning-400 bg-warning-50 px-3.5 py-2 text-sm font-semibold text-warning-700 hover:bg-warning-100 dark:border-warning-500/60 dark:bg-warning-500/10 dark:text-warning-400"
+              >
+                {settle.length} to settle
+                <span className="ml-auto">Open ›</span>
+              </Link>
+            )}
+            {!runGoing && otherRun && (
+              // Someone else measures (or waits to): Measure still works, it queues behind them.
+              <div className="mb-1.5 flex items-center justify-center gap-1.5 text-xs font-medium text-brand-700 dark:text-brand-300">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500" />
+                {otherRun}
+              </div>
+            )}
+          </>
+        }
+        // The two flows, always in the same place: install a device, or measure (again).
+        secondary={{ label: '＋ Install', to: `${base}/install` }}
+        primary={
+          runGoing && ownRun
+            ? { label: runState === 'queued' ? 'Queued ›' : 'Measuring ›', to: `${base}/runs/${encodeURIComponent(ownRun.run.id)}` }
+            : { label: `▶ Measure${mine.length ? ` · ${mine.length}` : ''}${ahead > 0 ? ` · queue ${ordinal(ahead + 1)}` : ''}`, onClick: () => setOver('measure', '1') }
+        }
+        note={mine.length === 0 && !runGoing && state ? 'Install a tail first: then the test can start.' : undefined}
+      />
     </div>
   );
 }
@@ -336,8 +303,8 @@ function board(site: Site | null, cableEnds: CableEnd[]): BoardEnd[] {
   return out.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 }
 
-/** What the board shows: everything, the tails of one state (or to settle), or the cable ends without a device. */
-type Show = 'all' | 'settle' | 'out' | Status | LineKey;
+/** What the board shows: everything, or the tails of one state (cannot tell and phases unclear together: ≈). */
+type Show = 'all' | 'uninstalled' | 'gone' | Status;
 
 /** Why a run could not use an end's recording, in a word or two (a head's chip, a tail's note). */
 const NO_READING: Record<string, string> = { no_current: 'No current', clipped: 'Above CT range', capture_missing: 'No recording' };
@@ -397,51 +364,90 @@ function lookOf(e: BoardEnd, r: ResultRow | undefined): Look {
   }
 }
 
-/**
- * The board's filters, as chips with their words and counts: All, yours to settle, each state that
- * has tails, and the cable ends without a device. One at a time; the chosen one is outlined.
- */
-function FilterChips({
-  show,
-  setShow,
-  counts,
-  settle,
-  out,
-  all,
-}: {
-  show: Show;
-  setShow: (k: Show) => void;
-  counts: Map<Show, number>;
-  settle: number;
-  out: number;
-  all: number;
-}) {
-  const chip = (k: Show, body: ReactNode, title?: string) => (
-    <button
-      key={k}
-      type="button"
-      title={title}
-      aria-pressed={show === k}
-      onClick={() => setShow(show === k && k !== 'all' ? 'all' : k)}
-      className={['cursor-pointer rounded-full', show === k ? 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900' : ''].join(' ')}
-    >
-      {body}
-    </button>
-  );
-  const plain = (text: string, extra = '') => (
-    <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${extra}`}>{text}</span>
-  );
-  const gone: LineKey[] = ['not_right', 'replaced', 'cleared'];
+/** The summary's rows, in order: settled first, then what waits, then what is not measured yet. */
+const ROWS: { k: Show; label: string; color: string; always: boolean }[] = [
+  { k: 'matched', label: STATUS.matched.label, color: STATUS.matched.color, always: true },
+  { k: 'to_confirm', label: STATUS.to_confirm.label, color: STATUS.to_confirm.color, always: true },
+  { k: 'conflict', label: STATUS.conflict.label, color: STATUS.conflict.color, always: true },
+  { k: 'cannot_tell', label: STATUS.cannot_tell.label, color: STATUS.cannot_tell.color, always: true },
+  { k: 'phases_unclear', label: STATUS.phases_unclear.label, color: STATUS.phases_unclear.color, always: true },
+  { k: 'no_head', label: STATUS.no_head.label, color: STATUS.no_head.color, always: true },
+  { k: 'not_connected', label: STATUS.not_connected.label, color: STATUS.not_connected.color, always: false },
+  { k: 'gone', label: 'No longer counts', color: 'var(--color-gray-400)', always: false },
+  { k: 'not_tested', label: STATUS.not_tested.label, color: 'var(--color-gray-300)', always: true },
+  { k: 'uninstalled', label: 'Not installed', color: 'var(--color-gray-200)', always: true },
+];
+
+/** A row's mark, as on the lines' badges: the state's sign on its colour; not installed striped; none of it grey. */
+function RowMark({ k, color, has }: { k: Show; color: string; has: boolean }) {
+  if (k === 'uninstalled')
+    return <span className="inline-block size-4 shrink-0 rounded-full border border-gray-300 bg-[repeating-linear-gradient(45deg,var(--color-gray-300)_0_2px,transparent_2px_5px)] dark:border-gray-600" />;
+  const status = k === 'gone' || k === 'all' ? null : (k as Status);
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-1.5">
-      {chip('all', plain(`All · ${all}`, 'border-gray-300 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200'))}
-      {settle > 0 &&
-        chip('settle', plain(`Yours to settle · ${settle}`, 'border-warning-400 bg-warning-50 font-semibold text-warning-700 dark:border-warning-500/60 dark:bg-warning-500/10 dark:text-warning-300'), 'Your tails a run tested that are not settled yet')}
-      {STATUS_ORDER.filter((k) => counts.get(k)).map((k) => chip(k, <StatusChip status={k} detail={counts.get(k)} />, STATUS[k].label))}
-      {gone.filter((k) => counts.get(k)).map((k) =>
-        chip(k, plain(`${LINE[k].glyph} ${LINE[k].label} · ${counts.get(k)}`, 'border-gray-300 bg-gray-50 text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200'), LINE[k].meaning),
-      )}
-      {out > 0 && chip('out', plain(`Not installed · ${out}`, 'border-dashed border-gray-400 bg-white text-gray-700 dark:bg-gray-800 dark:text-gray-200'), 'Cable ends without a device')}
+    <span
+      className={['inline-flex size-4 shrink-0 items-center justify-center rounded-full', has ? 'text-white' : 'bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-500'].join(' ')}
+      style={has ? { background: color } : undefined}
+    >
+      {status ? <StatusIcon status={status} className="size-2.5" /> : <span className="text-[9px] font-bold">↻</span>}
+    </span>
+  );
+}
+
+/**
+ * The whole site at a glance, everyone's tails: a ring and a row per state with its count (a tap
+ * shows only those on the board; again, all of them), and how many are mapped: settled (matched,
+ * confirmed or decided, and confirmed not connected) of all the site's tails.
+ */
+function SiteSummary({ show, setShow, counts, total }: { show: Show; setShow: (k: Show) => void; counts: Map<Show, number>; total: number }) {
+  const n = (k: Show) => counts.get(k) ?? 0;
+  const mapped = n('matched') + n('not_connected');
+  const rows = ROWS.filter((r) => r.always || n(r.k));
+  return (
+    <div className="mb-3 rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
+      <div className="flex items-center gap-2">
+        <Donut className="size-[72px]" parts={rows.map((r) => ({ k: r.k, n: n(r.k), color: r.color, label: r.label }))} total={total} label={total === 1 ? 'tail' : 'tails'} />
+        <div className="grid min-w-0 flex-1 grid-cols-2 gap-x-1 gap-y-0.5">
+          {rows.map((r) => {
+            const on = show === r.k;
+            const has = n(r.k) > 0;
+            return (
+              <button
+                key={r.k}
+                type="button"
+                disabled={!has}
+                aria-pressed={on}
+                onClick={() => setShow(on ? 'all' : r.k)}
+                className={[
+                  // A long name wraps to a second line (never cut); the count stays on the first.
+                  'flex min-w-0 items-start gap-1 rounded-md px-1 py-0.5 text-left text-[12px] leading-4',
+                  has ? 'cursor-pointer text-gray-800 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-800' : 'cursor-default text-gray-400 dark:text-gray-500',
+                  on ? 'bg-brand-50 ring-[1.5px] ring-brand-500 dark:bg-brand-500/15' : '',
+                ].join(' ')}
+              >
+                <RowMark k={r.k} color={r.color} has={has} />
+                <span className="min-w-0 break-words">{r.label}</span>
+                <b className="ml-auto pl-1">{n(r.k)}</b>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="mt-2 flex items-center gap-2 text-[12.5px] text-gray-700 dark:text-gray-200">
+        <span className="whitespace-nowrap">
+          Mapped <b>{mapped}</b> / {total}
+        </span>
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+          <div className="h-full bg-success-500" style={{ width: `${total ? (mapped / total) * 100 : 0}%` }} />
+        </div>
+        {show !== 'all' ? (
+          <button type="button" onClick={() => setShow('all')} className="cursor-pointer font-semibold text-brand-600 dark:text-brand-400">
+            Show all
+          </button>
+        ) : (
+          <LegendLink />
+        )}
+      </div>
+      <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">Mapped: tails settled (matched, confirmed or decided, or confirmed not connected) of all the site&apos;s tails, everyone&apos;s.</p>
     </div>
   );
 }
@@ -550,10 +556,6 @@ function SiteBoard({
 
   return (
     <div>
-      {/* What the lines mean: the legend a tap away, at the board's top right. */}
-      <div className="mb-1 flex justify-end">
-        <LegendLink />
-      </div>
       <div ref={boardRef} className="relative grid grid-cols-[minmax(0,1fr)_48px_minmax(0,1fr)]">
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
           {cables.map((l) => (

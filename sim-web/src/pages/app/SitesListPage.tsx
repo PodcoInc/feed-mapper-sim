@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { appApi, type DeviceListItem, type ResultRow } from '../../api/app';
+import { AppError, appApi, appErrorText, type DeviceListItem, type ResultRow } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
+import { endKey, notInstalled } from '../../app/installed';
 import { toSettle, who } from '../../app/results';
 import { STATUS, STATUS_ORDER, StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
 import { useAppUser } from '../../app/UserBar';
@@ -12,9 +13,8 @@ import { Card, ErrorBanner, Spinner } from '../../components/ui';
 type Standing = {
   /** Every tail's status, in the results' order. */
   tails: Status[];
-  /** Cable ends on mapper-server (the sim's terminals less these are not installed yet). */
-  ends: number;
-  tailEnds: number;
+  /** Cable ends on mapper-server as endKey (side:external_id): a terminal not among them is not installed yet. */
+  installed: string[];
   toSettle: number;
   myUntested: number;
   running: string | null;
@@ -23,7 +23,8 @@ type Standing = {
 
 /** At most this many sites are read at once. */
 const IN_FLIGHT = 4;
-const cacheKey = (user: string, site: string) => `app-home:${user}:${site}`;
+// app-home2: the Standing before `installed` (counts only) is not read.
+const cacheKey = (user: string, site: string) => `app-home2:${user}:${site}`;
 const cached = (user: string, site: string): Standing | null => {
   try {
     const s = sessionStorage.getItem(cacheKey(user, site));
@@ -45,6 +46,8 @@ export default function SitesListPage() {
   const [sites, setSites] = useState<Site[] | null>(null);
   const [devices, setDevices] = useState<DeviceListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The devices could not be read: nothing is said about what is installed until they are.
+  const [devError, setDevError] = useState<unknown>(null);
   const api = useMemo(() => appApi(user), [user]);
   const [standing, setStanding] = useState<Record<string, Standing>>({});
 
@@ -64,8 +67,14 @@ export default function SitesListPage() {
       .catch((e) => setError(errorText(e)));
     api
       .devices()
-      .then(setDevices)
-      .catch(() => setDevices([]));
+      .then((list) => {
+        setDevError(null);
+        setDevices(list);
+      })
+      .catch((e) => {
+        setDevices(null);
+        setDevError(e);
+      });
   }, [api, user]);
 
   const devicesOf = (site: string) => (devices ?? []).filter((d) => d.domain === site);
@@ -80,8 +89,7 @@ export default function SitesListPage() {
         const tails = results.ends.filter((r: ResultRow) => r.cable_end.side === 'tail');
         const st: Standing = {
           tails: tails.map((r) => statusOfEnd(r.status, r.how, r.reason)),
-          ends: d.cable_ends.length,
-          tailEnds: d.cable_ends.filter((c) => c.side === 'tail').length,
+          installed: d.cable_ends.map(endKey),
           toSettle: toSettle(results.ends, user),
           myUntested: tails.filter((r) => r.cable_end.user?.id === user && r.status === 'untested').length,
           running: d.active_run ? (d.active_run.user.id === user ? 'your run' : `${who(d.active_run.user)}'s run`) : null,
@@ -118,6 +126,20 @@ export default function SitesListPage() {
         <p className="text-sm text-gray-500 dark:text-gray-400">Every site: where its tails stand, and what to do next</p>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
+      {devError != null && (
+        <ErrorBanner>
+          {devError instanceof AppError && devError.status === 401 && devError.body.code === 'sim_no_token' ? (
+            <>
+              This user has no token. Get one in the simulator first.{' '}
+              <Link to={`/users/${encodeURIComponent(user)}`} className="font-semibold underline">
+                Open App users ›
+              </Link>
+            </>
+          ) : (
+            appErrorText(devError)
+          )}
+        </ErrorBanner>
+      )}
       {sites === null && !error && <Spinner />}
       {sites?.length === 0 && (
         <Card>
@@ -135,8 +157,11 @@ export default function SitesListPage() {
 
 function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Standing | undefined; devs: DeviceListItem[] | null }) {
   const tailTerminals = site.terminals.filter((t) => t.side === 'tail').length;
-  const notInstalled = st ? Math.max(0, site.terminals.length - st.ends) : null;
-  const tailsOut = st ? Math.max(0, tailTerminals - st.tailEnds) : tailTerminals;
+  // Known only from the site's own cable ends, or when it has no device at all (then none is
+  // installed); while they are unknown (devices not read, or not read yet) nothing is drawn as not installed.
+  const installed = st ? new Set(st.installed) : devs?.length === 0 ? new Set<string>() : null;
+  const endsOut = installed ? notInstalled(site.terminals, installed) : null;
+  const tailsOut = installed ? notInstalled(site.terminals.filter((t) => t.side === 'tail'), installed) : 0;
   const online = devs?.filter((d) => d.online).length ?? 0;
   const counts = new Map<Status, number>();
   for (const t of st?.tails ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
@@ -151,8 +176,8 @@ function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Stand
           ? `Settle ${st.toSettle} tail${st.toSettle === 1 ? '' : 's'}`
           : st.myUntested > 0
             ? `Run mapping (${st.myUntested} of your tails not tested)`
-            : notInstalled
-              ? `Install ${notInstalled} cable end${notInstalled === 1 ? '' : 's'}, then run mapping`
+            : endsOut
+              ? `Install ${endsOut} cable end${endsOut === 1 ? '' : 's'}, then run mapping`
               : 'Nothing to do for you';
   return (
     <Link
@@ -171,6 +196,12 @@ function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Stand
       </div>
       <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
         {tailTerminals} tail{tailTerminals === 1 ? '' : 's'}
+        {/* As the map's summary says it: settled (matched, or confirmed not connected) of all tails. */}
+        {total > 0 && (
+          <>
+            {' · '}mapped <b className="text-gray-800 dark:text-gray-100">{(counts.get('matched') ?? 0) + (counts.get('not_connected') ?? 0)}</b> / {total}
+          </>
+        )}
         {devs && ` · devices online ${online} / ${devs.length}`}
         {st && st.queued > 0 && ` · ${st.queued} run${st.queued === 1 ? '' : 's'} queued`}
       </div>

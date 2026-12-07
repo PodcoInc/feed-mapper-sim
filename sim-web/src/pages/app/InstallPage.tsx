@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AppError, type Assignment, type CtType, type DeviceListItem } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { SimDevice, Site, Terminal } from '../../api/types';
 import { lineOf } from '../../app/clamps';
 import { chColor } from '../../app/channels';
-import { appBase } from '../../app/results';
+import InstallList from './InstallList';
 import { OwnerTag } from '../../app/CableEndCard';
+import { Sheet } from '../../app/Sheet';
 import { endBox } from '../../app/cableEnd';
 import { useSite } from '../../app/SiteLayout';
 import { appErrorNode } from '../../app/ErrorText';
@@ -60,18 +61,27 @@ const PORT_OFF = 'border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900
  * next cable end without a device on a clean page.
  */
 export default function InstallRoute() {
-  const [p] = useSearchParams();
-  return <InstallPage key={`${p.get('end') ?? ''}|${p.get('mac') ?? ''}`} />;
+  // The list of the site's cable ends (F); a cable end's steps open over it (?end=, ?mac=).
+  return <InstallList />;
 }
 
-function InstallPage() {
+/** The install steps of the cable end or device in the address (?end=, ?mac=), as a sheet over the page that opened it; none without either. */
+export function InstallOverlay() {
+  const [p] = useSearchParams();
+  if (!p.get('end') && !p.get('mac')) return null;
+  return <InstallSteps key={`${p.get('end') ?? ''}|${p.get('mac') ?? ''}`} />;
+}
+
+function InstallSteps() {
   const { user = '', site = '' } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const confirm = useConfirm();
   const d = useSite();
   const { devices: simDevices, me } = useSim();
-  const back = appBase(user, site);
+  // The page under the sheet (the map or the install list): closing goes back to it as it was.
+  const { pathname: back } = useLocation();
+  const onList = back.endsWith('/install');
 
   const [siteRec, setSiteRec] = useState<Site | null>(null);
   const [cts, setCts] = useState<CtType[]>([]);
@@ -212,10 +222,15 @@ function InstallPage() {
       setBusy(false);
     }
   };
-  /** Finished: back to the site's map, the cable end just installed ringed there for a moment. */
+  /**
+   * Finished: the sheet closes, the cable end just installed ringed on the page under it for a
+   * moment. On the install list the next cable end without a device opens at once.
+   */
   const done = () => {
     if (watching) d.watch(mac, false);
-    navigate(term ? `${back}?installed=${encodeURIComponent(term.id)}` : back);
+    const ring = term ? `installed=${encodeURIComponent(term.id)}` : '';
+    if (onList && nextEnd) navigate(`${back}?end=${encodeURIComponent(nextEnd.id)}${ring ? `&${ring}` : ''}`, { replace: true });
+    else navigate(ring ? `${back}?${ring}` : back);
   };
 
   // Its watch, whoever started it: on (also while a run pauses it) as the device says.
@@ -236,13 +251,10 @@ function InstallPage() {
 
   useTokenRenewed(d.reconnect);
   return (
-    <div className="mx-auto max-w-xl space-y-3 pb-28">
+    <Sheet title={term ? `${fresh || !assigned ? 'Install on' : 'Device on'} ${term.name || term.id}` : 'Install a device'} onClose={() => navigate(back)} full>
+    <div className="space-y-3">
       <div className="flex items-center gap-2.5">
-        <Link to={back} className="text-2xl leading-none text-brand-600 dark:text-brand-400" title="Back to the site">
-          ‹
-        </Link>
         <div>
-          <h1 className="text-lg leading-tight font-semibold text-gray-900 dark:text-white">{term ? `${fresh || !assigned ? 'Install on' : 'Device on'} ${term.name || term.id}` : 'Install a device'}</h1>
           {term && (
             <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
               {term.side === 'head' ? <HeadIcon /> : <TailIcon />}
@@ -399,16 +411,12 @@ function InstallPage() {
               </Step>
 
               <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
-                <div className="mx-auto flex max-w-xl gap-2">
+                {/* The main action on the right, as on every bar; closing is the sheet's ×. */}
+                <div className="mx-auto flex max-w-xl flex-row-reverse gap-2">
                   <Button className="flex-1 py-2.5 text-base" disabled={busy || !assigned} onClick={done}>
-                    Done, back to the site ›
+                    {onList && nextEnd ? `Done, next: ${nextEnd.name || nextEnd.id} ›` : 'Done'}
                   </Button>
-                  {changeable && !assigned ? (
-                    // Nothing saved yet: back to the site, nothing to undo (each tap saves at once).
-                    <Button variant="secondary" className="py-2.5" disabled={busy} onClick={() => navigate(back)}>
-                      Back
-                    </Button>
-                  ) : (
+                  {changeable && !assigned ? null : (
                     <Button
                       variant="secondary"
                       className="py-2.5"
@@ -438,7 +446,7 @@ function InstallPage() {
                       className="text-sm text-brand-600 hover:underline disabled:text-gray-400 dark:text-brand-400"
                       onClick={() => {
                         if (watching) d.watch(mac, false);
-                        navigate(`${back}/install?end=${encodeURIComponent(nextEnd.id)}`, { replace: true });
+                        navigate(`${back}?end=${encodeURIComponent(nextEnd.id)}`, { replace: true });
                       }}
                     >
                       or install next ({nextEnd.name || nextEnd.id}) ›
@@ -451,6 +459,7 @@ function InstallPage() {
         </>
       )}
     </div>
+    </Sheet>
   );
 }
 

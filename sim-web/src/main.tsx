@@ -9,10 +9,10 @@ import { Layout } from './layout/Layout';
 import DevicesPage from './pages/DevicesPage';
 import SitesPage from './pages/SitesPage';
 import InstallPage from './pages/app/InstallPage';
-import RunPage from './pages/app/RunPage';
+import RunScreen from './pages/app/RunScreen';
 import RunsPage from './pages/app/RunsPage';
-import TailPage from './pages/app/TailPage';
-import { SiteLayout } from './app/SiteLayout';
+import SettleList from './pages/app/SettleList';
+import { SiteLayout, ToSite } from './app/SiteLayout';
 import SitePage from './pages/app/SitePage';
 import SignInPage from './pages/app/SignInPage';
 import SitesListPage from './pages/app/SitesListPage';
@@ -47,13 +47,19 @@ const router = createBrowserRouter([
         path: 'u/:user/sites/:site',
         element: <SiteLayout />,
         children: [
+          // The map; Measure (B) and a cable end's install steps open over it (?measure=1, ?end=, ?mac=).
           { index: true, element: <SitePage /> },
+          // Install (F): the site's cable ends; the steps open over it (?end=, ?mac=).
           { path: 'install', element: <InstallPage /> },
+          { path: 'measure', element: <ToSite search="?measure=1" /> },
+          // One run, start to results, at one address (progress, then its results in place).
+          { path: 'runs/:runId', element: <RunScreen /> },
+          { path: 'measure/:runId', element: <ToSite run /> },
+          { path: 'runs/:runId/results', element: <ToSite run /> },
+          { path: 'settle', element: <SettleList /> },
           { path: 'runs', element: <RunsPage /> },
-          { path: 'runs/:runId', element: <RunPage /> },
-          // Results is on the Map now: its tails to settle.
-          { path: 'results', element: <Navigate to={{ pathname: '..', search: '?show=settle' }} replace /> },
-          { path: 'tails/:tailId', element: <TailPage /> },
+          // The old Results page: what is left to settle.
+          { path: 'results', element: <Navigate to="../settle" replace /> },
         ],
       },
     ],
