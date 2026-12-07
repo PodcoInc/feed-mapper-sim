@@ -5,7 +5,8 @@ import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
 import { endKey, notInstalled } from '../../app/installed';
 import { toSettle, who } from '../../app/results';
-import { STATUS, STATUS_ORDER, StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
+import { statusOfEnd, type Status } from '../../app/StatusChip';
+import { StatusSummary } from '../../app/StatusSummary';
 import { useAppUser } from '../../app/UserBar';
 import { Card, ErrorBanner, Spinner } from '../../components/ui';
 
@@ -178,7 +179,10 @@ function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Stand
             ? `Run mapping (${st.myUntested} of your tails not tested)`
             : endsOut
               ? `Install ${endsOut} cable end${endsOut === 1 ? '' : 's'}, then run mapping`
-              : 'Nothing to do for you';
+              : NOTHING;
+  // Drawn only when what is installed is known (devices read, and the site's standing or no device):
+  // never a site drawn as not installed, or its Next, from a guess.
+  const known = devs != null && installed != null;
   return (
     <Link
       to={`/app/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(site.external_id)}`}
@@ -188,47 +192,46 @@ function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Stand
         <span className="truncate font-semibold text-gray-900 dark:text-white">{site.name}</span>
         {site.name !== site.external_id && <span className="font-mono text-xs text-gray-500">{site.external_id}</span>}
         {st?.running && (
-          <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand-600 dark:text-brand-300">
+          <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand-600 dark:text-brand-300">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500" />
             Running · {st.running}
           </span>
         )}
       </div>
+      {/* One line of facts; the progress is said once, below. */}
       <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
         {tailTerminals} tail{tailTerminals === 1 ? '' : 's'}
-        {/* As the map's summary says it: settled (matched, or confirmed not connected) of all tails. */}
-        {total > 0 && (
+        {devs && (
           <>
-            {' · '}mapped <b className="text-gray-800 dark:text-gray-100">{(counts.get('matched') ?? 0) + (counts.get('not_connected') ?? 0)}</b> / {total}
+            {' · '}
+            <span className={['mr-1 mb-px inline-block h-1.5 w-1.5 rounded-full align-middle', online ? 'bg-success-500' : 'bg-gray-400'].join(' ')} />
+            devices online {online} / {devs.length}
           </>
         )}
-        {devs && ` · devices online ${online} / ${devs.length}`}
         {st && st.queued > 0 && ` · ${st.queued} run${st.queued === 1 ? '' : 's'} queued`}
       </div>
-      {total > 0 && (
-        // One segment per tail, in its status's colour; not installed ones dashed.
-        <div className="mt-2 flex h-2.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
-          {STATUS_ORDER.flatMap((k) => Array.from({ length: counts.get(k) ?? 0 }, (_, i) => <i key={`${k}${i}`} className="block flex-1" style={{ background: STATUS[k].color }} />))}
-          {Array.from({ length: tailsOut }, (_, i) => (
-            <i key={`out${i}`} className="block flex-1 rounded-sm border border-dashed border-gray-400 bg-white dark:bg-gray-900" />
-          ))}
+      {known && total > 0 && (
+        <div className="mt-2.5">
+          <StatusSummary counts={{ ...Object.fromEntries(counts), not_installed: tailsOut }} size="sm" />
         </div>
       )}
-      <div className="mt-2 flex flex-wrap gap-1">
-        {STATUS_ORDER.filter((k) => counts.get(k)).map((k) => (
-          <StatusChip key={k} status={k} detail={String(counts.get(k))} className="!px-2 text-[11px]" />
-        ))}
-        {tailsOut > 0 && (
-          <span className="inline-flex items-center rounded-full border border-dashed border-gray-400 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:text-gray-300">
-            Not installed · {tailsOut}
-          </span>
-        )}
-      </div>
-      {next && (
-        <div className="mt-2 text-xs text-gray-700 dark:text-gray-200">
-          Next: <b>{next}</b>
+      {known && next && (
+        // The card is the link; this row says where it leads.
+        <div
+          className={[
+            'mt-2.5 flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-semibold',
+            next === NOTHING
+              ? 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'
+              : 'border border-brand-100 bg-brand-50 text-brand-700 dark:border-brand-500/35 dark:bg-brand-500/15 dark:text-brand-300',
+          ].join(' ')}
+        >
+          <span>{next === NOTHING ? '✓' : '→'}</span>
+          <span className="min-w-0 flex-1">{next}</span>
+          {next !== NOTHING && <span className="text-lg leading-none">›</span>}
         </div>
       )}
     </Link>
   );
 }
+
+const NOTHING = 'Nothing to do for you';

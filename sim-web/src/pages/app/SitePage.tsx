@@ -7,14 +7,15 @@ import { appBase, runStateLabel, settleRows, who } from '../../app/results';
 import StartSheet, { ordinal } from './StartSheet';
 import { InstallOverlay } from './InstallPage';
 import { BottomBar } from '../../app/BottomBar';
-import { Donut } from '../../app/Donut';
 import { markResultsSeen, resultsSeen } from '../../app/DeviceCard';
 import { useSite } from '../../app/SiteLayout';
 import type { Blocked, Conn } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
-import { STATUS, StatusIcon, statusOfEnd, type Status } from '../../app/StatusChip';
+import { statusOfEnd, type Status } from '../../app/StatusChip';
+import { LivePill } from '../../app/LivePill';
+import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
 import { issueSentence } from '../../app/startCheck';
 import { BlockedBox } from '../../app/Blocked';
 import { CableEndCard, CableLines, CandidateLines, ColumnTitle, EdgeBadge, fillPairs, linkedChannels, measureBoard } from '../../app/CableEndCard';
@@ -204,7 +205,7 @@ export default function SitePage() {
         </p>
       ) : (
         <>
-          <SiteSummary show={show} setShow={setShow} counts={counts} total={tailEnds.length} />
+          <SiteSummary show={show} setShow={setShow} counts={counts} />
         <SiteBoard
           ends={ends.filter(shows)}
           looks={looks}
@@ -364,90 +365,37 @@ function lookOf(e: BoardEnd, r: ResultRow | undefined): Look {
   }
 }
 
-/** The summary's rows, in order: settled first, then what waits, then what is not measured yet. */
-const ROWS: { k: Show; label: string; color: string; always: boolean }[] = [
-  { k: 'matched', label: STATUS.matched.label, color: STATUS.matched.color, always: true },
-  { k: 'to_confirm', label: STATUS.to_confirm.label, color: STATUS.to_confirm.color, always: true },
-  { k: 'conflict', label: STATUS.conflict.label, color: STATUS.conflict.color, always: true },
-  { k: 'cannot_tell', label: STATUS.cannot_tell.label, color: STATUS.cannot_tell.color, always: true },
-  { k: 'phases_unclear', label: STATUS.phases_unclear.label, color: STATUS.phases_unclear.color, always: true },
-  { k: 'no_head', label: STATUS.no_head.label, color: STATUS.no_head.color, always: true },
-  { k: 'not_connected', label: STATUS.not_connected.label, color: STATUS.not_connected.color, always: false },
-  { k: 'gone', label: 'No longer counts', color: 'var(--color-gray-400)', always: false },
-  { k: 'not_tested', label: STATUS.not_tested.label, color: 'var(--color-gray-300)', always: true },
-  { k: 'uninstalled', label: 'Not installed', color: 'var(--color-gray-200)', always: true },
-];
-
-/** A row's mark, as on the lines' badges: the state's sign on its colour; not installed striped; none of it grey. */
-function RowMark({ k, color, has }: { k: Show; color: string; has: boolean }) {
-  if (k === 'uninstalled')
-    return <span className="inline-block size-4 shrink-0 rounded-full border border-gray-300 bg-[repeating-linear-gradient(45deg,var(--color-gray-300)_0_2px,transparent_2px_5px)] dark:border-gray-600" />;
-  const status = k === 'gone' || k === 'all' ? null : (k as Status);
-  return (
-    <span
-      className={['inline-flex size-4 shrink-0 items-center justify-center rounded-full', has ? 'text-white' : 'bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-500'].join(' ')}
-      style={has ? { background: color } : undefined}
-    >
-      {status ? <StatusIcon status={status} className="size-2.5" /> : <span className="text-[9px] font-bold">↻</span>}
-    </span>
-  );
-}
+/** The board's filter as the summary names it (uninstalled: not_installed), and back. */
+const keyOfShow = (k: Show): SummaryKey | null => (k === 'all' ? null : k === 'uninstalled' ? 'not_installed' : k);
+const showOfKey = (k: SummaryKey | null): Show => (k == null ? 'all' : k === 'not_installed' ? 'uninstalled' : k);
 
 /**
- * The whole site at a glance, everyone's tails: a ring and a row per state with its count (a tap
- * shows only those on the board; again, all of them), and how many are mapped: settled (matched,
- * confirmed or decided, and confirmed not connected) of all the site's tails.
+ * The whole site at a glance, everyone's tails: the shared summary (big N / M mapped, a bar, a chip
+ * per state). A tap on a chip shows only those on the board; again, all of them.
  */
-function SiteSummary({ show, setShow, counts, total }: { show: Show; setShow: (k: Show) => void; counts: Map<Show, number>; total: number }) {
-  const n = (k: Show) => counts.get(k) ?? 0;
-  const mapped = n('matched') + n('not_connected');
-  const rows = ROWS.filter((r) => r.always || n(r.k));
+function SiteSummary({ show, setShow, counts }: { show: Show; setShow: (k: Show) => void; counts: Map<Show, number> }) {
+  const c: Partial<Record<SummaryKey, number>> = {};
+  for (const [k, v] of counts) {
+    const key = keyOfShow(k);
+    if (key) c[key] = v;
+  }
   return (
     <div className="mb-3 rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
-      <div className="flex items-center gap-2">
-        <Donut className="size-[72px]" parts={rows.map((r) => ({ k: r.k, n: n(r.k), color: r.color, label: r.label }))} total={total} label={total === 1 ? 'tail' : 'tails'} />
-        <div className="grid min-w-0 flex-1 grid-cols-2 gap-x-1 gap-y-0.5">
-          {rows.map((r) => {
-            const on = show === r.k;
-            const has = n(r.k) > 0;
-            return (
-              <button
-                key={r.k}
-                type="button"
-                disabled={!has}
-                aria-pressed={on}
-                onClick={() => setShow(on ? 'all' : r.k)}
-                className={[
-                  // A long name wraps to a second line (never cut); the count stays on the first.
-                  'flex min-w-0 items-start gap-1 rounded-md px-1 py-0.5 text-left text-[12px] leading-4',
-                  has ? 'cursor-pointer text-gray-800 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-800' : 'cursor-default text-gray-400 dark:text-gray-500',
-                  on ? 'bg-brand-50 ring-[1.5px] ring-brand-500 dark:bg-brand-500/15' : '',
-                ].join(' ')}
-              >
-                <RowMark k={r.k} color={r.color} has={has} />
-                <span className="min-w-0 break-words">{r.label}</span>
-                <b className="ml-auto pl-1">{n(r.k)}</b>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      <div className="mt-2 flex items-center gap-2 text-[12.5px] text-gray-700 dark:text-gray-200">
-        <span className="whitespace-nowrap">
-          Mapped <b>{mapped}</b> / {total}
-        </span>
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
-          <div className="h-full bg-success-500" style={{ width: `${total ? (mapped / total) * 100 : 0}%` }} />
-        </div>
-        {show !== 'all' ? (
-          <button type="button" onClick={() => setShow('all')} className="cursor-pointer font-semibold text-brand-600 dark:text-brand-400">
-            Show all
-          </button>
-        ) : (
-          <LegendLink />
-        )}
-      </div>
-      <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">Mapped: tails settled (matched, confirmed or decided, or confirmed not connected) of all the site&apos;s tails, everyone&apos;s.</p>
+      <StatusSummary
+        counts={c}
+        shown={keyOfShow(show)}
+        onShow={(k) => setShow(showOfKey(k))}
+        rule
+        right={
+          show !== 'all' ? (
+            <button type="button" onClick={() => setShow('all')} className="cursor-pointer text-[12.5px] font-semibold text-brand-600 dark:text-brand-400">
+              Show all
+            </button>
+          ) : (
+            <LegendLink />
+          )
+        }
+      />
     </div>
   );
 }
@@ -622,7 +570,7 @@ function ConnBadge({ conn, blocked }: { conn: Conn; blocked: Blocked }) {
   // The same as the banner says: not "live" while the site cannot be read.
   if (blocked === 'unreachable') return <Badge tone="warning">no server</Badge>;
   if (blocked === 'signed_out') return <Badge tone="error">signed out</Badge>;
-  if (conn.kind === 'open') return <Badge tone="success">live</Badge>;
+  if (conn.kind === 'open') return <LivePill />;
   if (conn.kind === 'connecting') return <Badge tone="gray">connecting…</Badge>;
   if (conn.kind === 'not_found') return <Badge tone="gray">no devices yet</Badge>;
   if (conn.kind === 'retrying') return <Badge tone="warning">reconnecting…</Badge>;

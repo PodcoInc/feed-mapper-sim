@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { appApi, type RunSummary } from '../api/app';
 import { sim } from '../api/client';
 import type { Site } from '../api/types';
+import { CopyButton } from '../components/ui/CopyButton';
 import { BlockedBanner } from './Blocked';
+import { DeviceIcon } from './DeviceIcon';
 import { allEnds } from './installed';
 import { useSite } from './SiteLayout';
 import { ago, appBase, when, who } from './results';
@@ -65,11 +67,15 @@ export function SiteHeader({
   }, [api, site, refresh, runState, title]);
 
   const base = appBase(user, site);
+  const devs = state?.devices ?? [];
+  const online = devs.filter((x) => x.online).length;
+  const watched = devs.filter((x) => x.watched).length;
   const ends = state?.cable_ends ?? [];
   const mine = ends.filter((c) => c.side === 'tail' && c.user?.id === user).length;
   // Every cable end once: the site's terminals and its cable ends, matched by side and id.
   const total = allEnds(rec?.terminals ?? [], ends);
   const summary = [
+    state ? `config v${state.config_version}` : null,
     `${total} cable end${total === 1 ? '' : 's'}`,
     `your tails ${mine}`,
     last ? `last run ${shortWhen(last.queued_at)} (${last.user.id === user ? 'you' : who(last.user)})` : last === null ? 'no run yet' : null,
@@ -96,7 +102,34 @@ export function SiteHeader({
           </Link>
         )}
       </div>
-      {!title && <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{summary}</div>}
+      {/* The id line, as on the portal's and the simulator's header: the site's id (copy), its config, its ends. */}
+      {!title && (
+        <div className="mt-0.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          <span className="font-mono">{site}</span>
+          <CopyButton text={site} label="Copy the site's id" className="-my-1 !h-5 !w-5 align-middle" /> · {summary}
+        </div>
+      )}
+      {/* The site's devices: how many are online (amber with some offline, red with none), how many
+          watched; the whole line opens the Devices page. */}
+      {!title && devs.length > 0 && (
+        <Link
+          to={`${base}/devices`}
+          className="mt-1.5 flex h-9 items-center gap-2 rounded-lg border border-gray-200 bg-white px-2.5 text-[12.5px] text-gray-700 hover:border-brand-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+        >
+          <DeviceIcon side="any" dot={online === devs.length ? 'online' : online === 0 ? 'offline' : 'low'} size="sm" />
+          <span className="min-w-0 truncate">
+            {online === devs.length ? `${devs.length} device${devs.length === 1 ? '' : 's'} online` : `${online} / ${devs.length} devices online`}
+            {online < devs.length && (
+              <b className={online === 0 ? 'text-error-600 dark:text-error-400' : 'text-warning-600 dark:text-warning-400'}>
+                {' · '}
+                {online === 0 ? 'all offline' : `${devs.length - online} offline`}
+              </b>
+            )}
+            {watched > 0 && ` · ${watched} watched`}
+          </span>
+          <span className="ml-auto text-[15px] font-bold text-brand-600 dark:text-brand-400">›</span>
+        </Link>
+      )}
       {/* Signed out or no server: said on every site page, above what is still on screen. */}
       {banner && (
         <div className="mt-3 empty:hidden">

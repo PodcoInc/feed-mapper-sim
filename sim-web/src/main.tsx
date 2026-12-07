@@ -12,6 +12,7 @@ import InstallPage from './pages/app/InstallPage';
 import RunScreen from './pages/app/RunScreen';
 import RunsPage from './pages/app/RunsPage';
 import SettleList from './pages/app/SettleList';
+import AppDevicesPage from './pages/app/DevicesPage';
 import { SiteLayout, ToSite } from './app/SiteLayout';
 import SitePage from './pages/app/SitePage';
 import SignInPage from './pages/app/SignInPage';
@@ -58,6 +59,8 @@ const router = createBrowserRouter([
           { path: 'runs/:runId/results', element: <ToSite run /> },
           { path: 'settle', element: <SettleList /> },
           { path: 'runs', element: <RunsPage /> },
+          // The site's devices: search, filters, a device's sheet (watch over the site's WebSocket).
+          { path: 'devices', element: <AppDevicesPage /> },
           // The old Results page: what is left to settle.
           { path: 'results', element: <Navigate to="../settle" replace /> },
         ],

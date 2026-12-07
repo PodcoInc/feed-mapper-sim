@@ -1,4 +1,5 @@
 import type { AppUser, ErrorBody, RunVerdict, VerdictSummary, ListedSource, Me, Site, SiteDomain, SignalSource, Clamp, SimDevice, SimErrors, SourcePreview, SourcesTrend, Three } from './types';
+import type { ResultList } from './app';
 
 /** On every request that changes something (the sim-server refuses it without, when sign-in is on). */
 export const csrfHeaders = { 'X-Requested-With': 'sim-web' };
@@ -73,6 +74,8 @@ export const sim = {
   updateSite: (id: string, patch: Partial<Pick<Site, 'name' | 'instances' | 'terminals'>>) => call<Site>('PATCH', site(id), patch),
   deleteSite: (id: string) => call<void>('DELETE', site(id)),
   siteDomain: (id: string) => call<SiteDomain>('GET', `${site(id)}/domain`),
+  /** The site's results on mapper-server (the portal's), read by the sim-server with the mapping key. */
+  siteResults: (id: string) => call<ResultList>('GET', `${site(id)}/results`),
   faults: () => call<string[]>('GET', '/sim/v1/faults'),
   devices: () => call<SimDevice[]>('GET', '/sim/v1/devices'),
   createDevice: (body: { mac: string; label?: string }) =>

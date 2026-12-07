@@ -4,6 +4,7 @@ import { errorText, sim } from '../../api/client';
 import { endBox } from '../../app/cableEnd';
 import { EXPECTED, EXPECTED_ORDER, ExpectedChip, expectedDetail, expectedKey, expectedText, type ExpectedKey } from '../../app/expected';
 import { STATUS, StatusIcon } from '../../app/StatusChip';
+import { chColor } from '../../app/channels';
 import type { Expected, Instance, ListedSource, SimDevice, Site, Slot, Terminal } from '../../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Toggle } from '../../components/ui';
 import { useConfirm } from '../../components/ui/Confirm';
@@ -20,7 +21,7 @@ import { Modal } from '../../components/ui/Modal';
  */
 
 // Geometry: everything is placed from the model, so the wires need no measuring.
-const TW = 172; // terminal width
+const TW = 200; // terminal width (room for a channel, its line and its current)
 // Set by setDense: the normal sizes, or the compact ones (smaller blocks, and every y drawn
 // at K of its stored distance from the top, so the layout keeps its order and fits either way).
 let TH = 32; // terminal header
@@ -35,15 +36,16 @@ const IW_MIN = 140;
 const iwFor = (canvasW: number) => Math.max(IW_MIN, Math.min(220, canvasW - 2 * LANE_W - 48));
 let IH = 34; // instance height
 let CH = 26; // a phase's row of a three-phase instance (one per phase, as a terminal's slots)
+let DV = 16; // a terminal's device line (the device installed on it, as the app and the portal show it)
 let K = 1;
 /** Compact: each block no taller than K of its normal height, so stored places fit both ways. */
 function setDense(on: boolean) {
-  [TH, SH, SG, IH, CH, K] = on ? [22, 18, 2, 24, 18, 0.72] : [32, 26, 4, 34, 26, 1];
+  [TH, SH, SG, IH, CH, DV, K] = on ? [22, 18, 2, 24, 18, 13, 0.72] : [32, 26, 4, 34, 26, 16, 1];
 }
 const COLORS = ['#465fff', '#f79009', '#12b76a', '#ee46bc', '#06aed4', '#a48afb', '#f04438', '#84cc16', '#eab308', '#14b8a6'];
 
-const termH = (t: Terminal) => TH + 8 + t.channels * (SH + SG);
-const slotY = (t: Terminal, k: number) => t.y + TH + 6 + k * (SH + SG) + SH / 2;
+const termH = (t: Terminal) => TH + DV + 8 + t.channels * (SH + SG);
+const slotY = (t: Terminal, k: number) => t.y + TH + DV + 6 + k * (SH + SG) + SH / 2;
 const instH = (phases: number) => IH + (phases > 1 ? 3 * CH + 4 : 0);
 /** How far down an instance a plug is: a three-phase one's phase row, or the header. */
 const plugDY = (phases: number, conductor: number | null) => (conductor && phases > 1 ? IH + (conductor - 1) * CH + CH / 2 : IH / 2);
@@ -73,13 +75,34 @@ const TOP = 44; // below the lane titles
 type Lane = 'head' | 'source' | 'tail';
 const laneX = (lane: Lane, w: number) => (lane === 'head' ? LANE_PAD : lane === 'tail' ? w - LANE_W + LANE_PAD : Math.round(w / 2 - IW / 2));
 const laneAt = (x: number, w: number): Lane => (x < LANE_W ? 'head' : x > w - LANE_W ? 'tail' : 'source');
-/** The blocks in their lanes' columns (stored x follows when they are next saved). */
-const place = (ws: WS, w: number): WS => {
+/** The gap kept between two blocks of a lane. */
+const STACK_GAP = 10;
+/**
+ * The blocks of each lane in their order from the top, none over another: a block reaching into
+ * the next pushes it (and those below it) down, so a block that grows moves the ones under it.
+ */
+function stack<T extends { id: string; y: number }>(list: T[], h: (x: T) => number): Map<string, number> {
+  const ys = new Map<string, number>();
+  let floor = -Infinity;
+  for (const x of [...list].sort((a, b) => a.y - b.y || a.id.localeCompare(b.id))) {
+    const y = Math.max(x.y, floor);
+    ys.set(x.id, y);
+    floor = y + h(x) + STACK_GAP;
+  }
+  return ys;
+}
+/** The blocks in their lanes' columns, stacked (stored x and y follow when they are next saved). */
+const place = (ws: WS, w: number, phasesOf: (i: Instance) => number): WS => {
   IW = iwFor(w);
   const p = placed(ws, w);
-  if (K === 1) return p;
   const at = (y: number) => TOP + (y - TOP) * K;
-  return { instances: p.instances.map((i) => ({ ...i, y: at(i.y) })), terminals: p.terminals.map((t) => ({ ...t, y: at(t.y) })) };
+  const drawn = K === 1 ? p : { instances: p.instances.map((i) => ({ ...i, y: at(i.y) })), terminals: p.terminals.map((t) => ({ ...t, y: at(t.y) })) };
+  const ys = new Map([
+    ...stack(drawn.instances, (i) => instH(phasesOf(i))),
+    ...stack(drawn.terminals.filter((t) => t.side === 'head'), termH),
+    ...stack(drawn.terminals.filter((t) => t.side === 'tail'), termH),
+  ]);
+  return { instances: drawn.instances.map((i) => ({ ...i, y: ys.get(i.id) ?? i.y })), terminals: drawn.terminals.map((t) => ({ ...t, y: ys.get(t.id) ?? t.y })) };
 };
 /** Back to the stored places from the drawn ones (compact draws them closer). */
 const unplace = (ws: WS): WS => {
@@ -94,7 +117,8 @@ const placed = (ws: WS, w: number): WS => ({
 
 /**
  * Line up: each head in turn, the lines on it beside their slots, each line's tail beside it so
- * the wires run flat; what is joined to nothing goes below. Only when asked (the Line up button).
+ * the wires run flat; what is joined to nothing goes below. Only for one answer gathered (the
+ * whole map is always stacked, so it needs no lining up).
  */
 function lineUp(ws: WS, phasesOf: (i: Instance) => number): WS {
   const ys = new Map<string, number>();
@@ -172,9 +196,9 @@ const markClass = (m: Mark | undefined, dim: boolean) =>
     : m === 'warn'
       ? 'ring-2 ring-warning-500'
       : m === 'hop'
-        ? 'ring-4 ring-warning-500 outline-2 outline-offset-4 outline-dashed outline-warning-500'
+        ? 'ring-4 ring-warning-500 outline-2 outline-offset-4 outline-warning-500'
         : m === 'alike'
-        ? 'outline-2 outline-offset-2 outline-dashed outline-warning-500'
+        ? 'outline-2 outline-offset-2 outline-warning-400'
         : isDim(m, dim)
           ? DIM
           : '';
@@ -182,8 +206,8 @@ const markClass = (m: Mark | undefined, dim: boolean) =>
 const isDim = (m: Mark | undefined, dim: boolean) => dim && !m;
 /** A block not lit: grey fill, edge and text, over its own colours. */
 const DIM = '!border-gray-300 !bg-gray-100 !text-gray-500 dark:!border-gray-700 dark:!bg-gray-800 dark:!text-gray-400';
-/** A line switched off: grey dashed edge on a grey fill, and the word "off" on it. */
-const OFF = 'border-dashed !bg-gray-100 dark:!bg-gray-800';
+/** A line switched off: a grey fill, and the word "off" on it. */
+const OFF = '!bg-gray-100 dark:!bg-gray-800';
 
 export function Workspace({ site, sources, devices, onSaved }: { site: Site; sources: ListedSource[]; devices: SimDevice[]; onSaved: (s: Site) => void }) {
   const confirm = useConfirm();
@@ -204,7 +228,21 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       },
       { replace: true },
     );
-  const [why, setWhy] = useState<string | null>(null);
+  // One tail's answer lit up; ?tail= opens the map on it (the Overview's list of tails that differ links here).
+  const [why, setWhy] = useState<string | null>(() => params.get('tail'));
+  // Kept in the address, so the header's Portal ↗ and App ↗ open the same tail.
+  useEffect(() => {
+    if ((params.get('tail') ?? null) === why) return;
+    setParams(
+      (p) => {
+        if (why) p.set('tail', why);
+        else p.delete('tail');
+        return p;
+      },
+      { replace: true },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [why]);
   // Which of the heads with the same current was jumped to last (-1: none yet).
   const [hop, setHop] = useState(-1);
   // The first of them is picked as soon as they are shown.
@@ -243,7 +281,9 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     }
   });
   setDense(compact);
-  const ws = useMemo(() => place(raw, cw), [raw, cw, compact]);
+  // Stacked in each lane: a block's height needs its source's phases.
+  const phasesOf = useCallback((i: Instance) => sources.find((x) => x.name === i.source)?.phases ?? 1, [sources]);
+  const ws = useMemo(() => place(raw, cw, phasesOf), [raw, cw, compact, phasesOf]);
   // Every instance's real current, read again each second (and soon after a seed changes).
   const seeds = ws.instances.map((i) => `${i.id}:${i.seed}:${i.source}`).join(',');
   const trend = useInstanceTrend(site.external_id, seeds);
@@ -336,18 +376,18 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   };
   const setInst = (id: string, p: Partial<Instance>) => change({ ...ws, instances: ws.instances.map((i) => (i.id === id ? { ...i, ...p } : i)) });
 
-  // Who is installed on each terminal now (what the app assigned).
-  const installed = useMemo(() => {
-    const m = new Map<string, string[]>();
+  // Who is installed on each terminal now (what the app assigned): each device with its channels there.
+  const devicesOn = useMemo(() => {
+    const m = new Map<string, { name: string; online: boolean; chs: number[] }[]>();
     for (const d of devices) {
       const chs = d.assigned.flatMap((a, i) => (a && a.site === site.external_id ? [{ t: a.terminal, ch: i + 1 }] : []));
       for (const t of new Set(chs.map((c) => c.t))) {
-        const list = chs.filter((c) => c.t === t).map((c) => c.ch);
-        m.set(t, [...(m.get(t) ?? []), `${d.label || d.mac} · ch${list.join(',')}`]);
+        m.set(t, [...(m.get(t) ?? []), { name: d.label || d.mac, online: d.power && d.state === 'online', chs: chs.filter((c) => c.t === t).map((c) => c.ch) }]);
       }
     }
     return m;
   }, [devices, site.external_id]);
+  const installed = useMemo(() => new Map([...devicesOn.entries()].map(([t, l]) => [t, l.map((d) => `${d.name} · ch${d.chs.join(',')}`)])), [devicesOn]);
 
   const nextId = (prefix: string, taken: string[]) => {
     let n = 1;
@@ -725,8 +765,14 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
               }}
             />
             {counts.size > 0 && (
-              <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap" title="What a run with every head and only that tail should find">
-                <span className="text-xs text-gray-500 dark:text-gray-400">Expected:</span>
+              <span
+                className="flex shrink-0 items-center gap-1.5 rounded-lg border-[1.5px] border-violet-300 bg-violet-50 px-2 py-1 whitespace-nowrap dark:border-violet-500/50 dark:bg-violet-500/10"
+                title="What a run with every head and only that tail should find (the simulator's answer key)"
+              >
+                <span className="flex items-center gap-1 text-[10px] font-bold tracking-wide text-violet-700 uppercase dark:text-violet-300">
+                  <span className="rounded bg-violet-600 px-1 text-white">SIM</span>
+                  Expected
+                </span>
                 {[...counts.entries()].map(([g, n]) => (
                   <button
                     key={g}
@@ -811,9 +857,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
             <Button variant="secondary" size="sm" disabled={future.current.length === 0} onClick={redo} title="Redo (⇧⌘Z / Ctrl+Y)">
               ↷ Redo
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => change(lineUp(ws, phases))} title="Each line beside its head, each tail beside its line, so the wires run flat">
-              Line up
-            </Button>
           </div>
           <div ref={scroller} className="overflow-auto rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900" style={{ maxHeight: 'max(480px, calc(100vh - 250px))' }}>
             <div
@@ -875,6 +918,14 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   phases={phases}
                   hot={drag?.mode === 'connect'}
                   expected={answers.get(t.id)}
+                  on={devicesOn.get(t.id) ?? []}
+                  amps={(k) => {
+                    const sl = t.slots[k];
+                    const i = sl?.instance ? inst(sl.instance) : undefined;
+                    const l = i && trend.get(i.id)?.rms?.[phases(i) > 1 ? (sl.conductor ?? 1) - 1 : 0];
+                    const v = l?.length ? l[l.length - 1] : undefined;
+                    return v === undefined || !i?.on ? null : v * (sl.scale ?? 1);
+                  }}
                   mark={hop >= 0 && hops[hop]?.id === t.id ? 'hop' : marks?.terms.get(t.id)}
                   dim={Boolean(marks)}
                   onExpected={() => {
@@ -1410,6 +1461,8 @@ function TerminalNode({
   phases,
   hot,
   expected,
+  on,
+  amps,
   mark,
   dim,
   onExpected,
@@ -1417,6 +1470,10 @@ function TerminalNode({
   onClear,
 }: {
   t: Terminal;
+  /** The devices installed on it (by the app), with their channels there and whether online. */
+  on: { name: string; online: boolean; chs: number[] }[];
+  /** Slot k's current now (its line's, scaled), or null when there is none. */
+  amps: (k: number) => number | null;
   sel: Sel;
   inst: (id: string) => Instance | undefined;
   phases: (i: Instance) => number;
@@ -1476,6 +1533,21 @@ function TerminalNode({
           </span>
         )}
       </div>
+      {/* The device on it, as the app and the portal show it: online dot, name, its channels. */}
+      <div className="flex items-center gap-1 truncate px-2 text-[11px] text-gray-600 dark:text-gray-300" style={{ height: DV }}>
+        {on.length ? (
+          on.map((d) => (
+            <span key={d.name} className="flex min-w-0 items-center gap-1 truncate">
+              <span className={['size-1.5 shrink-0 rounded-full', d.online ? 'bg-success-500' : 'bg-gray-400'].join(' ')} />
+              <span className="truncate">
+                {d.name} · ch{d.chs.join(',')}
+              </span>
+            </span>
+          ))
+        ) : (
+          <span className="text-gray-500 dark:text-gray-400">no device installed</span>
+        )}
+      </div>
       <div className="flex flex-col px-1.5 pt-1.5" style={{ gap: SG }}>
         {t.slots.map((s, k) => {
           const i = s.instance ? inst(s.instance) : undefined;
@@ -1488,7 +1560,7 @@ function TerminalNode({
               className={[
                 'flex items-center gap-1.5 border px-1.5',
                 head ? 'rounded-md' : 'rounded-xl',
-                i ? 'border-solid border-gray-300 dark:border-gray-600' : 'border-dashed border-gray-300 dark:border-gray-600',
+                i ? 'border-gray-300 dark:border-gray-600' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900',
                 hot ? 'hover:border-brand-500 hover:bg-brand-500/10' : '',
                 sel?.slot === k ? 'ring-1 ring-brand-500' : '',
               ].join(' ')}
@@ -1498,7 +1570,10 @@ function TerminalNode({
                 onPointerDown(e, k);
               }}
             >
-              <span className="w-4 font-mono text-gray-500">L{k + 1}</span>
+              {/* The channel in its colour (as the app's and the portal's boxes), then the line on it. */}
+              <span className="w-6 shrink-0 font-mono text-[11px] font-bold" style={{ color: chColor(k + 1) }}>
+                ch{k + 1}
+              </span>
               {i ? (
                 <>
                   <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: i.color }} />
@@ -1516,9 +1591,10 @@ function TerminalNode({
                     )}
                     {adj && <span className="text-gray-500">{adj}</span>}
                   </span>
+                  {amps(k) !== null && <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-gray-700 dark:text-gray-200">{amps(k)!.toFixed(1)} A</span>}
                   <button
                     type="button"
-                    className="ml-auto px-0.5 text-gray-400 hover:text-error-500"
+                    className={[amps(k) !== null ? '' : 'ml-auto', 'px-0.5 text-gray-400 hover:text-error-500'].join(' ')}
                     title="Take the line off this slot"
                     onPointerDown={(e) => {
                       e.stopPropagation();
@@ -1896,37 +1972,6 @@ function InstanceEditor({
 
 /** What a run should find for each tail of the site (shown on its Summary). */
 /** The answer key in one line (Summary): counts per kind; each opens the Workspace with those tails lit up. */
-export function AnswerKey({ site }: { site: Site }) {
-  const [, setParams] = useSearchParams();
-  const answers = site.answers ?? [];
-  const n = new Map<ExpectedKey, number>();
-  for (const a of answers) n.set(expectedKey(a.expected), (n.get(expectedKey(a.expected)) ?? 0) + 1);
-  const counts = new Map(EXPECTED_ORDER.filter((k) => n.has(k)).map((k) => [k, n.get(k)!]));
-  const open = (g?: ExpectedKey) => setParams(g ? { tab: 'workspace', expected: g } : { tab: 'workspace' });
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-200 bg-white px-5 py-3 shadow-sm dark:border-gray-800 dark:bg-gray-900">
-      <span className="font-medium">What a run should find</span>
-      {answers.length === 0 ? (
-        <span className="text-xs text-gray-500 dark:text-gray-400">no tails yet</span>
-      ) : (
-        <>
-          <span className="text-xs text-gray-500 dark:text-gray-400">
-            {answers.length} tail{answers.length === 1 ? '' : 's'}:
-          </span>
-          {[...counts.entries()].map(([g, n]) => (
-            <button key={g} type="button" className="cursor-pointer" title={`See them in the workspace: ${EXPECTED[g].label}`} onClick={() => open(g)}>
-              <ExpectedChip k={g} count={n} />
-            </button>
-          ))}
-          <button type="button" className="ml-auto cursor-pointer text-xs text-brand-600 hover:underline dark:text-brand-400" onClick={() => open()}>
-            see it in the workspace →
-          </button>
-        </>
-      )}
-    </div>
-  );
-}
-
 /**
  * What is likely not meant about how an instance is wired: no head, two heads, two tails (per
  * phase on a three-phase one, "L2: …").
