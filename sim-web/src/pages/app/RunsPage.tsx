@@ -2,10 +2,9 @@ import { SettleWords, settleRowClass } from '../../components/ui/rules';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
-import { Donut } from '../../app/Donut';
 import { appBase, runShort, when, who } from '../../app/results';
-import { STATUS, STATUS_ORDER, StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
-import { GoneChip, goneKey, LINE, lineOfEnd, type LineKey, type LineLook } from '../../app/lineStates';
+import { STATUS, statusOfOutcome, type Status } from '../../app/StatusChip';
+import { goneKey, LINE, lineOfEnd, type LineKey, type LineLook } from '../../app/lineStates';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
@@ -283,7 +282,8 @@ function RunCard({
     const newer = results.find((x) => ids.has(x.cable_end.id) && x.run_id && x.run_id !== r.id)?.run_id;
     const nr = newer ? runs.find((x) => x.id === newer) : undefined;
     sum = {
-      text: `${LINE.newer_run.glyph} ${LINE.newer_run.label}`,
+      // Said by the ↻ tag beside the summary bar, not twice.
+      text: '',
       tone: TONE.gray,
       stripe: 'border-l-gray-300 dark:border-l-gray-500',
       faded: true,
@@ -295,7 +295,6 @@ function RunCard({
     const parts = [
       settled && `${settled} settled`,
       n('rejected') && `${n('rejected')} not right`,
-      n('outdated') && `${n('outdated')} newer run`,
       n('replaced') && `${n('replaced')} replaced later`,
       n('cleared') && `${n('cleared')} cleared`,
     ].filter(Boolean);
@@ -357,45 +356,51 @@ function RunCard({
           ))}
         </div>
       )}
-      {lines.length > 0 && !(sum.faded && n('outdated') === lines.length) && (
-        // What it found, summed up (not again when the top right says it all: every tail a newer run): a chip a state with its count (the run's page lists each tail).
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {/* The same ring as the run's page, small: what its tails came to. */}
-          <Donut
-            className="size-11"
-            total={lines.length}
-            parts={tally(lines).map((t) =>
-              'status' in t ? { k: t.status, n: t.n, color: STATUS[t.status].color, label: STATUS[t.status].label } : { k: t.gone, n: t.n, color: 'var(--color-gray-400)', label: LINE[t.gone].label },
-            )}
-          />
-          {tally(lines).map((t) =>
-            'status' in t ? (
-              <StatusChip key={t.status} status={t.status} detail={t.n} className="!px-2 !py-0 text-[11px]" />
-            ) : (
-              <GoneChip key={t.gone} k={t.gone} title={LINE[t.gone].meaning} className="!px-2 !py-0 text-[11px]" />
-            ),
-          )}
-          <span className="self-center text-[11px] text-gray-500 dark:text-gray-400">
-            {lines.length} tail{lines.length === 1 ? '' : 's'}
-          </span>
+      {lines.length > 0 && (
+        // What it found, as the portal's run lines say it (no donut), on every finished run: a small
+        // bar, "2 tails: ? 1 · ≈ 1", and a ↻ tag when a newer run took over some of them.
+        <div className="mt-2">
+          <FoundSummary lines={lines} newer={n('outdated')} />
         </div>
       )}
     </Link>
   );
 }
 
-/** A run's tails counted by where each stands now, in the states' order; the grey ones after. */
-function tally(lines: Line[]): ({ status: Status; n: number } | { gone: LineKey; n: number })[] {
-  const st = new Map<Status, number>();
-  const gone = new Map<LineKey, number>();
-  for (const l of lines) {
-    if ('status' in l.now) st.set(l.now.status, (st.get(l.now.status) ?? 0) + 1);
-    else gone.set(l.now.gone, (gone.get(l.now.gone) ?? 0) + 1);
-  }
-  return [
-    ...STATUS_ORDER.filter((k) => st.has(k)).map((k) => ({ status: k, n: st.get(k)! })),
-    ...[...gone].map(([k, n]) => ({ gone: k, n })),
-  ];
+/** What the run found for a tail, in three groups (as the portal's run lines count them). */
+type Found = 'head' | 'unclear' | 'none';
+const FOUND: Record<Found, { mark: string; color: string; word: string }> = {
+  head: { mark: '?', color: STATUS.to_confirm.color, word: 'found a head' },
+  unclear: { mark: '≈', color: STATUS.cannot_tell.color, word: 'could not tell' },
+  none: { mark: '✕', color: STATUS.no_head.color, word: 'no head' },
+};
+const foundOf = (e: EndResult): Found => (e.outcome === 'matched' ? 'head' : e.outcome === 'inconclusive' ? 'unclear' : 'none');
+
+/** A run's tails as it found them: a small bar and "N tails: ? 3 · ≈ 5" (the portal's RunLines summary). */
+function FoundSummary({ lines, newer = 0 }: { lines: Line[]; newer?: number }) {
+  const n: Record<Found, number> = { head: 0, unclear: 0, none: 0 };
+  for (const l of lines) n[foundOf(l.e)]++;
+  const parts = (Object.keys(n) as Found[]).filter((k) => n[k]);
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-xs">
+      <span className="flex h-[7px] w-24 shrink-0 gap-0.5" aria-hidden>
+        {parts.map((k) => (
+          <span key={k} className="min-w-[3px] rounded-full" style={{ flex: `${n[k]} 0 0`, background: FOUND[k].color }} />
+        ))}
+      </span>
+      <span className="truncate text-gray-700 dark:text-gray-200" title={parts.map((k) => `${n[k]} ${FOUND[k].word}`).join(', ')}>
+        {lines.length} tail{lines.length === 1 ? '' : 's'}: {parts.map((k) => `${FOUND[k].mark} ${n[k]}`).join(' · ')}
+      </span>
+      {newer > 0 && (
+        <span
+          className="shrink-0 rounded-full border-[1.5px] border-gray-400 bg-white px-2 text-[11px] font-semibold whitespace-nowrap text-gray-600 dark:border-gray-500 dark:bg-gray-900 dark:text-gray-300"
+          title={newer === lines.length ? `All ${lines.length} tails have a newer run` : `${newer} of ${lines.length} tails have a newer run`}
+        >
+          {newer === lines.length ? (lines.length === 1 ? `${LINE.newer_run.glyph} ${LINE.newer_run.label}` : `${LINE.newer_run.glyph} all newer`) : `${LINE.newer_run.glyph} ${newer} newer`}
+        </span>
+      )}
+    </span>
+  );
 }
 
 /** A small ring: the capture counting down, or how far the run is through its steps. */

@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useParams, useSearchParams } from 'react-router-dom';
 import { AppError, type EndResult, type ResultRow, type RunView } from '../../api/app';
 import { BottomBar } from '../../app/BottomBar';
-import { Donut } from '../../app/Donut';
 import { MiniRow } from '../../app/MiniRow';
 import { SiteHeader } from '../../app/SiteHeader';
 import { appBase, runShort, who } from '../../app/results';
 import { useSite } from '../../app/SiteLayout';
 import { STATUS, type Status } from '../../app/StatusChip';
+import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
 import { saidByCard } from '../../app/TailCard';
 import { TailSheet } from '../../app/TailSheet';
 import { appErrorNode } from '../../app/ErrorText';
@@ -15,16 +15,8 @@ import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner } from '../../components/ui';
 import { runName } from '../../components/ui/rules';
 
-/** The donut's parts, in order: what a run's answer for a tail comes to now. */
+/** What a run's answer for a tail comes to now, as the page groups it. */
 type Part = 'same' | 'to_confirm' | 'conflict' | 'unclear' | 'no_head';
-const PARTS: { k: Part; label: string; color: string }[] = [
-  // This run's own answer, settled (from this run, or the same as what stands): a run's results are its own.
-  { k: 'same', label: STATUS.matched.label, color: STATUS.matched.color },
-  { k: 'to_confirm', label: 'To confirm', color: STATUS.to_confirm.color },
-  { k: 'conflict', label: 'Conflict', color: STATUS.conflict.color },
-  { k: 'unclear', label: 'Cannot tell', color: STATUS.cannot_tell.color },
-  { k: 'no_head', label: 'No head', color: STATUS.no_head.color },
-];
 
 /** [[head, tail]…] of a run's map or a row, sorted, to compare. */
 const key = (p: number[][] | null | undefined) => JSON.stringify([...(p ?? [])].sort());
@@ -49,7 +41,7 @@ function classify(e: EndResult, row: ResultRow | undefined): { part: Part; live:
 }
 
 /**
- * One run's results (design D), named by its time: a donut of what its own answers came to, then the
+ * One run's results (design D), named by its time: the shared summary of what its own answers came to, then the
  * tails in groups: to confirm (✓ / ✕ on the row), to settle (tap: the sheet; a conflict is never
  * settled on the row), matched (its answer settled; folded while anything else waits). An answer a newer run took over is grey, without buttons. Opened
  * after a run, and from the run list.
@@ -86,7 +78,19 @@ export default function RunResultsPage() {
     const row = rows.find((r) => r.cable_end.id === e.cable_end.id);
     return { e, row, ...classify(e, row) };
   });
-  const count = (k: Part) => items.filter((x) => x.part === k).length;
+  // The summary's counts: each tail as its row shows it (the run's own answer; settled ones as settled).
+  const found: Partial<Record<SummaryKey, number>> = {};
+  for (const x of items) {
+    const k: SummaryKey =
+      x.part === 'same'
+        ? (x.status ?? 'matched')
+        : x.part === 'unclear'
+          ? x.e.reason === 'channel_ambiguous'
+            ? 'phases_unclear'
+            : 'cannot_tell'
+          : x.part;
+    found[k] = (found[k] ?? 0) + 1;
+  }
   const toConfirm = items.filter((x) => x.live && x.part === 'to_confirm');
   const toSettle = items.filter((x) => x.live && (x.part === 'conflict' || x.part === 'unclear' || x.part === 'no_head'));
   const same = items.filter((x) => x.live && x.part === 'same');
@@ -151,19 +155,18 @@ export default function RunResultsPage() {
       {!run && !error && <Spinner />}
       {run && (
         <>
-          <div className="flex items-center gap-4 rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
-            <Donut parts={PARTS.map((p) => ({ ...p, n: count(p.k) }))} total={tails.length} label={tails.length === 1 ? 'tail' : 'tails'} />
-            <div className="min-w-0 flex-1">
-              <div className="text-xs text-gray-500 dark:text-gray-400">What this run found</div>
-              <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-                {PARTS.filter((p) => count(p.k)).map((p) => (
-                  <span key={p.k} className="inline-flex items-center gap-1 text-[13px] text-gray-800 dark:text-gray-100">
-                    <span className="inline-block size-2.5 rounded-full" style={{ background: p.color }} />
-                    {p.label} <b>{count(p.k)}</b>
-                  </span>
-                ))}
-              </div>
-            </div>
+          {/* What this run found, in the shared summary (no donut): its tails as the rows below show them. */}
+          <div className="rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
+            <StatusSummary
+              size="sm"
+              counts={found}
+              title={
+                <>
+                  <b className="text-xl font-bold tracking-tight text-gray-900 dark:text-white">{tails.length}</b>
+                  <span className="text-sm text-gray-600 dark:text-gray-300">tail{tails.length === 1 ? '' : 's'} · what this run found</span>
+                </>
+              }
+            />
           </div>
           {run.state !== 'done' && <p className="text-sm text-gray-600 dark:text-gray-300">This run is {run.state}: no results{run.state === 'failed' ? '' : ' yet'}.</p>}
 
