@@ -9,7 +9,7 @@ export interface BarAction {
   loading?: boolean;
 }
 
-const PRIMARY = 'flex flex-[1.4] items-center justify-center rounded-xl bg-brand-600 py-3 text-base font-semibold text-white hover:bg-brand-700 disabled:cursor-default disabled:bg-brand-300 dark:disabled:bg-brand-500/40';
+const PRIMARY = 'flex flex-[1.4] items-center justify-center rounded-xl bg-brand-600 py-3 text-base font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:hover:bg-gray-200 disabled:text-gray-500 dark:disabled:bg-gray-800 dark:disabled:hover:bg-gray-800 dark:disabled:text-gray-400';
 const SECONDARY =
   'flex flex-1 items-center justify-center rounded-xl border-[1.5px] border-brand-500 bg-white py-3 text-base font-semibold text-brand-600 hover:bg-brand-50 disabled:cursor-default disabled:border-gray-300 disabled:text-gray-400 dark:bg-gray-900 dark:text-brand-400 dark:hover:bg-brand-500/10';
 

@@ -275,7 +275,13 @@ export default function SitePage() {
         primary={
           runGoing && ownRun
             ? { label: runState === 'queued' ? 'Queued ›' : 'Measuring ›', to: `${base}/runs/${encodeURIComponent(ownRun.run.id)}` }
-            : { label: `▶ Measure${mine.length ? ` · ${mine.length}` : ''}${ahead > 0 ? ` · queue ${ordinal(ahead + 1)}` : ''}`, onClick: () => setOver('measure', '1') }
+            : {
+                label: `▶ Measure${mine.length ? ` · ${mine.length}` : ''}${ahead > 0 ? ` · queue ${ordinal(ahead + 1)}` : ''}`,
+                onClick: () => setOver('measure', '1'),
+                // No tail of theirs here: nothing to measure (its sheet could only say so), so it
+                // looks and is disabled, with the reason under it (Q-07).
+                disabled: !!state && mine.length === 0,
+              }
         }
         note={mine.length === 0 && !runGoing && state ? 'Install a tail first: then the test can start.' : undefined}
       />

@@ -98,30 +98,30 @@ export function CableEndCard({
       title={issues.map((w) => issueSentence(w, () => name)).join('\n') || undefined}
       className={`${look} ${endBox(side)}`}
     >
-      {/* Whose tail: in the top right corner, or on a line of its own when the card is too narrow
-          for both (a phone): the name and the owner are never cut to a few letters. */}
+      {/* First row: its mark, its name and its state (the chip goes under the name when the card
+          is too narrow for both). Nothing on a card is cut to a few letters (M5). */}
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2.5 pt-1.5">
         {side === 'head' ? <HeadIcon /> : <TailIcon />}
         <b className="shrink-0 text-sm">{name}</b>
         {issues.length > 0 && <span className="text-warning-500">⚠</span>}
         <span className="ml-auto" />
-        <OwnerTag end={end} user={user} />
+        {gone ? (
+          <GoneChip k={gone} className="shrink-0 !px-1.5 !py-0 text-[10px]" />
+        ) : (
+          status && <StatusChip status={status} className="shrink-0 !px-1.5 !py-0 text-[10px]" />
+        )}
       </div>
       <div className="px-2.5 pt-0.5 pb-1.5">
-        {/* Its device and CT; its status at the right of the same line. */}
-        <div className="flex items-center gap-1.5">
-          <EndInfoLine end={end} device={device} />
+        {/* Second row: whose tail, then its device and CT, on as many lines as they need. */}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <OwnerTag end={end} user={user} />
+          <EndInfoLine end={end} device={device} wrap />
           {live && <WatchTag state="watching" small />}
           {/* Offline is said on the device's line already. */}
           {reading.note?.tone === 'late' && (
-            <span className={`min-w-0 truncate text-[10px] ${noteClass(reading.note.tone)}`} title={reading.title}>
+            <span className={`min-w-0 text-[10px] ${noteClass(reading.note.tone)}`} title={reading.title}>
               {reading.note.text}
             </span>
-          )}
-          {gone ? (
-            <GoneChip k={gone} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />
-          ) : (
-            status && <StatusChip status={status} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />
           )}
         </div>
         {noReading && (
@@ -151,15 +151,16 @@ export function CableEndCard({
  * A cable end's second line, wherever it is drawn as a card: its device (a dot, green when online)
  * and the CT model of its channels (whose tail it is: the OwnerTag in the corner).
  */
-export function EndInfoLine({ end, device }: { end: CableEnd; device?: DeviceView }) {
+export function EndInfoLine({ end, device, wrap = false }: { end: CableEnd; device?: DeviceView; wrap?: boolean }) {
   const model = [...new Set(end.channels.map((c) => c.ct).filter(Boolean))].join(', ');
   return (
     <div
-      className="flex min-w-0 items-center gap-1 truncate text-[11px] text-gray-600 dark:text-gray-300"
+      // `wrap`: on a map's card, never cut: a long device name goes on to a second line.
+      className={['flex min-w-0 items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300', wrap ? '' : 'truncate'].join(' ')}
       title={`Device ${device?.name ?? ''} ${end.device_id}: ${device?.online ? 'online' : 'offline'}`}
     >
       <span className={['h-1.5 w-1.5 shrink-0 rounded-full', device?.online ? 'bg-success-500' : 'border border-gray-400'].join(' ')} />
-      <span className="truncate">
+      <span className={wrap ? 'min-w-0 break-words' : 'truncate'}>
         {device?.name ?? end.device_id.slice(-5)}
         {device && !device.online && (
           <>
