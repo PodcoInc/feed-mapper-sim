@@ -113,12 +113,12 @@ export function Layout() {
         </nav>
         {!signedOut && (
           <div className="border-t border-gray-100 p-3 dark:border-gray-800">
-            <Link to="/app" className={`menu-item menu-item-inactive ${folded ? 'lg:justify-center lg:px-0' : ''}`} title="The app, as a field user sees it">
+            <Link to="/app" target="_blank" rel="noreferrer" className={`menu-item menu-item-inactive ${folded ? 'lg:justify-center lg:px-0' : ''}`} title="The app, as a field user sees it">
               <Icon>
                 <rect x="7" y="2" width="10" height="20" rx="2" />
                 <path d="M11 18h2" />
               </Icon>
-              <span className={`whitespace-nowrap ${short}`}>Open the app →</span>
+              <span className={`whitespace-nowrap ${short}`}>Open the app ↗</span>
             </Link>
             {/* The portal. Everyone sees it for now; later only admins will. */}
             {me?.portal_url && (
