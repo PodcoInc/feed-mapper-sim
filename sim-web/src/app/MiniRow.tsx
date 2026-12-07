@@ -4,7 +4,7 @@ import { chColor } from './channels';
 import { GoneChip, goneKey, type LineKey } from './lineStates';
 import { boxHeight, EndBox, PORT_GAP, Wires, type WireLabel, type WireLine } from './Wires';
 import { shortReason } from './explain';
-import { STATUS, StatusChip, statusOfEnd, statusOfOutcome, type Status } from './StatusChip';
+import { reasonDetail, STATUS, StatusChip, statusOfEnd, statusOfOutcome, type Status } from './StatusChip';
 
 const NO_READING: Record<string, string> = {
   no_current: 'no current',
@@ -30,6 +30,8 @@ export function MiniRow({
   status: given,
   onOpen,
   actions,
+  sameCount,
+  minAmps,
 }: {
   row: ResultRow;
   end?: EndResult;
@@ -38,6 +40,10 @@ export function MiniRow({
   status?: Status;
   onOpen: () => void;
   actions?: { busy: boolean; onConfirm: () => void; onReject: () => void };
+  /** No head: false when the run compared it with no head (none had its number of channels). */
+  sameCount?: boolean;
+  /** The run's thresholds.min_amps: said in the step for no current (P3). */
+  minAmps?: number | null;
 }) {
   const [rejecting, setRejecting] = useState(false);
   const gone = end ? goneKey(end.standing) : null;
@@ -51,7 +57,7 @@ export function MiniRow({
   const pairs: number[][] =
     end && !settledHere && end.channel_map?.length
       ? end.channel_map.map((p) => [p.head.channel, p.tail.channel])
-      : (row.channel_pairs ?? (head ? [[1, 1]] : []));
+      : (row.channel_pairs ?? []);
   const cands: { name: string; to?: string }[] = end
     ? (end.reason_detail?.candidates ?? []).map((c) => ({ name: c.cable_end.name, to: c.matched_to?.name }))
     : row.candidates.map((c) => ({ name: c.name }));
@@ -65,7 +71,12 @@ export function MiniRow({
           candidates: cands.map((c) => ({ name: c.name, matchedTo: c.to })),
           gone,
           rejected: row.rejected && !row.how,
+          sameCount,
+          minAmps,
         });
+  // After the status, why (P3): "no current", "recording missing", "2 heads look the same".
+  const reasonCode = end ? end.reason : row.reason;
+  const detail = status === 'cannot_tell' || status === 'not_tested' ? reasonDetail(reasonCode, cands.length) : undefined;
   const fork = !head && (status === 'cannot_tell' || status === 'phases_unclear') && !reading && cands.length > 0;
 
   return (
@@ -95,10 +106,11 @@ export function MiniRow({
         badge={badgeOf(status, !!reading)}
       />
       {/* One line under it: the state (small) and why, the run's time, and the two answers as icons. */}
-      <div className="mt-1 flex min-h-8 items-center gap-1.5">
-        <StatusChip status={status} className="!px-2 !py-0 text-[11px]" />
+      <div className="mt-1 flex min-h-8 flex-wrap items-center gap-1.5">
+        <StatusChip status={status} detail={detail} className="!px-2 !py-0 text-[11px]" />
         {gone && <GoneChip k={gone} className="!px-2 !py-0 text-[11px]" />}
-        <span className="min-w-0 flex-1 truncate text-[12px] text-gray-600 dark:text-gray-300">{why}</span>
+        {/* Wraps: a step to take is read in full (P3). */}
+        <span className="min-w-0 flex-1 text-[12px] leading-snug text-gray-600 dark:text-gray-300">{why}</span>
         {runAt && <span className="shrink-0 text-[11px] text-gray-500 dark:text-gray-400">{runAt}</span>}
         {actions && !gone && (
           <div className="flex shrink-0 items-center gap-1.5" onClick={(ev) => ev.stopPropagation()}>
@@ -201,6 +213,8 @@ function Drawing({
     const k = hs.length;
     const y = (i: number) => tailY + (i - (k - 1) / 2) * PORT_GAP;
     hs.forEach(([h, t], i) => lines.push({ y1: y(i), y2: y(ts.indexOf(t)), color: ink ?? chColor(h), width: 2.6 }));
+    // Its channels not known: one grey line box to box, not a made-up ch1 → ch1 (lines audit P10).
+    if (k === 0) lines.push({ y1: tailY, y2: tailY, color: 'var(--color-gray-400)', width: 2.6 });
     left.push({ key: 'head', y: tailY, node: <EndBox side="head" size="lg" name={head} grey={grey} ports={k > 1 ? hs.map((p) => p[0]) : []} /> });
   }
   if (!head)
@@ -214,9 +228,10 @@ function Drawing({
   if (more > 0) left.push({ key: 'more', y: H - 6, node: <span className="text-[11px] text-gray-500 dark:text-gray-400">+{more} more</span> });
   if (!head && !shown.length) {
     if (reading) {
-      lines.push({ x1: 62, y1: tailY, y2: tailY, color: ink ?? STATUS.cannot_tell.color, width: 2.6 });
+      // Not tested (its recording missing): grey, not the orange of could not tell.
+      lines.push({ x1: 62, y1: tailY, y2: tailY, color: ink ?? (status === 'not_tested' ? 'var(--color-gray-400)' : STATUS.cannot_tell.color), width: 2.6 });
       if (badge) badges.push({ k: badge, x: 62, y: tailY, r: 11 });
-      labels.push({ x: 52, y: tailY, anchor: 'end', text: reading, className: grey ? 'text-[12px] text-gray-400' : 'text-[12px] text-warning-700 dark:text-warning-400' });
+      labels.push({ x: 46, y: tailY, anchor: 'end', text: reading, className: grey ? 'text-[12px] text-gray-400' : 'text-[12px] text-warning-700 dark:text-warning-400' });
     } else if (status === 'not_connected') {
       labels.push({ x: 96, y: tailY, anchor: 'end', text: 'not connected', className: 'text-[12px] text-gray-600 dark:text-gray-300' });
     } else if (badge) badges.push({ k: badge, x: 88, y: tailY, r: 11 });

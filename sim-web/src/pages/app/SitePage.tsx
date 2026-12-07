@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { CableEnd, DeviceView, Issue, ResultRow } from '../../api/app';
 import { ApiError, errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
-import { appBase, runStateLabel, settleRows, who } from '../../app/results';
+import { appBase, replacedLive, runStateLabel, settleRows, who } from '../../app/results';
 import StartSheet, { ordinal } from './StartSheet';
 import { InstallOverlay } from './InstallPage';
 import { BottomBar } from '../../app/BottomBar';
@@ -14,7 +14,8 @@ import type { Blocked, Conn } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
-import { statusOfEnd, type Status } from '../../app/StatusChip';
+import { reasonDetail, statusOfEnd, type Status } from '../../app/StatusChip';
+import { readingReason } from '../../app/explain';
 import { LivePill } from '../../app/LivePill';
 import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
 import { issueSentence } from '../../app/startCheck';
@@ -51,7 +52,7 @@ export default function SitePage() {
   const setOver = (k: string, v: string | null) =>
     setParams((p) => {
       const n = new URLSearchParams(p);
-      for (const x of ['measure', 'end', 'mac', 'tail', 'run']) n.delete(x);
+      for (const x of ['measure', 'dev', 'end', 'mac', 'tail', 'run']) n.delete(x);
       if (v) n.set(k, v);
       return n;
     });
@@ -322,6 +323,10 @@ type Draw =
 interface Look {
   status: Status | null;
   gone: LineKey | null;
+  /** Replaced, but drawn by its status (its suggestion still stands): the "Replaced later" tag beside the chip. */
+  later?: LineKey | null;
+  /** After the status, why (P3): "no current", "recording missing", "2 heads look the same". */
+  detail?: string;
   draw: Draw | null;
   note?: ReactNode;
   grey: boolean;
@@ -339,6 +344,8 @@ function lookOf(e: BoardEnd, r: ResultRow | undefined): Look {
   if (!r || r.status === 'untested') return { status: 'not_tested', gone: null, draw: null, grey: true };
   const gone = goneKeyOfRow(r);
   if (gone) return { status: null, gone, draw: null, grey: false };
+  // Replaced, its suggestion still standing (P2): as its status, with the tag.
+  if (replacedLive(r)) return { ...lookOf(e, { ...r, replaced: false }), later: 'replaced' };
   const status = statusOfEnd(r.status, r.how, r.reason);
   const cands = r.candidates.map((c) => c.external_id);
   const names = r.candidates.map((c) => c.name).join(' / ');
@@ -355,15 +362,17 @@ function lookOf(e: BoardEnd, r: ResultRow | undefined): Look {
         ? { status, gone: null, draw: { kind: 'cable', head: cands[0], status, pairs: null }, grey: false }
         : { status, gone: null, draw: { kind: 'cands', heads: cands, k: 'phases_unclear' }, note: cands.length ? `${names} ?` : undefined, grey: false };
     case 'cannot_tell':
+      // With no head to draw (no usable reading): no stub, as if a line were still to come; why on the card (P3).
       return cands.length
-        ? { status, gone: null, draw: { kind: 'cands', heads: cands, k: 'cannot_tell' }, note: `${names} ?`, grey: false }
-        : { status, gone: null, draw: { kind: 'edge', k: 'cannot_tell', stub: true }, note: NO_READING[r.reason ?? ''] ?? undefined, grey: false };
+        ? { status, detail: reasonDetail(r.reason, cands.length), gone: null, draw: { kind: 'cands', heads: cands, k: 'cannot_tell' }, note: `${names} ?`, grey: false }
+        : { status, detail: reasonDetail(r.reason), gone: null, draw: null, note: readingReason(r.reason)?.short, grey: false };
     case 'no_head':
       return { status, gone: null, draw: { kind: 'edge', k: 'no_head', stub: false }, grey: false };
     case 'not_connected':
       return { status, gone: null, draw: null, grey: true };
     default:
-      return { status, gone: null, draw: null, grey: status === 'not_tested' };
+      // Not tested; its recording missing says so (P3).
+      return { status, detail: reasonDetail(r.reason), gone: null, draw: null, note: readingReason(r.reason)?.short, grey: status === 'not_tested' };
   }
 }
 
@@ -488,6 +497,8 @@ function SiteBoard({
         user={user}
         status={l?.status ?? null}
         gone={l?.gone ?? null}
+        later={l?.later ?? null}
+        statusDetail={l?.detail}
         note={l?.note}
         faded={!!l?.grey}
         selected={(!!e.end && e.end.id === selected) || e.id === flash}

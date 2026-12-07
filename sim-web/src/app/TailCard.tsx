@@ -105,10 +105,14 @@ export function TailCard({
   const [pick, setPick] = useState<string | null>(decidable && cands.length === 1 ? cands[0].cable_end.id : null);
   const [pairs, setPairs] = useState<number[][] | null>(null);
   useEffect(() => onPick?.(pick), [pick]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The starting channel pairs, once a head is picked and the cable ends are known.
+  // The phases to set, once a head is picked and the cable ends are known: none set yet (tail
+  // channel 0), so nothing is drawn as if it were an answer (lines audit P6).
   useEffect(() => {
-    if (pick && channelsUnclear) setPairs(defaultPairs(cableEnds, pick, id));
+    if (pick && channelsUnclear) setPairs(unsetPairs(cableEnds, pick, id));
   }, [cableEnds, pick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The phases set so far, and whether every head channel has its tail channel.
+  const setSoFar = (pairs ?? []).filter(([, t]) => t > 0);
+  const allSet = !channelsUnclear || (!!pairs && pairs.length > 0 && setSoFar.length === pairs.length);
   const bases = channelsUnclear ? BASES.phases : BASES.heads;
   const [basis, setBasis] = useState(bases[0]);
   const [other, setOther] = useState('');
@@ -150,7 +154,8 @@ export function TailCard({
   } else if (decidable && pick) {
     const c = cands.find((x) => x.cable_end.id === pick);
     head = { info: c?.cable_end ?? null, ce: cableEnds.find((x) => x.id === pick) };
-    drawn = pairs ?? defaultPairs(cableEnds, pick, id);
+    // The run's own channel map for that head (not a made-up ch i → ch i); none while the phases are set.
+    drawn = channelsUnclear ? setSoFar : toPairs(run?.result?.pairs?.find((p) => p.head.id === pick && p.tail.id === id)?.channel_map);
   }
   if (!kept && e.outcome !== 'matched') amps = { head: {}, tail: {} };
   // A head picked: the cards carry each channel's current at the run (the whole recording's RMS).
@@ -400,11 +405,17 @@ export function TailCard({
           <div className="mt-3 flex items-baseline gap-1.5">
             <b className="text-[13px]">Phases</b>
             <span className="text-[11px] text-gray-500 dark:text-gray-400">set each head channel's tail channel</span>
+            {!allSet && (
+              <span className="ml-auto text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                {pairs.length - setSoFar.length} of {pairs.length} not set
+              </span>
+            )}
           </div>
-          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={pairs} amps={amps} dashed={false} editable={false} onChange={setPairs} />
+          {/* Only the phases set: a line appears as each is picked. */}
+          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={setSoFar} amps={amps} dashed={false} editable={false} onChange={setPairs} />
           {runCaption}
-          <PhasePicker pairs={pairs} onChange={setPairs} />
-          {run && <PickEvidence site={site} run={run} tailId={id} headId={pick} setPairs={pairs} cableEnds={cableEnds} />}
+          <PhasePicker pairs={pairs} tails={tail?.channels.map((c) => c.channel) ?? []} onChange={setPairs} />
+          {run && <PickEvidence site={site} run={run} tailId={id} headId={pick} setPairs={setSoFar.length ? setSoFar : null} cableEnds={cableEnds} />}
         </>
       ) : decidable && !settled && pick && run ? (
         <>
@@ -510,7 +521,7 @@ export function TailCard({
                   Not right
                 </Button>
               )}
-              <Button className="flex-1" loading={busy === id} disabled={!note || (decidable && !pick)} onClick={replace}>
+              <Button className="flex-1" loading={busy === id} disabled={!note || (decidable && !pick) || !allSet} onClick={replace}>
                 ✓ Replace with this
               </Button>
             </>
@@ -530,7 +541,7 @@ export function TailCard({
               ✓ Not connected
             </Button>
           ) : decidable ? (
-            <Button className="flex-1" disabled={!pick || !note} loading={busy === id} onClick={decide}>
+            <Button className="flex-1" disabled={!pick || !note || !allSet} loading={busy === id} onClick={decide}>
               {pick ? `✓ It is ${headName(pick)}${channelsUnclear ? ', as set' : ''}` : 'Pick a head'}
             </Button>
           ) : null}
@@ -543,15 +554,15 @@ export function TailCard({
   return card;
 }
 
-/** Swaps: head channel `h` takes tail channel `t`, and the head channel that had `t` takes h's old one. */
+/** Swaps: head channel `h` takes tail channel `t`, and the head channel that had `t` takes h's old one (0: none yet). */
 function setPair(pairs: number[][], h: number, t: number): number[][] {
   const from = pairs.find(([x]) => x === h)?.[1];
   return pairs.map(([x, y]) => (x === h ? [x, t] : y === t && from !== undefined ? [x, from] : [x, y]));
 }
 
-/** A row per head channel with a button per tail channel: tap the one it goes to. */
-function PhasePicker({ pairs, onChange }: { pairs: number[][]; onChange: (p: number[][]) => void }) {
-  const tails = [...pairs.map(([, t]) => t)].sort((a, b) => a - b);
+/** A row per head channel with a button per tail channel: tap the one it goes to (none is set at first). */
+function PhasePicker({ pairs, tails: given, onChange }: { pairs: number[][]; tails: number[]; onChange: (p: number[][]) => void }) {
+  const tails = [...given].sort((a, b) => a - b);
   return (
     <div className="mt-1 space-y-1.5">
       {pairs.map(([h, cur]) => (
@@ -664,12 +675,12 @@ const goneBox = (side: 'head' | 'tail') =>
     ? 'rounded-md border-[1.5px] border-l-[6px] border-gray-300 border-l-brand-500 bg-gray-50 dark:border-gray-600 dark:border-l-brand-500 dark:bg-gray-800'
     : 'rounded-2xl border-[1.5px] border-r-[6px] border-gray-300 border-r-warning-500 bg-gray-50 dark:border-gray-600 dark:border-r-warning-500 dark:bg-gray-800';
 
-/** Head channel i goes with tail channel i, in channel order: the starting point to adjust. */
-function defaultPairs(ends: CableEnd[], head: string, tail: string): number[][] | null {
+/** Each head channel with no tail channel set yet (0): the phases to set, none guessed. */
+function unsetPairs(ends: CableEnd[], head: string, tail: string): number[][] | null {
   const h = ends.find((x) => x.id === head)?.channels.map((c) => c.channel) ?? [];
   const t = ends.find((x) => x.id === tail)?.channels.map((c) => c.channel) ?? [];
   if (!h.length || h.length !== t.length) return null;
-  return h.map((c, i) => [c, t[i]]);
+  return h.map((c) => [c, 0]);
 }
 
 /**

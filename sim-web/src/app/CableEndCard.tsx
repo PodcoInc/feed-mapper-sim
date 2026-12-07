@@ -32,6 +32,8 @@ export function CableEndCard({
   ringed = false,
   faded = false,
   gone = null,
+  later = null,
+  statusDetail,
   note,
   noReading,
   onClick,
@@ -49,6 +51,10 @@ export function CableEndCard({
   status?: Status | null;
   /** Nothing of its own stands (not right, replaced, cleared): where it went, in place of the status. */
   gone?: LineKey | null;
+  /** Its result was replaced but its run's suggestion still stands: a grey tag ("⇄ Replaced later") beside the status. */
+  later?: LineKey | null;
+  /** After the status, why (P3): "Cannot tell · no current". */
+  statusDetail?: string;
   /** The device's warnings: a ⚠ with them on hover. */
   issues?: Issue[];
   /** Someone watches its device's current (`watched`): a WATCHING tag after its device. */
@@ -108,8 +114,9 @@ export function CableEndCard({
         {gone ? (
           <GoneChip k={gone} className="shrink-0 !px-1.5 !py-0 text-[10px]" />
         ) : (
-          status && <StatusChip status={status} className="shrink-0 !px-1.5 !py-0 text-[10px]" />
+          status && <StatusChip status={status} detail={statusDetail} className={`!px-1.5 !py-0 text-[10px] ${statusDetail ? 'min-w-0 !whitespace-normal' : 'shrink-0'}`} />
         )}
+        {!gone && later && <GoneChip k={later} className="shrink-0 !px-1.5 !py-0 text-[10px]" />}
       </div>
       <div className="px-2.5 pt-0.5 pb-1.5">
         {/* Second row: whose tail, then its device and CT, on as many lines as they need. */}
@@ -349,7 +356,10 @@ export function CableLines({
   const tap = onTap ? { onClick: onTap, className: 'pointer-events-auto cursor-pointer' } : {};
   const path = (y1: number, y2: number, x1 = h.right, x2 = t.left) => `M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`;
   const rows = (pairs ?? []).map(([hc, tc]) => ({ hc, a: at.get(`${head}|${hc}`), b: at.get(`${tail}|${tc}`) }));
-  if (!rows.length || rows.some((r) => !r.a || !r.b)) {
+  // A conflict of several channels (lines audit P4): one grey line between brackets, not a line a
+  // channel; what matters is that the head is taken, not which phase goes where.
+  const conflictBracket = k === 'conflict' && rows.length > 1;
+  if (!rows.length || rows.some((r) => !r.a || !r.b) || conflictBracket) {
     // One line for the cable: from the middle of each card's channel column (not a channel's port,
     // which would read as that channel's pair), else the card's middle.
     const mid = (id: string, r: DOMRect) => {
@@ -364,7 +374,7 @@ export function CableLines({
       [...at.entries()].filter(([key]) => key.startsWith(`${id}|`)).map(([, v]) => ({ x: v.left + v.width / 2, y: v.top + v.height / 2 }));
     const hp = portsOf(head);
     const tp = portsOf(tail);
-    if (status === 'phases_unclear' && hp.length > 1 && tp.length > 1) {
+    if ((status === 'phases_unclear' || conflictBracket) && hp.length > 1 && tp.length > 1) {
       const B = 9;
       const bracket = (ps: { x: number; y: number }[], dir: 1 | -1) => {
         const bx = ps[0].x + dir * B;
@@ -373,12 +383,12 @@ export function CableLines({
       };
       const bh = bracket(hp, 1);
       const bt = bracket(tp, -1);
-      const orange = STATUS.phases_unclear.color;
+      const ink = conflictBracket ? 'var(--color-gray-500)' : STATUS.phases_unclear.color;
       return (
         <>
-          <path d={bh.d} fill="none" stroke={orange} strokeWidth={2} />
-          <path d={bt.d} fill="none" stroke={orange} strokeWidth={2} />
-          <path d={path(bh.y, bt.y, bh.x, bt.x)} fill="none" stroke={orange} strokeWidth={2.2} strokeDasharray={dash} />
+          <path d={bh.d} fill="none" stroke={ink} strokeWidth={2} />
+          <path d={bt.d} fill="none" stroke={ink} strokeWidth={2} />
+          <path d={path(bh.y, bt.y, bh.x, bt.x)} fill="none" stroke={ink} strokeWidth={2.2} strokeDasharray={dash} />
           {k && (
             <g {...tap}>
               <LineBadge k={k} cx={(bh.x + bt.x) / 2} cy={(bh.y + bt.y) / 2} r={8} />
@@ -400,8 +410,17 @@ export function CableLines({
     );
   }
   const ends = rows.map(({ a, b }) => ({ x1: a!.left + a!.width / 2, y1: a!.top + a!.height / 2, x2: b!.left + b!.width / 2, y2: b!.top + b!.height / 2 }));
-  const cx = ends.reduce((n, e) => n + (e.x1 + e.x2) / 2, 0) / ends.length;
-  const cy = ends.reduce((n, e) => n + (e.y1 + e.y2) / 2, 0) / ends.length;
+  let cx = ends.reduce((n, e) => n + (e.x1 + e.x2) / 2, 0) / ends.length;
+  let cy = ends.reduce((n, e) => n + (e.y1 + e.y2) / 2, 0) / ends.length;
+  // A conflict's badge near its own tail, on its line: in the middle it sits where the lines of a
+  // narrow column cross, and reads as another cable's (lines audit P4).
+  if (k === 'conflict' && ends.length === 1) {
+    const e = ends[0];
+    const u = 0.8;
+    const bez = (a: number, b: number, c: number, d: number) => (1 - u) ** 3 * a + 3 * (1 - u) ** 2 * u * b + 3 * (1 - u) * u ** 2 * c + u ** 3 * d;
+    cx = bez(e.x1, e.x1 + 30, e.x2 - 30, e.x2);
+    cy = bez(e.y1, e.y1, e.y2, e.y2);
+  }
   return (
     <>
       {ends.map((e, i) => (
@@ -420,7 +439,8 @@ export function CableLines({
 /**
  * A tail the run could not choose a head for (Cannot tell): a dashed line from each head it could be
  * on, meeting at the tail's port (H3, as the portal draws it); port to port in the channel's colour
- * when both have one channel, else orange card to card. Drawn only while that tail is selected, so
+ * when both have one channel; several channels, a bracket over each candidate's ports and the tail's,
+ * one line a candidate meeting at the badge. Drawn only while that tail is selected, so
  * the board stays readable; its badge (EdgeBadge) sits just before the meeting point.
  */
 export function CandidateLines({ at, heads, tail }: { at: Map<string, DOMRect>; heads: string[]; tail: string }) {
@@ -428,6 +448,36 @@ export function CandidateLines({ at, heads, tail }: { at: Map<string, DOMRect>; 
   if (!t) return null;
   const portsOf = (id: string) => [...at.entries()].filter(([key]) => key.startsWith(`${id}|`));
   const tp = portsOf(tail);
+  // Several channels (H3, as the portal draws it): a bracket over each candidate's ports and the
+  // tail's, one dashed line from each candidate, all meeting where the tail's badge is (EdgeBadge).
+  if (tp.length > 1) {
+    const B = 9;
+    const pts = (es: [string, DOMRect][]) => es.map(([, v]) => ({ x: v.left + v.width / 2, y: v.top + v.height / 2 }));
+    const bracket = (ps: { x: number; y: number }[], dir: 1 | -1) => {
+      const bx = ps[0].x + dir * B;
+      const ys = ps.map((p) => p.y);
+      return { d: ps.map((p) => `M${p.x},${p.y} H${bx}`).join(' ') + ` M${bx},${Math.min(...ys)} V${Math.max(...ys)}`, x: bx, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+    };
+    const bt = bracket(pts(tp), -1);
+    const meet = { x: t.left - 14, y: bt.y };
+    const orange = STATUS.cannot_tell.color;
+    return (
+      <>
+        <path d={bt.d} fill="none" stroke={orange} strokeWidth={2} />
+        {heads.map((id) => {
+          const hp = portsOf(id);
+          if (hp.length < 2) return null;
+          const bh = bracket(pts(hp), 1);
+          return (
+            <g key={id}>
+              <path d={bh.d} fill="none" stroke={orange} strokeWidth={2} />
+              <path d={`M${bh.x},${bh.y} C${bh.x + 30},${bh.y} ${meet.x - 30},${meet.y} ${meet.x},${meet.y}`} fill="none" stroke={orange} strokeWidth={2.2} strokeDasharray={lineDash('dashed')} />
+            </g>
+          );
+        })}
+      </>
+    );
+  }
   const tOne = tp.length === 1 ? tp[0][1] : null;
   const x2 = tOne ? tOne.left + tOne.width / 2 : t.left;
   const y2 = tOne ? tOne.top + tOne.height / 2 : t.top + t.height / 2;
@@ -463,7 +513,9 @@ export function CandidateLines({ at, heads, tail }: { at: Map<string, DOMRect>; 
 export function EdgeBadge({ at, tail, k, stub = false, onTap }: { at: Map<string, DOMRect>; tail: string; k: LineKey; stub?: boolean; onTap?: () => void }) {
   const t = at.get(tail);
   if (!t) return null;
-  const y = t.top + t.height / 2;
+  // Level with the middle of its ports (where its candidates' lines meet), else the card's middle.
+  const ys = [...at.entries()].filter(([key]) => key.startsWith(`${tail}|`)).map(([, v]) => v.top + v.height / 2);
+  const y = ys.length ? (Math.min(...ys) + Math.max(...ys)) / 2 : t.top + t.height / 2;
   const x = t.left - 14;
   return (
     <g onClick={onTap} className={onTap ? 'pointer-events-auto cursor-pointer' : undefined}>

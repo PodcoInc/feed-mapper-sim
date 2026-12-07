@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { EndResult, ResultDetail, ResultRow } from '../api/app';
 import { chColor } from './channels';
-import { waitingInConflict } from './results';
+import { replacedLive, waitingInConflict } from './results';
 import { STATUS, StatusChip, type Status } from './StatusChip';
 
 /**
@@ -101,7 +101,8 @@ export function lineOfRow(status: Status): { key: LineKey | null; shape: LineSha
 /** A Results row's grey key: marked not right, replaced or cleared (nothing of its own stands). */
 export function goneKeyOfRow(r: ResultRow): LineKey | null {
   if (r.rejected && r.status === 'no_match' && !r.how) return 'not_right';
-  if (r.replaced) return r.cleared ? 'cleared' : 'replaced';
+  // Replaced, but its suggestion still stands (conflict or suggested): drawn by that status (P2).
+  if (r.replaced && !replacedLive(r)) return r.cleared ? 'cleared' : 'replaced';
   return null;
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AppError, type DeviceView, type ResultRow } from '../../api/app';
 import { endBox, idleBox } from '../../app/cableEnd';
 import { Amps, CardColumns, cardNames, DeviceCard, type CardLook } from '../../app/DeviceCard';
@@ -32,6 +32,9 @@ export default function StartSheet({ onClose }: { onClose: () => void }) {
   const state = d.state;
   const [results, setResults] = useState<ResultRow[] | null>(null);
   const [only, setOnly] = useState(false);
+  // Opened from a tail's "Measure again" (?dev=): only that tail's device, until another choice is tapped.
+  const [params] = useSearchParams();
+  const [pinned, setPinned] = useState<string | null>(params.get('dev'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReactNode>(null);
   const loadResults = useCallback(() => {
@@ -51,7 +54,8 @@ export default function StartSheet({ onClose }: { onClose: () => void }) {
   const settled = new Set((results ?? []).filter((r) => r.how || r.status === 'matched').map((r) => r.cable_end.id));
   const openEnds = myEnds.filter((c) => !settled.has(c.id));
   const openDevs = [...new Set(openEnds.map((c) => c.device_id))];
-  const chosen = only ? openDevs : mine.map((x) => x.device_id);
+  const pinnedDev = pinned && mine.some((x) => x.device_id === pinned) ? pinned : null;
+  const chosen = pinnedDev ? [pinnedDev] : only ? openDevs : mine.map((x) => x.device_id);
   const chosenSet = new Set(chosen);
   const takes = myEnds.filter((c) => chosenSet.has(c.device_id)).length;
 
@@ -122,19 +126,26 @@ export default function StartSheet({ onClose }: { onClose: () => void }) {
           <button
             key={String(k)}
             type="button"
-            aria-pressed={only === k}
-            onClick={() => setOnly(k as boolean)}
+            aria-pressed={!pinnedDev && only === k}
+            onClick={() => (setPinned(null), setOnly(k as boolean))}
             className={[
               'cursor-pointer rounded-full border-[1.5px] px-3 py-1 text-sm',
-              only === k ? 'border-brand-500 bg-brand-50 font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300' : 'border-gray-300 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200',
+              !pinnedDev && only === k ? 'border-brand-500 bg-brand-50 font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300' : 'border-gray-300 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200',
             ].join(' ')}
           >
             {label as string}
           </button>
         ))}
+        {pinnedDev && (
+          <span aria-pressed className="rounded-full border-[1.5px] border-brand-500 bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
+            Only {endNames(state, pinnedDev)}
+          </span>
+        )}
       </div>
       <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
-        {only
+        {pinnedDev
+          ? `Only ${endNames(state, pinnedDev)}: ${takes} tail${takes === 1 ? '' : 's'} on its device, with every head.`
+          : only
           ? 'Only unsettled: settled tails are not checked again in this run; other tails on the same device are measured too.'
           : `Every tail of yours: ${takes} tail${takes === 1 ? '' : 's'} on ${chosen.length} device${chosen.length === 1 ? '' : 's'}, with every head.`}
       </p>

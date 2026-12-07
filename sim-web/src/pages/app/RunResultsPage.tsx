@@ -138,6 +138,8 @@ export default function RunResultsPage() {
         end={x.e}
         status={x.status}
         onOpen={() => open(x.e.cable_end.id)}
+        sameCount={run?.result?.pairs ? run.result.pairs.some((p) => p.tail.id === x.e.cable_end.id) : undefined}
+        minAmps={run?.thresholds?.min_amps ?? null}
         actions={actions && owner && x.e.standing === 'waiting' ? { busy: busy === x.e.cable_end.id, onConfirm: () => void confirm(x.e), onReject: () => void reject(x.e) } : undefined}
       />
     ) : null;

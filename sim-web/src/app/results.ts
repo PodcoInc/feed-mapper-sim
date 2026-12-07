@@ -10,6 +10,16 @@ export const whoTo = (u: UserRef | null | undefined, viewer: string) => (u && u.
  * A run's answer for a tail that waits, in conflict with a confirmed result, as Results says it:
  * the server says so, or a result in the way is someone else's (not the tail owner's own older one).
  */
+/**
+ * A replaced result whose run's suggestion still stands on the server (P2, 2026-12-07): `conflict`
+ * (its head is confirmed to another tail: it can be put back) or `suggested` (its head is free
+ * again: it can be confirmed). Drawn and settled by that status, with a "Replaced later" tag; a
+ * cleared one is not (it no longer counts).
+ */
+export function replacedLive(r: { replaced?: boolean; cleared?: boolean; status: string } | null | undefined): boolean {
+  return !!r && !!r.replaced && !r.cleared && (r.status === 'conflict' || r.status === 'suggested');
+}
+
 export function waitingInConflict(standing: Standing | null | undefined, d: ResultDetail | null | undefined): boolean {
   if (standing !== 'waiting' || !d) return false;
   const owner = d.cable_end.user?.id;
@@ -28,7 +38,8 @@ export function toSettle(rows: ResultRow[], user: string): number {
 /** The rows `toSettle` counts, in the board's order (by external id, numbers as numbers). */
 export function settleRows(rows: ResultRow[], user: string): ResultRow[] {
   return rows
-    .filter((r) => r.cable_end.side === 'tail' && r.cable_end.user?.id === user && !r.how && r.status !== 'untested' && r.status !== 'matched')
+    // Its recording missing counts as not tested (P3), not as one to settle.
+    .filter((r) => r.cable_end.side === 'tail' && r.cable_end.user?.id === user && !r.how && r.status !== 'untested' && r.status !== 'matched' && !(r.status === 'inconclusive' && r.reason === 'capture_missing'))
     .sort((a, b) => a.cable_end.external_id.localeCompare(b.cable_end.external_id, undefined, { numeric: true }));
 }
 

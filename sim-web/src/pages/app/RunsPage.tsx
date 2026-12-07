@@ -5,7 +5,7 @@ import { useParams } from 'react-router-dom';
 import { type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
 import { appBase, runShort, when, who } from '../../app/results';
 import { statusOfOutcome, type Status } from '../../app/StatusChip';
-import { goneKey, LINE, lineOfEnd, type LineKey, type LineLook } from '../../app/lineStates';
+import { goneKey, LINE, type LineKey } from '../../app/lineStates';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
@@ -163,8 +163,6 @@ interface Line {
   /** What became of it. */
   /** Where the tail stands: a status (with who), or where a run's answer went once it no longer counts. */
   now: { status: Status; detail?: string } | { gone: LineKey; title?: string };
-  /** Its line as it stands now. */
-  wire: LineLook;
 }
 
 function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user: string): Line {
@@ -217,9 +215,7 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user:
     default:
       now = { gone: 'no_head' };
   }
-  // Settled: as it was settled (the results say whether to a head); else as the run left it.
-  const l: LineLook = settled ? (row?.matched_end ? { key: 'matched', shape: 'solid' } : { key: null, shape: 'none' }) : lineOfEnd(e);
-  return { e, found, now, wire: conflict && l.key === 'to_confirm' ? { ...l, key: 'conflict' } : l };
+  return { e, found, now };
 }
 
 
