@@ -1344,7 +1344,7 @@ function UsedBy({ list }: { list: string[] }) {
       {[...bySite.entries()].map(([site, n], k) => (
         <Fragment key={site}>
           {k > 0 && ' · '}
-          <Link to={`/sites/${encodeURIComponent(site)}?tab=workspace`} className="text-brand-600 hover:underline dark:text-brand-400" title={`${n} instance${n === 1 ? '' : 's'} on ${site}: open its workspace`}>
+          <Link to={`/sites/${encodeURIComponent(site)}?tab=map`} className="text-brand-600 hover:underline dark:text-brand-400" title={`${n} instance${n === 1 ? '' : 's'} on ${site}: open its map`}>
             {site}
           </Link>
           {n > 1 && ` ×${n}`}

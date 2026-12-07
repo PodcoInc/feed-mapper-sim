@@ -221,6 +221,25 @@ func (s *Server) deleteSite(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// siteResults passes on the site's results list from mapper-server (read
+// with the mapping key), for the site page's "Results · on the portal".
+func (s *Server) siteResults(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	raw, err := s.Mapper.Results(ctx, c.Param("id"))
+	if err != nil {
+		var he *mapper.HTTPError
+		if errors.As(err, &he) {
+			c.Data(he.Status, "application/json", he.Body)
+			c.Abort()
+			return
+		}
+		fail(c, http.StatusBadGateway, "sim_target_unreachable", err.Error())
+		return
+	}
+	c.Data(http.StatusOK, "application/json", raw)
+}
+
 // siteDomain tells whether mapper-server has the site's domain yet (read with
 // the mapping key: this is the backend's own check, not the app's).
 func (s *Server) siteDomain(c *gin.Context) {

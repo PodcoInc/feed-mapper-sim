@@ -382,6 +382,14 @@ func (c *Client) Run(ctx context.Context, domain, runID string) (*Run, error) {
 	return &r, nil
 }
 
+// Results is a domain's results list (GET /domains/{id}/results) as
+// mapper-server sends it: every cable end with where it stands, everyone's.
+func (c *Client) Results(ctx context.Context, domain string) (json.RawMessage, error) {
+	var raw json.RawMessage
+	err := c.getJSON(ctx, "/domains/"+url.PathEscape(domain)+"/results", &raw)
+	return raw, err
+}
+
 // Runs lists a domain's newest runs.
 func (c *Client) Runs(ctx context.Context, domain string, limit int) ([]RunSummary, error) {
 	var list []RunSummary

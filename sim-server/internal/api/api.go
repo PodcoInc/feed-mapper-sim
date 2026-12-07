@@ -78,6 +78,7 @@ func (s *Server) Router() *gin.Engine {
 	v1.PATCH("/sites/:id", s.patchSite)
 	v1.DELETE("/sites/:id", s.deleteSite)
 	v1.GET("/sites/:id/domain", s.siteDomain)
+	v1.GET("/sites/:id/results", s.siteResults)
 	v1.GET("/faults", func(c *gin.Context) { c.JSON(http.StatusOK, simdevice.Faults()) })
 	v1.GET("/devices", func(c *gin.Context) { c.JSON(http.StatusOK, s.Devices.List()) })
 	v1.POST("/devices", s.createDevice)

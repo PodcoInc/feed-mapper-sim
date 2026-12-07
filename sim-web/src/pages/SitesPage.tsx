@@ -6,12 +6,12 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { Site, SiteDomain, VerdictSummary } from '../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../components/ui';
-import { SiteDetail, type SiteTab } from './SiteDetailPage';
+import { SiteDetail, tabOf } from './SiteDetailPage';
 import { runTone, TONE_TEXT, verdictLine } from '../app/Verdicts';
 
 /**
  * Sites (design §6), like Devices and Signal sources: the app backend's sites on the left, the
- * chosen one on the right with its tabs. On the Workspace tab the list folds away so the canvas has
+ * chosen one on the right with its tabs. On the Map tab the list folds away so the canvas has
  * the width; the site's name above it switches sites, ☰ beside it shows the list again. Making a site does not call
  * mapper-server: its domain appears when the first device is assigned.
  */
@@ -20,8 +20,8 @@ export default function SitesPage() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const adding = params.get('new') !== null;
-  const t = params.get('tab');
-  const tab: SiteTab = t === 'runs' || t === 'workspace' ? t : 'summary';
+  // Map (the old ?tab=workspace too), Runs, else Overview.
+  const tab = tabOf(params.get('tab'));
   const [sites, setSites] = useState<Site[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(() => sim.sites().then(setSites).catch((e) => setError(errorText(e))), []);
@@ -29,10 +29,10 @@ export default function SitesPage() {
     void reload();
   }, [reload]);
   const chosen = sites?.find((s) => s.external_id === id) ?? (id ? undefined : sites?.[0]);
-  // Shown for a while on the Workspace tab after ☰; folded again on another site or tab.
+  // Shown for a while on the Map tab after ☰; folded again on another site or tab.
   const [peek, setPeek] = useState(false);
   useEffect(() => setPeek(false), [id, tab]);
-  const fold = !adding && Boolean(chosen) && tab === 'workspace' && !peek;
+  const fold = !adding && Boolean(chosen) && tab === 'map' && !peek;
   const go = (siteId: string, keepTab = true) => nav(`/sites/${encodeURIComponent(siteId)}${keepTab && tab !== 'summary' ? `?tab=${tab}` : ''}`);
   const put = (s: Site) => setSites((l) => (l ?? []).map((x) => (x.external_id === s.external_id ? s : x)));
 
@@ -56,7 +56,7 @@ export default function SitesPage() {
       ) : (
         <div className={['grid grid-cols-[minmax(0,1fr)] items-start gap-4', fold ? '' : 'lg:grid-cols-[290px_minmax(0,1fr)]'].join(' ')}>
           {!fold && (
-            <SiteList sites={sites} chosen={adding ? undefined : chosen?.external_id} onChoose={(s) => go(s)} onFold={tab === 'workspace' && peek ? () => setPeek(false) : undefined} />
+            <SiteList sites={sites} chosen={adding ? undefined : chosen?.external_id} onChoose={(s) => go(s)} onFold={tab === 'map' && peek ? () => setPeek(false) : undefined} />
           )}
           {adding ? (
             <NewSite
@@ -155,9 +155,8 @@ function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () =
         <span className="ml-auto shrink-0">
           {domain === null ? (
             targetDown ? <Badge tone="error">Cannot reach mapper-server</Badge> : null
-          ) : domain.exists ? (
-            <Badge tone="success">On the portal</Badge>
-          ) : (
+          ) : domain.exists ? null : (
+            // Only the exception is said: a site is on the portal once it has devices (its counts show it).
             <Badge tone="gray">Not on the portal yet</Badge>
           )}
         </span>

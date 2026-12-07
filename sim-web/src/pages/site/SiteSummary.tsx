@@ -1,29 +1,34 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { misplacedText, type Site, type SimDevice, type VerdictKind, type VerdictSummary } from '../../api/types';
 import { deviceStateLabel, runStateLabel, when } from '../../app/results';
 import { VERDICT } from '../../app/Verdicts';
 import { failureName } from '../../app/explain';
-import { Button, ErrorBanner, inputClass, Spinner } from '../../components/ui';
-import { useConfirm } from '../../components/ui/Confirm';
-import { AnswerKey } from './Workspace';
+import { ErrorBanner, Spinner } from '../../components/ui';
+import type { ResultList } from '../../api/app';
+import { EXPECTED, EXPECTED_ORDER, ExpectedChip, expectedColor, expectedKey, type ExpectedKey } from '../../app/expected';
+import { endKey, notInstalled } from '../../app/installed';
+import { StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
+import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
 import { EndPill } from '../../app/CableEndCard';
 
 /**
- * A site at a glance (the first tab): its name (changed here) and id, what is on it, how its runs
- * went, who ran them, why some failed, and its devices. Deleting it is here too.
+ * A site at a glance (the first tab, Overview): the score tiles, then what a run should find (the
+ * simulator's own answer key) beside what the portal has (its results, the shared summary), the
+ * tails that differ, how the runs went, who ran them, why some failed, and its devices. The
+ * name and deleting the site are in the header (SiteDetail).
  */
 
 /**
  * Verdicts drawn on the runs chart, by colour as the verdict table has them (app/Verdicts.tsx):
  * right (green), to look at (orange), got wrong (red); each named with the verdicts' own words.
  */
-const group = (key: string, kinds: VerdictKind[]) => ({ key, kinds, label: kinds.map((k) => VERDICT[k].label).join(' or '), color: VERDICT[kinds[0]].color });
+const group = (key: string, kinds: VerdictKind[], label: string) => ({ key, kinds, label, color: VERDICT[kinds[0]].color });
 const GROUPS: { key: string; label: string; kinds: VerdictKind[]; color: string }[] = [
-  group('correct', ['correct']),
-  group('open', ['undecided', 'unexpected']),
-  group('wrong', ['wrong', 'missed']),
+  group('correct', ['correct'], 'Correct'),
+  group('open', ['undecided', 'unexpected'], 'Not as expected'),
+  group('wrong', ['wrong', 'missed'], 'Wrong'),
 ];
 const SHOWN_RUNS = 40;
 
@@ -31,15 +36,14 @@ export function SiteSummary({
   site,
   devices,
   names,
-  onSaved,
-  onDeleted,
+  portal,
 }: {
   site: Site;
   devices: SimDevice[];
   /** Each device's name on mapper-server (the one the app and the portal show), by MAC. */
   names?: Record<string, string>;
-  onSaved: (s: Site) => void;
-  onDeleted: () => void;
+  /** The site on the portal (Open in portal ↗), when it is there. */
+  portal: string | null;
 }) {
   const [runs, setRuns] = useState<VerdictSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +56,18 @@ export function SiteSummary({
           setError(null);
         })
         .catch((e) => setError(errorText(e)));
+    void load();
+    const t = window.setInterval(() => void load(), 10000);
+    return () => window.clearInterval(t);
+  }, [site.external_id]);
+  // The portal's results for the site (read through the sim-server with the mapping key).
+  const [results, setResults] = useState<ResultList | null | undefined>(undefined);
+  useEffect(() => {
+    const load = () =>
+      sim
+        .siteResults(site.external_id)
+        .then(setResults)
+        .catch(() => setResults(null));
     void load();
     const t = window.setInterval(() => void load(), 10000);
     return () => window.clearInterval(t);
@@ -93,8 +109,6 @@ export function SiteSummary({
   return (
     <div className="space-y-4">
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
-      <Identity site={site} onSaved={onSaved} onDeleted={onDeleted} />
-
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Tile label="Runs" value={stats.total} note={stats.total ? `${stats.done} done · ${stats.failed} failed` : 'none yet'} />
         <Tile
@@ -138,27 +152,24 @@ export function SiteSummary({
         ) : null;
       })()}
 
-      <AnswerKey site={site} />
+      <Compare site={site} results={results} portal={portal} />
 
-      <Panel title="Runs, oldest to newest" note={runs && runs.length > SHOWN_RUNS ? `the last ${SHOWN_RUNS} of ${runs.length}` : undefined}>
+      <Panel
+        title="Runs, oldest to newest"
+        note={`Each column is a run: how many tails the engine got right${runs && runs.length > SHOWN_RUNS ? ` (the last ${SHOWN_RUNS} of ${runs.length})` : ''}`}
+      >
         {/* Not read (mapper-server does not answer): said, not a spinner that never stops. */}
         {runs === null && error ? (
           <Empty>Cannot reach mapper-server: the runs show again as soon as it answers.</Empty>
         ) : runs === null ? <Spinner /> : runs.length === 0 ? <Empty>No runs on this site yet: start one in the app.</Empty> : <RunsChart runs={runs.slice(0, SHOWN_RUNS).reverse()} />}
       </Panel>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Runs by user">
-          {stats.users.length === 0 ? (
-            <Empty>No one has run a test here yet.</Empty>
-          ) : (
-            <Bars rows={stats.users.map((u) => ({ label: u.name, value: u.runs, note: u.failed ? `${u.runs} run${u.runs === 1 ? '' : 's'} · ${u.failed} failed` : `${u.runs} run${u.runs === 1 ? '' : 's'}` }))} />
-          )}
-        </Panel>
+      {/* Only when a run failed; who ran each run is in the chart's hover and on the Runs tab. */}
+      {stats.reasons.length > 0 && (
         <Panel title="Why runs failed">
-          {stats.reasons.length === 0 ? <Empty>{stats.total ? 'No run failed.' : 'No runs yet.'}</Empty> : <Bars wide rows={stats.reasons.map(([r, n]) => ({ label: failureName(r === 'unknown' ? null : r), title: r, value: n, note: `${n}` }))} />}
+          <Bars wide rows={stats.reasons.map(([r, n]) => ({ label: failureName(r === 'unknown' ? null : r), title: r, value: n, note: `${n}` }))} />
         </Panel>
-      </div>
+      )}
 
       <Panel title="Devices installed here">
         {mine.length === 0 ? (
@@ -217,77 +228,6 @@ export function SiteSummary({
   );
 }
 
-/** Name (changed in place, saved on Enter or leaving it), id, and deleting the site. */
-function Identity({ site, onSaved, onDeleted }: { site: Site; onSaved: (s: Site) => void; onDeleted: () => void }) {
-  const confirm = useConfirm();
-  const [name, setName] = useState(site.name);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => setName(site.name), [site.name]);
-  const save = async () => {
-    const n = name.trim();
-    if (!n || n === site.name) return setName(site.name);
-    try {
-      onSaved(await sim.updateSite(site.external_id, { name: n }));
-    } catch (e) {
-      setError(errorText(e));
-      setName(site.name);
-    }
-  };
-  const remove = async () => {
-    // Devices still assigned there on mapper-server: they come off first (the sim-server refuses).
-    const d = await sim.siteDomain(site.external_id).catch(() => null);
-    if (d?.exists && d.devices > 0) {
-      await confirm({
-        title: `Site ${site.external_id} cannot be deleted yet`,
-        message: `${d.devices} device${d.devices === 1 ? ' is' : 's are'} still assigned to ${site.external_id} on mapper-server: take ${d.devices === 1 ? 'it' : 'them'} off first.`,
-        cancelOnly: true,
-      });
-      return;
-    }
-    const ok = await confirm({
-      title: `Delete site ${site.external_id}?`,
-      message: "Only the simulator's record goes: on the portal the site, its devices and results stay.",
-      confirm: 'Delete',
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      await sim.deleteSite(site.external_id);
-      onDeleted();
-    } catch (e) {
-      setError(errorText(e));
-    }
-  };
-  return (
-    <div className="flex flex-wrap items-end gap-4">
-      <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-        Name
-        <input
-          className={`${inputClass} w-64`}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={() => void save()}
-          onKeyDown={(e) => e.key === 'Enter' && void save()}
-          title="Saved on Enter or when you leave the field"
-        />
-      </label>
-      <div className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-        External id
-        <span className="py-2 font-mono text-sm text-gray-900 dark:text-white">{site.external_id}</span>
-      </div>
-      <span className="pb-2 text-xs text-gray-500 dark:text-gray-400">made {when(site.created_at)} · every app user may enter it</span>
-      <Button variant="secondary" size="sm" className="ml-auto" onClick={() => void remove()}>
-        Delete site
-      </Button>
-      {error && (
-        <div className="w-full">
-          <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function Tile({ label, value, note, alert }: { label: string; value: string | number; note: string; alert?: boolean }) {
   return (
     <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
@@ -312,16 +252,37 @@ function Panel({ title, note, children }: { title: string; note?: string; childr
 
 const Empty = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-gray-500 dark:text-gray-400">{children}</p>;
 
+/** A column at least this wide shows its "9/10" over it; narrower, the count shows on hover only. */
+const LABEL_W = 30;
+
 /**
- * One column per run: its judged ends stacked by verdict (right at the bottom), a failed run as a
- * hatched column of full height. Hover a column for the run.
+ * One column per run, oldest to newest: its judged tail ends stacked by verdict (right at the
+ * bottom), "correct/judged" over it while the columns are wide enough, a failed run as a hatched
+ * column of full height. Hover: the run's time, who ran it and its counts; a click opens it on the
+ * Runs tab.
  */
 function RunsChart({ runs }: { runs: VerdictSummary[] }) {
+  const [, setParams] = useSearchParams();
   const [hover, setHover] = useState<number | null>(null);
+  const [w, setW] = useState(800);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el);
+    setW(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
   const ends = (v: VerdictSummary) => Object.values(v.counts ?? {}).reduce((a, n) => a + n, 0);
+  const judged = (v: VerdictSummary) => (Object.entries(v.counts ?? {}) as [VerdictKind, number][]).filter(([k]) => k !== 'unknown').reduce((a, [, n]) => a + n, 0);
   const top = Math.max(1, ...runs.map(ends));
   const H = 140;
+  const COL_MAX = 40;
+  const colW = Math.min(COL_MAX, (w - 3 * (runs.length - 1)) / Math.max(1, runs.length));
+  const labels = colW >= LABEL_W;
   const h = runs[hover ?? -1];
+  const label = (v: VerdictSummary) => (v.state === 'failed' ? 'failed' : judged(v) ? `${v.counts?.correct ?? 0}/${judged(v)}` : '–');
   return (
     <div>
       <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-300">
@@ -333,51 +294,61 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
         ))}
         <span className="flex items-center gap-1.5">
           <span className="inline-block h-2.5 w-2.5 rounded-sm border border-gray-400 bg-[repeating-linear-gradient(45deg,var(--color-gray-400)_0_2px,transparent_2px_4px)]" />
-          run failed
+          Run failed
         </span>
-        <span className="ml-auto text-gray-500 dark:text-gray-400">height: tail ends judged in the run</span>
+        {!labels && <span className="ml-auto text-gray-500 dark:text-gray-400">point at a column for its count</span>}
       </div>
-      <div className="relative" onMouseLeave={() => setHover(null)}>
-        <div className="flex items-end gap-[2px] border-b border-gray-300 dark:border-gray-700" style={{ height: H }}>
+      <div ref={box} className="relative" onMouseLeave={() => setHover(null)}>
+        <div className="flex items-end gap-[3px] border-b border-gray-300 dark:border-gray-700" style={{ height: H + 18 }}>
           {runs.map((v, i) => {
             const n = ends(v);
             const failed = v.state === 'failed';
+            const all = !failed && judged(v) > 0 && (v.counts?.correct ?? 0) === judged(v);
             return (
-              <div
+              <button
+                type="button"
                 key={v.run_id}
-                // The bar pointed at gets an outline; the others keep their colours.
-                className={['flex h-full flex-1 cursor-default flex-col-reverse items-stretch rounded-t', hover === i ? 'outline-2 outline-offset-1 outline-gray-700 dark:outline-gray-200' : ''].join(' ')}
-                style={{ maxWidth: 28 }} onMouseEnter={() => setHover(i)}>
-                {failed ? (
-                  <div
-                    className={['rounded-t border border-gray-400 bg-[repeating-linear-gradient(45deg,var(--color-gray-400)_0_2px,transparent_2px_5px)]'].join(' ')}
-                    style={{ height: H - 4 }}
-                  />
-                ) : (
-                  GROUPS.map((g, k) => {
-                    const c = g.kinds.reduce((a, kind) => a + (v.counts?.[kind] ?? 0), 0);
-                    if (!c) return null;
-                    const last = GROUPS.slice(k + 1).every((x) => !x.kinds.some((kind) => v.counts?.[kind]));
-                    return (
-                      <div
-                        key={g.key}
-                        className={last ? 'rounded-t' : ''}
-                        style={{ height: Math.max(3, (c / top) * (H - 4) - 2), marginTop: 2, background: g.color }}
-                      />
-                    );
-                  })
+                title={`Open this run on the Runs tab`}
+                onClick={() => setParams({ tab: 'runs', run: v.run_id })}
+                onMouseEnter={() => setHover(i)}
+                onFocus={() => setHover(i)}
+                className="flex h-full flex-1 cursor-pointer flex-col justify-end"
+                style={{ maxWidth: COL_MAX }}
+              >
+                {labels && (
+                  <span
+                    className={['mb-0.5 block text-center text-[10.5px] leading-4 font-semibold tabular-nums', failed ? 'text-gray-500 dark:text-gray-400' : all ? 'text-success-700 dark:text-success-400' : 'text-warning-700 dark:text-warning-400'].join(' ')}
+                  >
+                    {label(v)}
+                  </span>
                 )}
-                {!failed && n === 0 && <div className="h-[3px] rounded-t bg-gray-300 dark:bg-gray-600" />}
-              </div>
+                {/* The column pointed at gets an outline; the others keep their colours. */}
+                <span className={['flex flex-col-reverse items-stretch rounded-t', hover === i ? 'outline-2 outline-offset-1 outline-gray-700 dark:outline-gray-200' : ''].join(' ')}>
+                  {failed ? (
+                    <span className="block rounded-t border border-gray-400 bg-[repeating-linear-gradient(45deg,var(--color-gray-400)_0_2px,transparent_2px_5px)]" style={{ height: H - 4 }} />
+                  ) : (
+                    GROUPS.map((g, k) => {
+                      const c = g.kinds.reduce((a, kind) => a + (v.counts?.[kind] ?? 0), 0);
+                      if (!c) return null;
+                      const last = GROUPS.slice(k + 1).every((x) => !x.kinds.some((kind) => v.counts?.[kind]));
+                      return <span key={g.key} className={['block', last ? 'rounded-t' : ''].join(' ')} style={{ height: Math.max(3, (c / top) * (H - 4) - 2), marginTop: 2, background: g.color }} />;
+                    })
+                  )}
+                  {!failed && n === 0 && <span className="block h-[3px] rounded-t bg-gray-300 dark:bg-gray-600" />}
+                </span>
+              </button>
             );
           })}
         </div>
         {h && (
           <div
             className="pointer-events-none absolute -top-2 z-10 w-60 -translate-y-full rounded-lg border border-gray-300 bg-white p-2.5 text-xs shadow-lg dark:border-gray-700 dark:bg-gray-800"
-            style={{ left: `clamp(0px, calc(${((hover! + 0.5) / runs.length) * 100}% - 120px), calc(100% - 240px))` }}
+            style={{ left: `clamp(0px, ${(hover! + 0.5) * (colW + 3) - 120}px, calc(100% - 240px))` }}
           >
-            <div className="font-medium text-gray-900 dark:text-white">{when(h.queued_at)}</div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-medium text-gray-900 dark:text-white">{when(h.queued_at)}</span>
+              <b className="ml-auto text-gray-900 dark:text-white">{label(h)}</b>
+            </div>
             <div className="text-gray-500 dark:text-gray-400">
               by {h.user.name ?? h.user.id} · {h.tail_device_ids.length} tail device{h.tail_device_ids.length === 1 ? '' : 's'}
             </div>
@@ -398,6 +369,7 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
                 {!ends(h) && <div className="text-gray-500">{h.state === 'done' ? 'no tail ends judged' : runStateLabel(h.state)}</div>}
               </div>
             )}
+            <div className="mt-1.5 text-brand-600 dark:text-brand-400">Click: open it on the Runs tab</div>
           </div>
         )}
       </div>
@@ -422,6 +394,200 @@ function Bars({ rows, wide = false }: { rows: { label: string; value: number; no
           </span>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Expected for each tail, counted by kind in the platform's order. */
+function expectedCounts(site: Site): [ExpectedKey, number][] {
+  const n = new Map<ExpectedKey, number>();
+  for (const a of site.answers ?? []) n.set(expectedKey(a.expected), (n.get(expectedKey(a.expected)) ?? 0) + 1);
+  return EXPECTED_ORDER.filter((k) => n.has(k)).map((k) => [k, n.get(k)!]);
+}
+
+/** The portal's results counted as the shared summary counts them: each tail's status, and the site's tails not installed yet. */
+function resultCounts(site: Site, r: ResultList): Partial<Record<SummaryKey, number>> {
+  const c: Partial<Record<SummaryKey, number>> = {};
+  for (const e of r.ends) {
+    if (e.cable_end.side !== 'tail') continue;
+    const k = statusOfEnd(e.status, e.how, e.reason);
+    c[k] = (c[k] ?? 0) + 1;
+  }
+  const installed = new Set(r.ends.map((e) => endKey(e.cable_end)));
+  const out = notInstalled(
+    site.terminals.filter((t) => t.side === 'tail'),
+    installed,
+  );
+  if (out) c.not_installed = out;
+  return c;
+}
+
+/**
+ * What a run should find (the simulator's answer key, violet: only the simulator knows it) beside
+ * what the portal has (the shared summary), then tail by tail: how many stand as expected, and
+ * each one that does not, with why where it can be told.
+ */
+function Compare({ site, results, portal }: { site: Site; results: ResultList | null | undefined; portal: string | null }) {
+  const [, setParams] = useSearchParams();
+  const exp = expectedCounts(site);
+  const total = exp.reduce((a, [, n]) => a + n, 0);
+  const open = (g?: ExpectedKey) => setParams(g ? { tab: 'map', expected: g } : { tab: 'map' });
+  const got = results ? resultCounts(site, results) : null;
+  const diff = results ? compareTails(site, results) : null;
+  return (
+    <div className="space-y-2.5">
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="rounded-xl border-[1.5px] border-violet-300 bg-violet-50 px-4 py-3 dark:border-violet-500/50 dark:bg-violet-500/10">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-violet-700 uppercase dark:text-violet-300">
+            <span className="rounded bg-violet-600 px-1.5 text-[10px] text-white">SIM</span>
+            Expected · simulator only
+          </div>
+          {total === 0 ? (
+            <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">No tails yet: add them in the map.</p>
+          ) : (
+            <>
+              <div className="mt-1.5 flex items-baseline gap-2">
+                <span className="text-2xl font-bold text-gray-900 dark:text-white">{total}</span>
+                <span className="text-sm text-gray-600 dark:text-gray-300">tail{total === 1 ? '' : 's'} · what a run should find</span>
+              </div>
+              <div className="mt-2 flex h-2 gap-0.5">
+                {exp.map(([k, v]) => (
+                  <span key={k} className="min-w-1 rounded-full" style={{ flex: `${v} 0 0`, background: expectedColor(k) }} title={`${EXPECTED[k].label} ${v}`} />
+                ))}
+              </div>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {exp.map(([k, v]) => (
+                  <button key={k} type="button" className="cursor-pointer" title={`See them in the map: ${EXPECTED[k].label}`} onClick={() => open(k)}>
+                    <ExpectedChip k={k} detail={<b className="font-bold">{v}</b>} />
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+                From the simulator's own wiring of this site.{' '}
+                <button type="button" className="cursor-pointer font-semibold text-violet-700 hover:underline dark:text-violet-300" onClick={() => open()}>
+                  See it in the map →
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+        <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-gray-600 uppercase dark:text-gray-300">
+            Results · on the portal
+            {portal && (
+              <a className="ml-auto text-xs font-semibold tracking-normal text-violet-700 normal-case hover:underline dark:text-violet-300" href={portal} target="_blank" rel="noreferrer">
+                Open in portal ↗
+              </a>
+            )}
+          </div>
+          <div className="mt-1.5">
+            {results === undefined ? (
+              <Spinner />
+            ) : got ? (
+              <StatusSummary counts={got} rule />
+            ) : (
+              <p className="text-sm text-gray-600 dark:text-gray-300">Cannot read the portal's results now: they show again as soon as mapper-server answers.</p>
+            )}
+          </div>
+        </div>
+      </div>
+      {diff && diff.total > 0 && <Differ site={site.external_id} d={diff} />}
+    </div>
+  );
+}
+
+/** Channel pairs as a key (order does not matter) and as words ("1→1, 2→3"). */
+const pairKey = (p: number[][]) => JSON.stringify([...p].map((x) => `${x[0]}:${x[1]}`).sort());
+const pairText = (p: number[][]) =>
+  [...p]
+    .sort((x, y) => x[0] - y[0])
+    .map(([h, t]) => `${h}→${t}`)
+    .join(', ');
+
+/** One tail whose portal result is not what the simulator expects. */
+interface Differs {
+  tail: string;
+  expected: ExpectedKey;
+  portal: Status | null;
+  why: string;
+}
+
+/**
+ * Each tail of the answer key against its portal row: as expected when a match is matched or
+ * suggested on the portal on the expected head (and its channel pairs), cannot tell is inconclusive, no head is no match; anything else differs.
+ * Why, only where it can be told: settled by a user, run together with a tail on the same line,
+ * not tested yet; else said plainly that it differs.
+ */
+function compareTails(site: Site, r: ResultList): { total: number; same: number; differ: Differs[] } {
+  const rows = new Map(r.ends.filter((e) => e.cable_end.side === 'tail').map((e) => [e.cable_end.external_id, e]));
+  const differ: Differs[] = [];
+  const answers = site.answers ?? [];
+  for (const a of answers) {
+    const row = rows.get(a.terminal);
+    const st = row?.status;
+    // A match counts only on the expected head, with the expected channel pairs when both have them.
+    const found = a.expected.kind === 'match' && (st === 'matched' || st === 'suggested');
+    const wantHead = a.expected.head?.external_id ?? a.expected.head?.name;
+    const gotHead = row?.matched_end?.external_id ?? row?.matched_end?.name;
+    const otherHead = found && !!wantHead && !!gotHead && wantHead !== gotHead;
+    const want = a.expected.pairs?.length ? pairKey(a.expected.pairs) : null;
+    const got = row?.channel_pairs?.length ? pairKey(row.channel_pairs) : null;
+    const otherPairs = found && !otherHead && want !== null && got !== null && want !== got;
+    const ok = (found && !otherHead && !otherPairs) || (a.expected.kind === 'inconclusive' && st === 'inconclusive') || (a.expected.kind === 'no_match' && st === 'no_match');
+    if (ok) continue;
+    const by = row?.decided_by ? (row.decided_by.name ?? row.decided_by.id) : 'a user';
+    const why = otherHead
+      ? `a different head: expected ${a.expected.head?.name ?? wantHead}, on the portal ${row?.matched_end?.name ?? gotHead}`
+      : otherPairs
+        ? `other phases on ${row?.matched_end?.name ?? gotHead}: expected ch ${pairText(a.expected.pairs!)}, on the portal ch ${pairText(row!.channel_pairs!)}`
+        : !row
+          ? 'not installed on the portal'
+          : row.how === 'decided'
+            ? `decided by ${by}`
+            : row.how === 'confirmed'
+              ? `confirmed by ${by}`
+              : a.with?.length
+                ? `run with ${a.with.join(', ')}: a run cannot tell which tail goes with the head`
+                : st === 'untested'
+                  ? 'not tested yet'
+                  : 'differs from what the simulator expects';
+    differ.push({ tail: a.terminal, expected: expectedKey(a.expected), portal: row ? statusOfEnd(row.status, row.how, row.reason) : null, why });
+  }
+  differ.sort((x, y) => x.tail.localeCompare(y.tail, undefined, { numeric: true }));
+  return { total: answers.length, same: answers.length - differ.length, differ };
+}
+
+/** "39 / 50 as expected", then a row per tail that differs, each opening the tail on the map. */
+function Differ({ site, d }: { site: string; d: { total: number; same: number; differ: Differs[] } }) {
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900">
+      <div className="flex items-baseline gap-2">
+        <span className="text-lg font-bold text-gray-900 dark:text-white">
+          {d.same} / {d.total}
+        </span>
+        <span className="text-sm text-gray-600 dark:text-gray-300">as expected</span>
+        <span className="ml-auto text-xs text-gray-500 dark:text-gray-400">tail by tail: the simulator's answer against the portal's result</span>
+      </div>
+      {d.differ.length > 0 && (
+        <div className="mt-2 divide-y divide-gray-100 dark:divide-gray-800">
+          {d.differ.map((x) => (
+            <Link
+              key={x.tail}
+              to={`/sites/${encodeURIComponent(site)}?tab=map&tail=${encodeURIComponent(x.tail)}`}
+              className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 py-1.5 text-[13px] hover:bg-gray-50 md:grid-cols-[5.5rem_auto_minmax(0,1fr)] dark:hover:bg-gray-800"
+              title={`Open ${x.tail} on the map`}
+            >
+              <EndPill side="tail" name={x.tail} />
+              <span className="flex flex-wrap items-center gap-1.5 text-gray-600 dark:text-gray-300">
+                expected <ExpectedChip k={x.expected} />→ on the portal {x.portal ? <StatusChip status={x.portal} /> : <b>none</b>}
+              </span>
+              <span className="col-span-2 truncate text-gray-700 md:col-span-1 dark:text-gray-200" title={x.why}>
+                {x.why}
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
