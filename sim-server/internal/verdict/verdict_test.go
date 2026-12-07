@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"feed-mapper-sim/internal/mapper"
@@ -322,5 +323,57 @@ func TestThreePhaseWithOneLoad(t *testing.T) {
 				t.Fatalf("imbalanced, matched: right %s, wrong %s", right.Verdict, wrong.Verdict)
 			}
 		}
+	}
+}
+
+// ledOn: a slot carrying instance inst of an LED-like source (one waveform, a
+// random load changing every slotMs), seeded as the instance.
+func ledOn(inst string, seed int64, slotMs int) ChannelRecord {
+	s := &sources.Source{Name: "LED", RmsA: 6, Harmonics: []sources.Harmonic{{Order: 3, Pct: 70, PhaseDeg: 180}}, Load: sources.Load{Kind: "random", SlotMs: slotMs, MinPct: 85, MaxPct: 115}}
+	s.Defaults()
+	c := &simdevice.Clamp{Site: "S", Terminal: "X", Slot: 1}
+	return ChannelRecord{Clamp: c, Assigned: c, Line: &sites.Line{Key: "S/" + inst + "/1", Name: inst, On: true, Source: s.Line(seed, 1)}}
+}
+
+func TestLedMayBeAlike(t *testing.T) {
+	heads := []Record{rec(h1, ledOn("LED #1", 1074, 3000)), rec(h2, ledOn("LED #2", 1592, 3000))}
+	judge := func(tail Record, outcome, matched string) EndVerdict {
+		var pairs [][2]int
+		if matched != "" {
+			pairs = [][2]int{{1, 1}}
+		}
+		return judgeOne(t, runJSON(t, 1, outcome, matched, pairs), append(heads, tail)...)
+	}
+	// DB-2 on LED #1: CB-1, or cannot tell (LED #2 on CB-2 looks the same).
+	db2 := rec(t1, ledOn("LED #1", 1074, 3000))
+	v := judge(db2, "inconclusive", "")
+	if v.Expected.Kind != ExpectMatch || !v.Expected.Either || v.Verdict != Correct || len(v.Expected.MaybeAlike) != 1 || v.Expected.MaybeAlike[0] != "CB-2" {
+		t.Fatalf("DB-2 cannot tell: %+v %s %s", v.Expected, v.Verdict, v.Note)
+	}
+	if !strings.Contains(v.Expected.Why, "LED #1 and LED #2 carry the same waveform") {
+		t.Fatalf("why: %s", v.Expected.Why)
+	}
+	if v := judge(db2, "matched", "CB-1"); v.Verdict != Correct {
+		t.Fatalf("DB-2 on CB-1: %s %s", v.Verdict, v.Note)
+	}
+	if v := judge(db2, "matched", "CB-2"); v.Verdict != Wrong {
+		t.Fatalf("DB-2 on CB-2: %s", v.Verdict)
+	}
+	// DB-44 on LED #3, no head: no head, or cannot tell.
+	db44 := rec(t1, ledOn("LED #3", 2628, 3000))
+	if v := judge(db44, "inconclusive", ""); v.Expected.Kind != ExpectNoMatch || !v.Expected.Either || v.Verdict != Correct {
+		t.Fatalf("DB-44 cannot tell: %+v %s", v.Expected, v.Verdict)
+	}
+	if v := judge(db44, "inconclusive", ""); !strings.Contains(v.Expected.Why, "may not tell it from CB-1 and CB-2") {
+		t.Fatalf("DB-44 why: %s", v.Expected.Why)
+	}
+	if v := judge(db44, "no_match", ""); v.Verdict != Correct {
+		t.Fatalf("DB-44 no head: %s", v.Verdict)
+	}
+	// A load that changes fast tells them apart: cannot tell is not right.
+	fast := []Record{rec(h1, ledOn("LED #1", 1074, 300)), rec(h2, ledOn("LED #2", 1592, 300))}
+	v = judgeOne(t, runJSON(t, 1, "inconclusive", "", nil), append(fast, rec(t1, ledOn("LED #1", 1074, 300)))...)
+	if v.Expected.Either || v.Verdict != Undecided || len(v.Expected.MaybeAlike) != 0 {
+		t.Fatalf("fast load: %+v %s", v.Expected, v.Verdict)
 	}
 }

@@ -41,6 +41,10 @@ type Expected struct {
 	// a quarter of the capture: the server may line them up there, where
 	// nothing tells them apart, so cannot tell is right too.
 	Either bool `json:"either,omitempty"`
+	// MaybeAlike: heads (names) whose line carries the same waveform as the
+	// tail's and whose load barely changes in a capture (sources.MaybeAlike):
+	// a run may not tell them apart, so cannot tell is right too (Either).
+	MaybeAlike []string `json:"maybe_alike,omitempty"`
 	// PhasesAlike: the tail's channels are phases of one three-phase line
 	// whose phases share one load exactly, only 120° apart: which phase is
 	// which cannot be told (Phases unclear). Kind is inconclusive; Head and
@@ -60,15 +64,17 @@ type chRef struct {
 // runChannels: every bound channel of the run by side, with its cable end.
 type runChannels struct {
 	minAmps float64
-	end     map[chRef]mapper.EndInfo
-	heads   []chRef
-	tails   map[string][]chRef // tail end id → its channels
-	tailE   map[string]mapper.EndInfo
-	order   []string // tail end ids, in the run's order
+	// captureMs: how long the run's captures were (DefaultCaptureMs when not known).
+	captureMs float64
+	end       map[chRef]mapper.EndInfo
+	heads     []chRef
+	tails     map[string][]chRef // tail end id → its channels
+	tailE     map[string]mapper.EndInfo
+	order     []string // tail end ids, in the run's order
 }
 
 func channelsOf(run *mapper.Run) runChannels {
-	rc := runChannels{minAmps: DefaultMinAmps, end: map[chRef]mapper.EndInfo{}, tails: map[string][]chRef{}, tailE: map[string]mapper.EndInfo{}}
+	rc := runChannels{minAmps: DefaultMinAmps, captureMs: DefaultCaptureMs, end: map[chRef]mapper.EndInfo{}, tails: map[string][]chRef{}, tailE: map[string]mapper.EndInfo{}}
 	if run.Thresholds != nil && run.Thresholds.MinAmps != nil {
 		rc.minAmps = *run.Thresholds.MinAmps
 	}
@@ -99,6 +105,9 @@ type one struct {
 	why    string
 	either bool
 	alike  []string
+	// maybe: heads whose line may be alike to the tail's (names), and those
+	// lines' names, for the why.
+	maybe, maybeLines []string
 	// noCurrent: the channel carries no usable current.
 	noCurrent bool
 }
@@ -128,7 +137,11 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 	if c.Clamp != nil && (c.Assigned == nil || *c.Clamp != *c.Assigned) {
 		mistake = fmt.Sprintf(" (installation mistake: clamped on %s L%d)", c.Clamp.Terminal, c.Clamp.Slot)
 	}
-	var unknownHeads, twinHeads, twinIDs []string
+	var unknownHeads, twinHeads, twinIDs, maybeHeads, maybeLines []string
+	captureMs := rc.captureMs
+	if captureMs <= 0 {
+		captureMs = DefaultCaptureMs
+	}
 	// Another line of the run (a head's, or another tail's) with a level
 	// stretch too: the server may line the two up there.
 	flatOther := false
@@ -150,6 +163,11 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 			if slices.Contains(c.Twins, hc.Line.Key) && !slices.Contains(twinHeads, e.Name) {
 				twinHeads = append(twinHeads, e.Name)
 				twinIDs = append(twinIDs, e.ID)
+			} else if sources.MaybeAlike(c.Line.Source, hc.Line.Source, captureMs) && !slices.Contains(maybeHeads, e.Name) {
+				maybeHeads = append(maybeHeads, e.Name)
+				if !slices.Contains(maybeLines, hc.Line.Name) {
+					maybeLines = append(maybeLines, hc.Line.Name)
+				}
 			}
 			continue
 		}
@@ -200,11 +218,12 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 	}
 	switch len(heads) {
 	case 0:
-		return one{kind: ExpectNoMatch, why: fmt.Sprintf("no head is on %s%s", name, mistake), either: either}
+		return one{kind: ExpectNoMatch, why: fmt.Sprintf("no head is on %s%s", name, mistake), either: either, maybe: maybeHeads, maybeLines: lineNames(name, maybeLines)}
 	case 1:
 		o := *byHead[heads[0]]
 		o.why = fmt.Sprintf("both on %s%s", name, mistake)
 		o.either = either
+		o.maybe, o.maybeLines = maybeHeads, lineNames(name, maybeLines)
 		return o
 	default:
 		names := make([]string, 0, len(heads))
@@ -243,9 +262,13 @@ func expectEnd(chs []chRef, rc runChannels, recs map[string]Record) Expected {
 		}
 		why := list[0].why
 		if either {
-			why += "; its load and another line's stayed level for a quarter of the capture: cannot tell is right too"
+			why += "; " + levelWhy
 		}
-		return Expected{Kind: ExpectNoMatch, Why: why, Either: either}
+		maybe, mw := maybeOf(list)
+		if len(maybe) > 0 {
+			why += "; " + mw
+		}
+		return Expected{Kind: ExpectNoMatch, Why: why, Either: either || len(maybe) > 0, MaybeAlike: maybe}
 	}
 	if noMatch > 0 {
 		return Expected{Kind: ExpectUnknown, Why: "some channels should match and some should not: the settings contradict"}
@@ -269,9 +292,56 @@ func expectEnd(chs []chRef, rc runChannels, recs map[string]Record) Expected {
 		return Expected{Kind: ExpectInconclusive, Head: head, Pairs: pairs, Why: why, Either: either, PhasesAlike: true}
 	}
 	if either {
-		why += "; its load and another line's stayed level for a quarter of the capture: cannot tell is right too"
+		why += "; " + levelWhy
 	}
-	return Expected{Kind: ExpectMatch, Head: head, Pairs: pairs, Why: why, Either: either}
+	maybe, mw := maybeOf(list)
+	if len(maybe) > 0 {
+		why += "; " + mw
+	}
+	return Expected{Kind: ExpectMatch, Head: head, Pairs: pairs, Why: why, Either: either || len(maybe) > 0, MaybeAlike: maybe}
+}
+
+// levelWhy: why cannot tell is right too when level stretches line up.
+const levelWhy = "its load and another line's stayed level for a quarter of the capture: cannot tell is right too"
+
+// lineNames: the tail's line first, then the others it may be alike to.
+func lineNames(own string, others []string) []string {
+	if len(others) == 0 {
+		return nil
+	}
+	return append([]string{own}, others...)
+}
+
+// maybeOf: the heads the tail's channels may be alike to (names), and the
+// why in plain words: "LED #1 and LED #2 carry the same waveform and their
+// load barely changes in a capture: a run may not tell them apart, so cannot
+// tell is right too".
+func maybeOf(list []one) ([]string, string) {
+	var heads, lines []string
+	for _, o := range list {
+		for _, h := range o.maybe {
+			if !slices.Contains(heads, h) {
+				heads = append(heads, h)
+			}
+		}
+		for _, l := range o.maybeLines {
+			if !slices.Contains(lines, l) {
+				lines = append(lines, l)
+			}
+		}
+	}
+	if len(heads) == 0 {
+		return nil, ""
+	}
+	return heads, fmt.Sprintf("%s carry the same waveform and their load barely changes in a capture: a run may not tell it from %s, so cannot tell is right too", andList(lines), andList(heads))
+}
+
+// andList: "a and b", "a, b and c".
+func andList(xs []string) string {
+	if len(xs) < 2 {
+		return strings.Join(xs, "")
+	}
+	return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
 }
 
 // phasesAlike: two or more channels on the phases of one three-phase line

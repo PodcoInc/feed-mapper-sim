@@ -236,8 +236,10 @@ export interface Expected {
   why: string;
   /** Cannot be told apart: the heads (terminal ids) with the same current. */
   alike?: string[];
-  /** A match whose load did not change during the capture: cannot tell is right too. */
+  /** Cannot tell is right too: its load stayed level in the capture, or its line may be alike to a head's (maybe_alike). */
   either?: boolean;
+  /** Heads (names) whose line carries the same waveform, with a load that barely changes in a capture: a run may not tell them apart. */
+  maybe_alike?: string[];
   /**
    * With kind inconclusive: the phases of one three-phase line that share one load, only 120°
    * apart: which phase is which cannot be told (Phases unclear); head and pairs say how it is wired.

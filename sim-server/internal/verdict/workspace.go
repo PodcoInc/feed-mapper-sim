@@ -50,7 +50,7 @@ func Answers(site sites.Site, res Resolver) []Answer {
 		if t.Side != "tail" {
 			continue
 		}
-		rc := runChannels{minAmps: DefaultMinAmps, end: map[chRef]mapper.EndInfo{}, heads: heads, tails: map[string][]chRef{}, tailE: map[string]mapper.EndInfo{t.ID: ends[t.ID]}, order: []string{t.ID}}
+		rc := runChannels{minAmps: DefaultMinAmps, captureMs: DefaultCaptureMs, end: map[chRef]mapper.EndInfo{}, heads: heads, tails: map[string][]chRef{}, tailE: map[string]mapper.EndInfo{t.ID: ends[t.ID]}, order: []string{t.ID}}
 		for _, h := range heads {
 			rc.end[h] = ends[h.mac]
 		}
