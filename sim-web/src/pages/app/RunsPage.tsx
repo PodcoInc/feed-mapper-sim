@@ -1,9 +1,10 @@
+import { foundOf, RunRow, type RunTally } from '../../components/ui/RunRow';
 import { SettleWords, settleRowClass } from '../../components/ui/rules';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
 import { appBase, runShort, when, who } from '../../app/results';
-import { STATUS, statusOfOutcome, type Status } from '../../app/StatusChip';
+import { statusOfOutcome, type Status } from '../../app/StatusChip';
 import { goneKey, LINE, lineOfEnd, type LineKey, type LineLook } from '../../app/lineStates';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
@@ -13,7 +14,6 @@ import { useSite } from '../../app/SiteLayout';
 import { appErrorNode } from '../../app/ErrorText';
 import { useNow, useTokenRenewed } from '../../app/UserBar';
 import { Button, ErrorBanner, Spinner, Toggle } from '../../components/ui';
-import { dayTime, fullWhen } from '../../components/ui/rules';
 
 const PAGE = 50;
 
@@ -295,111 +295,61 @@ function RunCard({
     const parts = [
       settled && `${settled} settled`,
       n('rejected') && `${n('rejected')} not right`,
-      n('replaced') && `${n('replaced')} replaced later`,
       n('cleared') && `${n('cleared')} cleared`,
     ].filter(Boolean);
     sum = { text: parts.join(' · '), tone: settled ? TONE.ok : TONE.gray, stripe: settled ? 'border-l-success-500 dark:border-l-success-500' : 'border-l-gray-300 dark:border-l-gray-500' };
   }
 
+  // The tails as the run found them, and what came after (the portal's run lines say the same).
+  const tally: RunTally | null = lines.length
+    ? {
+        found: { head: lines.filter((l) => foundOf(l.e.outcome) === 'head').length, unclear: lines.filter((l) => foundOf(l.e.outcome) === 'unclear').length, none: lines.filter((l) => foundOf(l.e.outcome) === 'none').length },
+        newer: n('outdated') + n('replaced'),
+        settled,
+      }
+    : null;
   return (
-    <Link
+    <RunRow
+      layout="compact"
       // Done: that run's results (D); going, failed or cancelled: its progress page, which says so.
-      // The run's page: its progress while it goes (or why it failed), its results once done.
-      to={`${base}/runs/${encodeURIComponent(r.id)}`}
-      className={[
-        'mb-2.5 block rounded-2xl border border-l-4 border-gray-200 p-3 shadow-sm hover:shadow-md dark:border-gray-700 dark:hover:bg-gray-700/70',
-        sum.stripe,
-        // Over (cancelled, replaced): a grey card with its word, not a faded one.
-        sum.faded ? 'bg-gray-100 dark:bg-gray-800/50' : 'bg-white dark:bg-gray-800',
-      ].join(' ')}
-    >
-      {/* No room for the summary beside the time: it goes under it, right-aligned, never on top. */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        {going && <MiniRing r={r} progress={progress} />}
-        <div className="min-w-0">
-          {/* When and who on one line: the time is never cut, a long name is (in full on hover). */}
-          <div className="flex min-w-0 items-baseline gap-1">
-            <b className="shrink-0 whitespace-nowrap" title={fullWhen(r.queued_at)}>
-              {dayTime(r.queued_at)}
-            </b>
-            <span className="min-w-0 truncate text-gray-500" title={who(r.user)}>
-              · {who(r.user)}
-            </span>
-          </div>
-          <div className="font-mono text-[11px] text-gray-400">{runShort(r.id)}</div>
-          {going && <div className="text-xs text-brand-600 dark:text-brand-400">{PHASE[r.state] ?? r.state}</div>}
-        </div>
-        {mine && waiting > 0 ? null : (
-          <span title={sum.title} className={['ml-auto flex shrink-0 items-center gap-1.5 text-xs font-semibold', sum.tone].join(' ')}>
-            {sum.text}
-            <span className="text-base leading-none font-normal text-gray-400">›</span>
+      run={{
+        id: r.id,
+        shortId: runShort(r.id),
+        queued_at: r.queued_at,
+        user: who(r.user),
+        tally,
+        failure: r.state === 'failed' ? explainFailure(r.failure_reason, r.failure_detail as Record<string, unknown> | null, deviceOf).title : null,
+        to: `${base}/runs/${encodeURIComponent(r.id)}`,
+      }}
+      className={[sum.stripe, sum.faded ? 'bg-gray-100 dark:bg-gray-800/50' : 'bg-white dark:bg-gray-800'].join(' ')}
+      lead={going ? <MiniRing r={r} progress={progress} /> : undefined}
+      right={
+        mine && waiting > 0 ? null : (
+          <span title={sum.title} className={sum.tone}>
+            {going ? (PHASE[r.state] ?? r.state) : sum.text}
           </span>
-        )}
-      </div>
-      {/* Yours to settle from this run: the one look of "to settle" (rule 10). */}
-      {mine && waiting > 0 && (
-        <span className={`mt-2 ${settleRowClass}`}>
-          <SettleWords n={waiting} />
-        </span>
-      )}
-      {r.state === 'failed' && (
-        <div className="mt-1 text-xs text-error-600 dark:text-error-400">
-          {explainFailure(r.failure_reason, r.failure_detail as Record<string, unknown> | null, deviceOf).title}
-        </div>
-      )}
-      {going && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {r.tail_device_ids.map((m) => (
-            <span key={m} className="rounded-lg border border-gray-200 px-1.5 text-[11px] text-gray-500 dark:border-gray-700">
-              {nameOf(m)}
+        )
+      }
+      below={
+        <>
+          {/* Yours to settle from this run: the one look of "to settle" (rule 10). */}
+          {mine && waiting > 0 && (
+            <span className={`mt-2 ${settleRowClass}`}>
+              <SettleWords n={waiting} />
             </span>
-          ))}
-        </div>
-      )}
-      {lines.length > 0 && (
-        // What it found, as the portal's run lines say it (no donut), on every finished run: a small
-        // bar, "2 tails: ? 1 · ≈ 1", and a ↻ tag when a newer run took over some of them.
-        <div className="mt-2">
-          <FoundSummary lines={lines} newer={n('outdated')} />
-        </div>
-      )}
-    </Link>
-  );
-}
-
-/** What the run found for a tail, in three groups (as the portal's run lines count them). */
-type Found = 'head' | 'unclear' | 'none';
-const FOUND: Record<Found, { mark: string; color: string; word: string }> = {
-  head: { mark: '?', color: STATUS.to_confirm.color, word: 'found a head' },
-  unclear: { mark: '≈', color: STATUS.cannot_tell.color, word: 'could not tell' },
-  none: { mark: '✕', color: STATUS.no_head.color, word: 'no head' },
-};
-const foundOf = (e: EndResult): Found => (e.outcome === 'matched' ? 'head' : e.outcome === 'inconclusive' ? 'unclear' : 'none');
-
-/** A run's tails as it found them: a small bar and "N tails: ? 3 · ≈ 5" (the portal's RunLines summary). */
-function FoundSummary({ lines, newer = 0 }: { lines: Line[]; newer?: number }) {
-  const n: Record<Found, number> = { head: 0, unclear: 0, none: 0 };
-  for (const l of lines) n[foundOf(l.e)]++;
-  const parts = (Object.keys(n) as Found[]).filter((k) => n[k]);
-  return (
-    <span className="flex min-w-0 items-center gap-2 text-xs">
-      <span className="flex h-[7px] w-24 shrink-0 gap-0.5" aria-hidden>
-        {parts.map((k) => (
-          <span key={k} className="min-w-[3px] rounded-full" style={{ flex: `${n[k]} 0 0`, background: FOUND[k].color }} />
-        ))}
-      </span>
-      <span className="truncate text-gray-700 dark:text-gray-200" title={parts.map((k) => `${n[k]} ${FOUND[k].word}`).join(', ')}>
-        {lines.length} tail{lines.length === 1 ? '' : 's'}: {parts.map((k) => `${FOUND[k].mark} ${n[k]}`).join(' · ')}
-      </span>
-      {newer > 0 && (
-        <span
-          className="shrink-0 rounded-full border-[1.5px] border-gray-400 bg-white px-2 text-[11px] font-semibold whitespace-nowrap text-gray-600 dark:border-gray-500 dark:bg-gray-900 dark:text-gray-300"
-          title={newer === lines.length ? `All ${lines.length} tails have a newer run` : `${newer} of ${lines.length} tails have a newer run`}
-        >
-          {newer === lines.length ? (lines.length === 1 ? `${LINE.newer_run.glyph} ${LINE.newer_run.label}` : `${LINE.newer_run.glyph} all newer`) : `${LINE.newer_run.glyph} ${newer} newer`}
-        </span>
-      )}
-    </span>
+          )}
+          {going && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {r.tail_device_ids.map((m) => (
+                <span key={m} className="rounded-lg border border-gray-200 px-1.5 text-[11px] text-gray-500 dark:border-gray-700">
+                  {nameOf(m)}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      }
+    />
   );
 }
 
