@@ -4,6 +4,7 @@ import { appApi, type RunSummary } from '../api/app';
 import { sim } from '../api/client';
 import type { Site } from '../api/types';
 import { BlockedBanner } from './Blocked';
+import { allEnds } from './installed';
 import { useSite } from './SiteLayout';
 import { ago, appBase, when, who } from './results';
 
@@ -66,7 +67,8 @@ export function SiteHeader({
   const base = appBase(user, site);
   const ends = state?.cable_ends ?? [];
   const mine = ends.filter((c) => c.side === 'tail' && c.user?.id === user).length;
-  const total = Math.max(rec?.terminals.length ?? 0, ends.length);
+  // Every cable end once: the site's terminals and its cable ends, matched by side and id.
+  const total = allEnds(rec?.terminals ?? [], ends);
   const summary = [
     `${total} cable end${total === 1 ? '' : 's'}`,
     `your tails ${mine}`,

@@ -107,16 +107,19 @@ export function UserMenu({ user, portal }: { user: string; portal?: string }) {
 
   const t = appUser?.token;
   const ms = t ? Date.parse(t.expires_at) - now : 0;
-  const bad = !!error || (appUser && !t) || (t && ms <= 0);
+  // A saved auto-renew user whose token could not be got (at start): no token, not "expired" (its
+  // expires_at is the zero time); why is in renew_error.
+  const none = !t || (!!t.renew_error && ms <= 0);
+  const bad = !!error || (appUser && none) || (t && ms <= 0);
   const dot = bad ? 'bg-error-500' : ms < 120000 ? 'bg-warning-500' : 'bg-success-500';
-  const short = !t ? 'no token' : ms <= 0 ? 'expired' : ms >= 3600000 ? `${Math.floor(ms / 3600000)} h` : ms >= 60000 ? `${Math.floor(ms / 60000)} min` : `${Math.floor(ms / 1000)} s`;
+  const short = none ? 'no token' : ms <= 0 ? 'expired' : ms >= 3600000 ? `${Math.floor(ms / 3600000)} h` : ms >= 60000 ? `${Math.floor(ms / 60000)} min` : `${Math.floor(ms / 1000)} s`;
   return (
     <div ref={box} className="relative">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         className="flex cursor-pointer items-center gap-1.5 rounded-full border border-gray-200 px-2.5 py-1 text-sm hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-white/5"
-        title="App user and token"
+        title={t?.renew_error && none ? t.renew_error : 'App user and token'}
       >
         <span className={['h-2 w-2 rounded-full', dot].join(' ')} />
         <span className="font-medium text-gray-800 dark:text-gray-100">{appUser?.name ?? user}</span>
@@ -130,14 +133,19 @@ export function UserMenu({ user, portal }: { user: string; portal?: string }) {
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {error && <Badge tone="error">{error}</Badge>}
-            {appUser && !t && <Badge tone="error">no token</Badge>}
-            {t && (
+            {appUser && none && (
+              <Badge tone="error" title={t?.renew_error}>
+                no token
+              </Badge>
+            )}
+            {t && !none && (
               <Badge tone={ms <= 0 ? 'error' : ms < 120000 ? 'warning' : 'success'} title={`Expires at ${when(t.expires_at)}`}>
                 token {ms <= 0 ? 'expired' : `${left(ms)} left`}
               </Badge>
             )}
             {t?.auto_renew && <Badge tone="brand">auto renew</Badge>}
           </div>
+          {t?.renew_error && <p className="mt-2 text-xs text-error-600 dark:text-error-400">{t.renew_error}</p>}
           {renewError && <p className="mt-2 text-xs text-error-600 dark:text-error-400">{renewError}</p>}
           <Button size="xs" variant="soft" className="mt-3 w-full" loading={busy} onClick={() => void renew()}>
             Get a new token
