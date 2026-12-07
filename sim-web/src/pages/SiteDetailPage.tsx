@@ -3,8 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { AppUser, Site, SiteDomain } from '../api/types';
-import { when } from '../app/results';
-import { ErrorBanner, inputClass, Spinner } from '../components/ui';
+import { destructiveButtonClass, ErrorBanner, inputClass, shortWhen, Spinner } from '../components/ui';
 import { useConfirm } from '../components/ui/Confirm';
 import { useSim } from '../context/SimContext';
 import { useSources } from '../context/useSources';
@@ -142,7 +141,7 @@ export function SiteDetail({
     domain?.exists ? `config v${domain.config_version}` : null,
     domain?.exists ? `${domain.devices} device${domain.devices === 1 ? '' : 's'}` : null,
     `${site.terminals.length} cable end${site.terminals.length === 1 ? '' : 's'} (${heads} head · ${site.terminals.length - heads} tail)`,
-    `made ${when(site.created_at)}`,
+    `made ${shortWhen(site.created_at, { relative: false })}`,
     'every app user may enter it',
   ].filter(Boolean);
   const portal = me?.portal_url ? `${me.portal_url.replace(/\/$/, '')}/domains/${encodeURIComponent(id)}` : null;
@@ -266,7 +265,7 @@ export function SiteDetail({
                   </button>
                   <button
                     type="button"
-                    className="cursor-pointer rounded-md bg-error-50 px-2.5 py-1.5 text-left text-sm font-semibold text-error-700 hover:bg-error-100 dark:bg-error-500/15 dark:text-error-300 dark:hover:bg-error-500/25"
+                    className={`mt-1 cursor-pointer rounded-md px-2.5 py-1.5 text-left text-sm font-semibold ${destructiveButtonClass}`}
                     onClick={() => void remove()}
                   >
                     Delete site…

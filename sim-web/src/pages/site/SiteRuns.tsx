@@ -2,12 +2,11 @@ import { Fragment, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { misplacedText, type EndVerdict, type RunVerdict, type Site, type VerdictKind, type VerdictSummary } from '../../api/types';
-import { appBase, runShort, runStateLabel, when } from '../../app/results';
+import { appBase, runStateLabel } from '../../app/results';
 import { TONE_TEXT, VERDICT, VerdictBadge, VerdictCounts } from '../../app/Verdicts';
 import { ExpectedChip, expectedDetail, expectedKey } from '../../app/expected';
 import { failureName } from '../../app/explain';
-import { Badge, ErrorBanner, Spinner } from '../../components/ui';
-import { CopyButton } from '../../components/ui/CopyButton';
+import { Badge, ErrorBanner, fullWhen, RunId, runName, Spinner } from '../../components/ui';
 import { useSim } from '../../context/SimContext';
 
 /** The totals shown as cards, in the verdict table's words and colours. */
@@ -78,7 +77,6 @@ export function SiteRuns({ site }: { site: Site }) {
             <thead>
               <tr className="border-b border-gray-100 text-left text-xs whitespace-nowrap text-gray-500 dark:border-gray-800 dark:text-gray-400">
                 <th className="px-3 py-3 font-medium">Run</th>
-                <th className="px-3 py-3 font-medium">Submitted</th>
                 <th className="px-3 py-3 font-medium">By</th>
                 <th className="px-3 py-3 font-medium">State</th>
                 <th className="px-3 py-3 text-center font-medium">Tails</th>
@@ -101,14 +99,11 @@ export function SiteRuns({ site }: { site: Site }) {
                       ].join(' ')}
                     >
                       <td className="px-3 py-2.5 whitespace-nowrap">
-                        {/* The run's id as the portal and the app shorten it, with a copy button. */}
-                        <span className="font-mono text-xs text-gray-700 dark:text-gray-300">{runShort(v.run_id)}</span>
-                        <CopyButton text={v.run_id} label="Copy run id" className="ml-1 align-middle" />
-                      </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
-                        {/* Date over time: the column stays narrow enough for Verdict at 1440. */}
-                        <div>{when(v.queued_at).split(' ')[0]}</div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">{when(v.queued_at).split(' ')[1]}</div>
+                        {/* Named by when it was queued (rule 2); its id small under it, with copy. */}
+                        <div className="font-medium text-gray-900 dark:text-white" title={fullWhen(v.queued_at)}>
+                          {runName(v)}
+                        </div>
+                        <RunId id={v.run_id} />
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{v.user.name ?? v.user.id}</td>
                       <td className="px-3 py-2.5">
@@ -165,7 +160,7 @@ export function SiteRuns({ site }: { site: Site }) {
                     </tr>
                     {open && (
                       <tr className="border-b border-gray-100 dark:border-gray-800">
-                        <td colSpan={7} className="bg-gray-50 px-3 py-2.5 dark:bg-gray-800">
+                        <td colSpan={6} className="bg-gray-50 px-3 py-2.5 dark:bg-gray-800">
                           <RunWhy domain={site.external_id} runId={v.run_id} />
                         </td>
                       </tr>

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { sim } from '../api/client';
+import { shortWhen } from '../components/ui';
 import { useSim } from '../context/SimContext';
 import { LoginPage } from '../pages/LoginPage';
 import { TraceDrawer } from '../trace/TraceDrawer';
@@ -161,7 +162,7 @@ export function Layout() {
           {me && me.target_ok === false ? (
             // mapper-server does not answer: said where every page shows it.
             <span className="truncate rounded-md bg-error-50 px-2 py-0.5 text-xs font-medium text-error-700 dark:bg-error-500/15 dark:text-error-300" title={me.target}>
-              mapper-server not reachable{me.target_down_since ? ` since ${new Date(me.target_down_since).toLocaleTimeString()}` : ''}
+              mapper-server not reachable{me.target_down_since ? ` since ${shortWhen(me.target_down_since)}` : ''}
             </span>
           ) : (
             <span className="truncate text-xs text-gray-500 dark:text-gray-400" title="The mapper-server this simulator talks to">

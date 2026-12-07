@@ -29,8 +29,9 @@ export function AppLayout() {
   return (
     <div className="min-h-screen bg-gray-100 dark:bg-gray-950">
       <header className="sticky top-0 z-20 flex h-14 items-center gap-2 sm:gap-3 border-b border-gray-200 bg-white/90 px-4 backdrop-blur dark:border-gray-800 dark:bg-gray-900/90">
-        <Link to="/sites" className="text-sm whitespace-nowrap text-gray-500 hover:underline" title="Back to the simulator">
-          ←<span className="hidden sm:inline"> Simulator</span>
+        {/* Rule 1: "‹ X", blue and bold ("‹ Sim" on a phone). */}
+        <Link to="/sites" className="text-sm font-semibold whitespace-nowrap text-brand-600 hover:underline dark:text-brand-400" title="Back to the simulator">
+          ‹ Sim<span className="hidden sm:inline">ulator</span>
         </Link>
         <Link to={user ? `/app/u/${encodeURIComponent(user)}/sites` : '/app'} className="font-semibold whitespace-nowrap text-gray-900 dark:text-white/90">
           Feed Mapper

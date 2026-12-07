@@ -1529,7 +1529,7 @@ function TerminalNode({
           </button>
         ) : (
           <span className="ml-auto shrink-0 text-[11px] text-gray-500">
-            {t.side} · {t.channels} ch
+            {t.channels} ch
           </span>
         )}
       </div>
@@ -1806,7 +1806,7 @@ function TerminalEditor({
         ))}
       </div>
       <p className="text-xs text-gray-500">Installed now: {installed.length ? installed.join('; ') : 'nothing'}</p>
-      <Button size="xs" variant="secondary" onClick={onDelete}>
+      <Button size="xs" variant="destructive" onClick={onDelete}>
         Delete cable end
       </Button>
     </div>
@@ -1963,7 +1963,7 @@ function InstanceEditor({
           {w}
         </p>
       ))}
-      <Button size="xs" variant="secondary" onClick={onDelete}>
+      <Button size="xs" variant="destructive" onClick={onDelete}>
         Delete instance
       </Button>
     </div>

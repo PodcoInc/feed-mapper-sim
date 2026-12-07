@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSim } from '../context/SimContext';
-import { ago, runStateLabel } from '../app/results';
+import { runStateLabel } from '../app/results';
 import { failureName } from '../app/explain';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { Site, SiteDomain, VerdictSummary } from '../api/types';
-import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../components/ui';
+import { Badge, Button, Card, ErrorBanner, inputClass, shortWhen, Spinner } from '../components/ui';
 import { SiteDetail, tabOf } from './SiteDetailPage';
 import { runTone, TONE_TEXT, verdictLine } from '../app/Verdicts';
 
@@ -181,8 +181,8 @@ function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () =
 function LastRun({ v }: { v: VerdictSummary | null | undefined }) {
   if (v === undefined) return null;
   if (v === null) return <span>no runs yet</span>;
-  // When, as the portal's lists say it (4 h ago); why a run failed in words, its code on hover.
-  const at = ago(v.queued_at);
+  // When (rule 3: one format down the list, the full time on hover); why a run failed in words, its code on hover.
+  const at = shortWhen(v.queued_at, { relative: false });
   if (v.state === 'failed')
     return (
       <span className="text-error-600 dark:text-error-400" title={v.failure_reason ?? undefined}>

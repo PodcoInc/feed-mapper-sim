@@ -543,7 +543,7 @@ function Editor({
             </Button>
             <Button
               size="sm"
-              variant="secondary"
+              variant="destructive"
               disabled={s.used_by.length > 0}
               title={s.used_by.length > 0 ? 'Sites have instances of it: delete them first' : undefined}
               loading={busy === 'delete'}
