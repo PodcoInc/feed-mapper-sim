@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { misplacedText, type EndVerdict, type RunVerdict, type Site, type VerdictKind, type VerdictSummary } from '../../api/types';
 import { appBase, runStateLabel } from '../../app/results';
@@ -7,16 +7,17 @@ import { VERDICT } from '../../app/Verdicts';
 import { SIM_WARN, SimCounts, SimScore } from './SimScore';
 import { ExpectedChip, expectedDetail, expectedKey } from '../../app/expected';
 import { failureName } from '../../app/explain';
-import { Badge, ErrorBanner, fullWhen, RunId, runName, Spinner } from '../../components/ui';
+import { Badge, ErrorBanner, foundOf, RunRow, RunRowsHeader, Spinner, type RunTally } from '../../components/ui';
 import { useSim } from '../../context/SimContext';
 
 /** The totals shown as cards, in the verdict table's words and colours. */
 const CARDS: VerdictKind[] = ['wrong', 'missed', 'undecided', 'correct'];
 
 /**
- * The site's runs with the simulator's verdicts (the app's run list has none): totals as the
- * portal's number cards, a run with a wrong answer in red. Open a run in the app as the user who
- * started it.
+ * The site's runs with the simulator's verdicts (the app's run list has none): the four SIM totals,
+ * then one shared run row a run (RunRow, H4): what it found, the simulator's score after it, the
+ * portal link; "Open as <user> ›" opens it in the app as the user who started it; a click shows why each tail
+ * was or was not right.
  */
 export function SiteRuns({ site }: { site: Site }) {
   const { me } = useSim();
@@ -24,15 +25,6 @@ export function SiteRuns({ site }: { site: Site }) {
   const [params] = useSearchParams();
   const focus = params.get('run');
   const [list, setList] = useState<VerdictSummary[] | null>(null);
-  // Runs whose tails that were not right are shown under them (the one opened from the chart, too).
-  const [shown, setShown] = useState<Set<string>>(() => new Set(focus ? [focus] : []));
-  const toggle = (id: string) =>
-    setShown((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const load = () =>
@@ -53,6 +45,7 @@ export function SiteRuns({ site }: { site: Site }) {
     if (loaded && focus) document.getElementById(`run-${focus}`)?.scrollIntoView({ block: 'center' });
   }, [loaded, focus]);
 
+  const tallies = useTallies(site.external_id, list);
   const totals: Partial<Record<VerdictKind, number>> = {};
   for (const v of list ?? []) for (const [k, n] of Object.entries(v.counts ?? {})) totals[k as VerdictKind] = (totals[k as VerdictKind] ?? 0) + n;
 
@@ -71,113 +64,112 @@ export function SiteRuns({ site }: { site: Site }) {
           </div>
         ))}
       </div>
-      {/* The table straight on the tab (no card in the site's card), rows as the portal's. */}
+      {/* One row a run, the same row as the portal's and the app's run lists (H4, RunRow). */}
       {list === null ? (
         <Spinner />
       ) : list.length === 0 ? (
         <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">No runs with simulated devices on this site yet.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 text-left text-xs whitespace-nowrap text-gray-500 dark:border-gray-800 dark:text-gray-400">
-                <th className="px-3 py-3 font-medium">Run</th>
-                <th className="px-3 py-3 font-medium">By</th>
-                <th className="px-3 py-3 font-medium">State</th>
-                <th className="px-3 py-3 text-center font-medium">Tails</th>
-                <th className="px-3 py-3 font-medium">Verdict</th>
-                <th className="px-3 py-3 font-medium">Open</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((v) => {
-                const notRight = Object.entries(v.counts ?? {}).some(([k, n]) => k !== 'correct' && n > 0);
-                const open = shown.has(v.run_id);
-                return (
-                  <Fragment key={v.run_id}>
-                    <tr
-                      id={`run-${v.run_id}`}
-                      className={[
-                        'border-b border-gray-100 align-middle last:border-0 dark:border-gray-800',
-                        v.run_id === focus ? 'outline-2 -outline-offset-2 outline-brand-500' : '',
-                      ].join(' ')}
-                    >
-                      <td className="px-3 py-2.5 whitespace-nowrap">
-                        {/* Named by when it was queued (rule 2); its id small under it, with copy. */}
-                        <div className="font-medium text-gray-900 dark:text-white" title={fullWhen(v.queued_at)}>
-                          {runName(v)}
-                        </div>
-                        <RunId id={v.run_id} />
-                      </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{v.user.name ?? v.user.id}</td>
-                      <td className="px-3 py-2.5">
-                        <Badge tone={v.state === 'done' ? 'success' : v.state === 'failed' ? 'error' : 'gray'}>{runStateLabel(v.state)}</Badge>
-                        {v.failure_reason && (
-                          // Why, in words (as the app and the portal say it), under the state; the code on hover.
-                          <div className="mt-0.5 max-w-40 text-xs text-error-600 dark:text-error-400" title={v.failure_reason}>
-                            {failureName(v.failure_reason)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 text-center tabular-nums">{v.tail_device_ids.length}</td>
-                      <td className="px-3 py-2.5">
-                        {v.counts ? (
-                          <span className="flex flex-wrap items-center gap-1.5">
-                            <CountsWithNotes counts={v.counts} domain={site.external_id} runId={v.run_id} />
-                            {notRight && (
-                              <button
-                                type="button"
-                                onClick={() => toggle(v.run_id)}
-                                aria-expanded={open}
-                                className="cursor-pointer rounded-full border border-gray-300 bg-white px-2 py-0.5 text-xs font-semibold text-brand-600 hover:border-brand-500 dark:border-gray-600 dark:bg-gray-900 dark:text-brand-400"
-                              >
-                                {open ? 'Hide why' : 'Why ›'}
-                              </button>
-                            )}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-gray-500 dark:text-gray-400" title={v.unjudged}>
-                            {v.error ?? 'Not judged'}
-                          </span>
-                        )}
-                        {(v.installed_wrong?.length ?? 0) > 0 && (
-                          // The verdict follows the real clamp; this says the install itself is wrong.
-                          <span
-                            className="ml-1.5 inline-block rounded-full bg-warning-50 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-warning-700 dark:bg-warning-500/15 dark:text-warning-300"
-                            title={v.installed_wrong!.map(misplacedText).join('\n')}
-                          >
-                            {v.installed_wrong!.length} installed wrong
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 text-xs whitespace-nowrap">
-                        {/* The two links one under the other: a narrower column. */}
-                        <Link className="block text-brand-600 hover:underline dark:text-brand-400" to={`${appBase(v.user.id, site.external_id)}/runs/${encodeURIComponent(v.run_id)}`}>
-                          Open as {v.user.name ?? v.user.id} →
-                        </Link>
-                        {me && (
-                          <a className="mt-1 block text-brand-600 hover:underline dark:text-brand-400" href={`${me.portal_url}/runs/${v.run_id}`} target="_blank" rel="noreferrer">
-                            Portal ↗
-                          </a>
-                        )}
-                      </td>
-                    </tr>
-                    {open && (
-                      <tr className="border-b border-gray-100 dark:border-gray-800">
-                        <td colSpan={6} className="bg-gray-50 px-3 py-2.5 dark:bg-gray-800">
-                          <RunWhy domain={site.external_id} runId={v.run_id} />
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="overflow-hidden rounded-2xl border border-gray-200 dark:border-gray-800">
+          <RunRowsHeader user={false} openWide />
+          {list.map((v) => {
+            const user = v.user.name ?? v.user.id;
+            const judged = v.counts && Object.values(v.counts).some((n) => n > 0);
+            return (
+              // The run opened from the Overview's chart (?run=) is outlined and scrolled to.
+              <div key={v.run_id} id={`run-${v.run_id}`} className={v.run_id === focus ? 'outline-2 -outline-offset-2 outline-brand-500' : ''}>
+                <RunRow
+                  // Re-mounted when ?run= changes, so the run opened from the chart opens its why at once.
+                  key={`${v.run_id}:${focus === v.run_id}`}
+                  layout="wide"
+                  extraPlacement="below"
+                  defaultOpen={focus === v.run_id}
+                  openLabel={`Open as ${user} ›`}
+                  run={{
+                    id: v.run_id,
+                    shortId: v.run_id.replace(/-/g, '').slice(0, 12),
+                    queued_at: v.queued_at,
+                    // No User column: "Open as <user> ›" names them, and the panel is too narrow for both.
+                    state: <Badge tone={v.state === 'done' ? 'success' : v.state === 'failed' ? 'error' : 'gray'}>{runStateLabel(v.state)}</Badge>,
+                    tally: tallies.get(v.run_id) ?? null,
+                    tailCount: v.state === 'done' ? undefined : v.tail_device_ids.length,
+                    failure: v.failure_reason ? failureName(v.failure_reason) : null, took: took(v.queued_at, v.finished_at),
+                    // Open: the run in the app, as the user who started it.
+                    to: `${appBase(v.user.id, site.external_id)}/runs/${encodeURIComponent(v.run_id)}`,
+                  }}
+                  extra={
+                    // The simulator's own score (rule 8), what is wrong with the install, and the portal.
+                    <span className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.target instanceof HTMLAnchorElement && e.stopPropagation()}>
+                      {v.counts ? (
+                        <CountsWithNotes counts={v.counts} domain={site.external_id} runId={v.run_id} />
+                      ) : (
+                        <span className="text-xs text-gray-500 dark:text-gray-400" title={v.unjudged}>
+                          {v.error ?? 'Not judged'}
+                        </span>
+                      )}
+                      {(v.installed_wrong?.length ?? 0) > 0 && (
+                        // The verdict follows the real clamp; this says the install itself is wrong.
+                        <span
+                          className="inline-block rounded-full bg-warning-50 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-warning-700 dark:bg-warning-500/15 dark:text-warning-300"
+                          title={v.installed_wrong!.map(misplacedText).join('\n')}
+                        >
+                          {v.installed_wrong!.length} installed wrong
+                        </span>
+                      )}
+                      {me && (
+                        <a className="text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400" href={`${me.portal_url}/runs/${v.run_id}`} target="_blank" rel="noreferrer" title="This run on the Feed Portal">
+                          Portal ↗
+                        </a>
+                      )}
+                    </span>
+                  }
+                  // A click on the row opens why each tail was or was not right.
+                  expand={judged ? <RunWhy domain={site.external_id} runId={v.run_id} /> : undefined}
+                />
+              </div>
+            );
+          })}
         </div>
       )}
+      <p className="text-xs text-gray-500 dark:text-gray-400">A click on a run shows why each tail was or was not right.</p>
     </div>
   );
+}
+
+/**
+ * What each done run found for its tails (the row's bar and counts), read once a run from its
+ * verdict: a few at a time, kept for the page's life.
+ */
+function useTallies(domain: string, list: VerdictSummary[] | null): Map<string, RunTally> {
+  const [tallies, setTallies] = useState<Map<string, RunTally>>(new Map());
+  const asked = useRef(new Set<string>());
+  const ids = (list ?? []).filter((v) => v.state === 'done' && v.counts).map((v) => v.run_id);
+  const key = ids.join(',');
+  useEffect(() => {
+    const todo = ids.filter((id) => !asked.current.has(id));
+    todo.forEach((id) => asked.current.add(id));
+    let stop = false;
+    const one = async (id: string) => {
+      try {
+        const r = await sim.verdict(domain, id);
+        if (stop || !('ends' in r)) return;
+        const found: RunTally['found'] = { head: 0, unclear: 0, none: 0 };
+        for (const e of r.ends) found[foundOf(e.outcome)]++;
+        setTallies((m) => new Map(m).set(id, { found, newer: 0, settled: 0 }));
+      } catch {
+        asked.current.delete(id);
+      }
+    };
+    const worker = async () => {
+      while (!stop && todo.length) await one(todo.shift()!);
+    };
+    void Promise.all(Array.from({ length: Math.min(4, todo.length) }, worker));
+    return () => {
+      stop = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [domain, key]);
+  return tallies;
 }
 
 /**
@@ -253,4 +245,11 @@ function RunWhy({ domain, runId }: { domain: string; runId: string }) {
       ))}
     </div>
   );
+}
+
+/** Queued to finished, as the portal's runs list says it; nothing while it has not ended. */
+function took(from: string, to?: string): string | undefined {
+  const ms = to ? Date.parse(to) - Date.parse(from) : NaN;
+  if (Number.isNaN(ms)) return undefined;
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
 }

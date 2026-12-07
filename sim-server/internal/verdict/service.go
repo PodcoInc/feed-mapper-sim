@@ -132,6 +132,7 @@ type Summary struct {
 	User          mapper.UserRef `json:"user"`
 	State         string         `json:"state"`
 	QueuedAt      time.Time      `json:"queued_at"`
+	FinishedAt    *time.Time     `json:"finished_at,omitempty"`
 	TailDeviceIDs []string       `json:"tail_device_ids"`
 	FailureReason *string        `json:"failure_reason,omitempty"`
 	Counts        map[string]int `json:"counts,omitempty"`
@@ -156,7 +157,7 @@ func (s *Service) Domain(ctx context.Context, domain string, limit int) ([]Summa
 	}
 	out := []Summary{}
 	for _, r := range runs {
-		sum := Summary{RunID: r.ID, User: r.User, State: r.State, QueuedAt: r.QueuedAt, TailDeviceIDs: r.TailDeviceIDs, FailureReason: r.FailureReason}
+		sum := Summary{RunID: r.ID, User: r.User, State: r.State, QueuedAt: r.QueuedAt, FinishedAt: r.FinishedAt, TailDeviceIDs: r.TailDeviceIDs, FailureReason: r.FailureReason}
 		if !s.Log.Has(r.ID) {
 			sum.Unjudged = "the devices recorded nothing: it ended before the capture"
 			out = append(out, sum)

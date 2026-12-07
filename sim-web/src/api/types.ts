@@ -313,6 +313,8 @@ export interface VerdictSummary {
   user: { id: string; name?: string };
   state: string;
   queued_at: string;
+  /** When it ended; absent while queued or running. */
+  finished_at?: string;
   tail_device_ids: string[];
   failure_reason?: string | null;
   counts?: Record<VerdictKind, number>;
