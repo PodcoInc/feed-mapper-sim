@@ -4,6 +4,7 @@ import { errorText, sim } from '../../api/client';
 import { misplacedText, type Site, type SimDevice, type VerdictKind, type VerdictSummary } from '../../api/types';
 import { deviceStateLabel, runStateLabel } from '../../app/results';
 import { VERDICT } from '../../app/Verdicts';
+import { SIM_COLOR, SIM_COLOR_SOFT } from './SimScore';
 import { failureName } from '../../app/explain';
 import { ConnLabel, ErrorBanner, runName, SideBadge, Spinner } from '../../components/ui';
 import type { ResultList } from '../../api/app';
@@ -23,11 +24,12 @@ import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
  * Verdicts drawn on the runs chart, by colour as the verdict table has them (app/Verdicts.tsx):
  * right (green), to look at (orange), got wrong (red); each named with the verdicts' own words.
  */
-const group = (key: string, kinds: VerdictKind[], label: string) => ({ key, kinds, label, color: VERDICT[kinds[0]].color });
+// The simulator's own score (rule 8): violet, never the tails' status colours; red only for a wrong answer.
+const group = (key: string, kinds: VerdictKind[], label: string, color: string) => ({ key, kinds, label, color });
 const GROUPS: { key: string; label: string; kinds: VerdictKind[]; color: string }[] = [
-  group('correct', ['correct'], 'Correct'),
-  group('open', ['undecided', 'unexpected'], 'Not as expected'),
-  group('wrong', ['wrong', 'missed'], 'Wrong'),
+  group('correct', ['correct'], 'Correct', SIM_COLOR),
+  group('open', ['undecided', 'unexpected'], 'Not as expected', SIM_COLOR_SOFT),
+  group('wrong', ['wrong', 'missed'], 'Wrong', 'var(--color-error-500)'),
 ];
 const SHOWN_RUNS = 40;
 
@@ -304,7 +306,6 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
           {runs.map((v, i) => {
             const n = ends(v);
             const failed = v.state === 'failed';
-            const all = !failed && judged(v) > 0 && (v.counts?.correct ?? 0) === judged(v);
             return (
               <button
                 type="button"
@@ -318,7 +319,7 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
               >
                 {labels && (
                   <span
-                    className={['mb-0.5 block text-center text-[10.5px] leading-4 font-semibold tabular-nums', failed ? 'text-gray-500 dark:text-gray-400' : all ? 'text-success-700 dark:text-success-400' : 'text-warning-700 dark:text-warning-400'].join(' ')}
+                    className={['mb-0.5 block text-center text-[10.5px] leading-4 font-semibold tabular-nums', failed ? 'text-gray-500 dark:text-gray-400' : (v.counts?.wrong ?? 0) + (v.counts?.missed ?? 0) > 0 ? 'text-error-600 dark:text-error-400' : 'text-violet-700 dark:text-violet-300'].join(' ')}
                   >
                     {label(v)}
                   </span>

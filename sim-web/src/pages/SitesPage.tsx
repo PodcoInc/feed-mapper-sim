@@ -7,7 +7,7 @@ import { errorText, sim } from '../api/client';
 import type { Site, SiteDomain, VerdictSummary } from '../api/types';
 import { Badge, Button, Card, ErrorBanner, inputClass, shortWhen, Spinner } from '../components/ui';
 import { SiteDetail, tabOf } from './SiteDetailPage';
-import { runTone, TONE_TEXT, verdictLine } from '../app/Verdicts';
+import { SimCounts } from './site/SimScore';
 
 /**
  * Sites (design §6), like Devices and Signal sources: the app backend's sites on the left, the
@@ -177,7 +177,7 @@ function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () =
   );
 }
 
-/** The last run in a few words: green when every answer was right, red when one was wrong or it failed. */
+/** The last run: when, then the simulator's score on it (rule 8: violet SIM pills, red words only for a wrong answer); a failed run in red words. */
 function LastRun({ v }: { v: VerdictSummary | null | undefined }) {
   if (v === undefined) return null;
   if (v === null) return <span>no runs yet</span>;
@@ -190,7 +190,13 @@ function LastRun({ v }: { v: VerdictSummary | null | undefined }) {
       </span>
     );
   if (v.state !== 'done') return <span>last run {at}: {runStateLabel(v.state)}</span>;
-  return <span className={TONE_TEXT[runTone(v.state, v.counts)]}>last run {at}: {verdictLine(v.counts ?? {}) || 'no ends'}</span>;
+  const has = Object.values(v.counts ?? {}).some((n) => n > 0);
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      <span>last run {at}{has ? '' : ': no ends'}</span>
+      <SimCounts counts={v.counts ?? {}} />
+    </span>
+  );
 }
 
 function NewSite({ onCancel, onCreated }: { onCancel: () => void; onCreated: (s: Site) => void }) {

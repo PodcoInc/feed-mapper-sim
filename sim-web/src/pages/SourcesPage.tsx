@@ -1242,7 +1242,7 @@ function PeakButton({ kind, on, title, onClick }: { kind: 'pointed' | 'flat'; on
       title={title}
       className={[
         'flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-xs',
-        on ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300' : 'border-dashed border-gray-300 hover:border-brand-500 dark:border-gray-600',
+        on ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300' : 'border-gray-300 bg-white text-gray-600 hover:border-brand-500 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-300', // rule 7: off is a solid grey edge, not dashed
       ].join(' ')}
     >
       <svg viewBox="0 0 24 12" className="h-3 w-5">
@@ -1260,7 +1260,7 @@ function PeakButton({ kind, on, title, onClick }: { kind: 'pointed' | 'flat'; on
 
 function Chip({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="cursor-pointer rounded-full border border-dashed border-gray-300 px-2.5 py-0.5 text-xs hover:border-brand-500 dark:border-gray-600">
+    <button type="button" onClick={onClick} className="cursor-pointer rounded-full border border-gray-300 bg-white px-2.5 py-0.5 text-xs hover:border-brand-500 dark:border-gray-600 dark:bg-gray-900">
       {children}
     </button>
   );

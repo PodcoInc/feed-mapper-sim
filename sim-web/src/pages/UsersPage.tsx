@@ -7,7 +7,7 @@ import { Badge, Button, ErrorBanner, fullWhen, inputClass, RunId, runName, short
 import { useConfirm } from '../components/ui/Confirm';
 import { runStateLabel } from '../app/results';
 import { failureName } from '../app/explain';
-import { runTone, TONE_TEXT, verdictLine } from '../app/Verdicts';
+import { SimCounts } from './site/SimScore';
 
 /**
  * App users, like Devices and Sites: the users on the left (their token at a glance), the chosen
@@ -138,12 +138,14 @@ function TokenBadge({ u }: { u: AppUser }) {
   );
 }
 
-/** A run's outcome in a few words: green when every answer was right, red when one was wrong or it failed. */
-function verdictWords(v: VerdictSummary): { text: string; tone: 'success' | 'error' | 'warning' | 'gray' } {
-  // Failed in words (the code is the run's, on its page), the state as every page says it.
-  if (v.state === 'failed') return { text: `Failed · ${failureName(v.failure_reason)}`, tone: 'error' };
-  if (v.state !== 'done') return { text: runStateLabel(v.state), tone: 'gray' };
-  return { text: verdictLine(v.counts ?? {}) || 'no ends', tone: runTone(v.state, v.counts) as 'success' | 'error' | 'warning' | 'gray' };
+/**
+ * A run's outcome: failed in red words (the code is the run's, on its page), the state as every page
+ * says it, or the simulator's score on it (rule 8: violet SIM pills, never the status colours).
+ */
+function verdictWords(v: VerdictSummary): ReactNode {
+  if (v.state === 'failed') return <span className="text-error-600 dark:text-error-400">Failed · {failureName(v.failure_reason)}</span>;
+  if (v.state !== 'done') return <span>{runStateLabel(v.state)}</span>;
+  return Object.values(v.counts ?? {}).some((n) => n > 0) ? <SimCounts counts={v.counts ?? {}} /> : <span>no ends</span>;
 }
 
 function UserList({
@@ -194,8 +196,8 @@ function UserList({
                 {n} tail{n === 1 ? '' : 's'} installed
               </span>
               {w ? (
-                <span className={TONE_TEXT[w.tone]}>
-                  last run {shortWhen(last!.queued_at, { relative: false })}: {w.text}
+                <span className="flex flex-wrap items-center gap-1">
+                  last run {shortWhen(last!.queued_at, { relative: false })} {w}
                 </span>
               ) : (
                 <span>no runs yet</span>
@@ -484,7 +486,7 @@ function UserDetail({
                       <b className="text-gray-900 dark:text-white">{s.name || s.external_id}</b> <span className="font-mono text-xs text-gray-500">{s.external_id}</span>
                     </td>
                     <td className="py-2.5 pr-3">{n || <span className="text-gray-400">—</span>}</td>
-                    <td className="py-2.5 pr-3">{w ? <Badge tone={w.tone}>{w.text}</Badge> : <span className="text-gray-400">—</span>}</td>
+                    <td className="py-2.5 pr-3">{w ?? <span className="text-gray-400">—</span>}</td>
                     <td className="py-2 text-right whitespace-nowrap">
                       <Link className="text-brand-600 hover:underline dark:text-brand-400" to={appLink(s.external_id)}>
                         Open in the app →
@@ -526,7 +528,7 @@ function UserDetail({
                     </td>
                     <td className="py-2.5 pr-3">{siteName(r.site)}</td>
                     <td className="py-2">
-                      <Badge tone={w.tone}>{w.text}</Badge>
+                      {w}
                     </td>
                   </tr>
                 );

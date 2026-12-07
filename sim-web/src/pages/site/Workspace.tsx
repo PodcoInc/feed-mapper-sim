@@ -1378,8 +1378,9 @@ function Lanes({ width, dragging }: { width: number; dragging: Lane | null }) {
           ].join(' ')}
           style={{ left: l.x, width: l.w }}
         >
-          <div className="border-b border-gray-200 bg-white/80 px-3 py-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:border-gray-800 dark:bg-gray-900/80 dark:text-gray-400">
-            {l.title} <span className="font-normal tracking-normal normal-case">· {l.note}</span>
+          {/* Rule 9: the subject in bold capitals, what it says after it in plain words ("HEADS · where a cable starts"). */}
+          <div className="border-b border-gray-200 bg-white/80 px-3 py-1.5 text-[10.5px] font-semibold text-gray-500 dark:border-gray-800 dark:bg-gray-900/80 dark:text-gray-400">
+            <b className="font-bold tracking-wider text-gray-600 uppercase dark:text-gray-300">{l.title}</b> · {l.note}
           </div>
         </div>
       ))}

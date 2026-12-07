@@ -3,7 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { misplacedText, type EndVerdict, type RunVerdict, type Site, type VerdictKind, type VerdictSummary } from '../../api/types';
 import { appBase, runStateLabel } from '../../app/results';
-import { TONE_TEXT, VERDICT, VerdictBadge, VerdictCounts } from '../../app/Verdicts';
+import { VERDICT } from '../../app/Verdicts';
+import { SIM_WARN, SimCounts, SimScore } from './SimScore';
 import { ExpectedChip, expectedDetail, expectedKey } from '../../app/expected';
 import { failureName } from '../../app/explain';
 import { Badge, ErrorBanner, fullWhen, RunId, runName, Spinner } from '../../components/ui';
@@ -61,8 +62,12 @@ export function SiteRuns({ site }: { site: Site }) {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {CARDS.map((k) => (
           <div key={k} className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-            <div className="text-xs text-gray-500 dark:text-gray-400">{VERDICT[k].label}</div>
-            <div className={['mt-1 text-2xl font-semibold', (totals[k] ?? 0) > 0 ? TONE_TEXT[VERDICT[k].tone] : 'text-gray-800 dark:text-white/90'].join(' ')}>{totals[k] ?? 0}</div>
+            <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+              <span className="rounded bg-violet-500 px-1 text-[9.5px] font-bold text-white">SIM</span>
+              {VERDICT[k].label}
+            </div>
+            {/* The simulator's score (rule 8): violet, red only for a wrong answer or a miss. */}
+            <div className={['mt-1 text-2xl font-semibold', (totals[k] ?? 0) > 0 ? (SIM_WARN.includes(k) ? 'text-error-600 dark:text-error-400' : 'text-violet-700 dark:text-violet-300') : 'text-gray-800 dark:text-white/90'].join(' ')}>{totals[k] ?? 0}</div>
           </div>
         ))}
       </div>
@@ -94,7 +99,6 @@ export function SiteRuns({ site }: { site: Site }) {
                       id={`run-${v.run_id}`}
                       className={[
                         'border-b border-gray-100 align-middle last:border-0 dark:border-gray-800',
-                        (v.counts?.wrong ?? 0) > 0 ? 'bg-error-50 dark:bg-error-500/15' : '',
                         v.run_id === focus ? 'outline-2 -outline-offset-2 outline-brand-500' : '',
                       ].join(' ')}
                     >
@@ -194,7 +198,7 @@ function CountsWithNotes({ counts, domain, runId }: { counts: Partial<Record<Ver
   };
   return (
     <span onMouseEnter={load} title={counts.unknown ? (why ?? 'Cannot judge: point again in a moment for why') : undefined}>
-      <VerdictCounts counts={counts} />
+      <SimCounts counts={counts} />
     </span>
   );
 }
@@ -234,7 +238,7 @@ function RunWhy({ domain, runId }: { domain: string; runId: string }) {
         <div key={e.cable_end.id} className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 text-[13px]">
           <span className="flex flex-col items-start gap-1">
             <b className="text-gray-900 dark:text-white">{e.cable_end.name}</b>
-            <VerdictBadge v={e.verdict} />
+            <SimScore k={e.verdict} />
           </span>
           <span className="min-w-0">
             <span className="flex flex-wrap items-center gap-1.5 text-gray-700 dark:text-gray-200">
