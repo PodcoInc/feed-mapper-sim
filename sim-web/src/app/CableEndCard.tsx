@@ -358,6 +358,35 @@ export function CableLines({
     };
     const y1 = mid(head, h);
     const y2 = mid(tail, t);
+    // Phases unclear on cards of several channels (H3, as the portal draws it): a bracket over each
+    // card's ports and one dashed line between the brackets; no channel's pair is guessed.
+    const portsOf = (id: string) =>
+      [...at.entries()].filter(([key]) => key.startsWith(`${id}|`)).map(([, v]) => ({ x: v.left + v.width / 2, y: v.top + v.height / 2 }));
+    const hp = portsOf(head);
+    const tp = portsOf(tail);
+    if (status === 'phases_unclear' && hp.length > 1 && tp.length > 1) {
+      const B = 9;
+      const bracket = (ps: { x: number; y: number }[], dir: 1 | -1) => {
+        const bx = ps[0].x + dir * B;
+        const ys = ps.map((p) => p.y);
+        return { d: ps.map((p) => `M${p.x},${p.y} H${bx}`).join(' ') + ` M${bx},${Math.min(...ys)} V${Math.max(...ys)}`, x: bx, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+      };
+      const bh = bracket(hp, 1);
+      const bt = bracket(tp, -1);
+      const orange = STATUS.phases_unclear.color;
+      return (
+        <>
+          <path d={bh.d} fill="none" stroke={orange} strokeWidth={2} />
+          <path d={bt.d} fill="none" stroke={orange} strokeWidth={2} />
+          <path d={path(bh.y, bt.y, bh.x, bt.x)} fill="none" stroke={orange} strokeWidth={2.2} strokeDasharray={dash} />
+          {k && (
+            <g {...tap}>
+              <LineBadge k={k} cx={(bh.x + bt.x) / 2} cy={(bh.y + bt.y) / 2} r={8} />
+            </g>
+          )}
+        </>
+      );
+    }
     return (
       <>
         {/* Stopped short of the cards' ports (rings of r 6 on their edges), thicker: a cable, no channel's pair. */}
@@ -389,25 +418,35 @@ export function CableLines({
 }
 
 /**
- * A tail the run could not choose a head for (Cannot tell): a dashed orange line to each head it
- * could be on, card to card; drawn only while that tail is selected, so the board stays readable.
+ * A tail the run could not choose a head for (Cannot tell): a dashed line from each head it could be
+ * on, meeting at the tail's port (H3, as the portal draws it); port to port in the channel's colour
+ * when both have one channel, else orange card to card. Drawn only while that tail is selected, so
+ * the board stays readable; its badge (EdgeBadge) sits just before the meeting point.
  */
 export function CandidateLines({ at, heads, tail }: { at: Map<string, DOMRect>; heads: string[]; tail: string }) {
   const t = at.get(tail);
   if (!t) return null;
-  const y2 = t.top + t.height / 2;
+  const portsOf = (id: string) => [...at.entries()].filter(([key]) => key.startsWith(`${id}|`));
+  const tp = portsOf(tail);
+  const tOne = tp.length === 1 ? tp[0][1] : null;
+  const x2 = tOne ? tOne.left + tOne.width / 2 : t.left;
+  const y2 = tOne ? tOne.top + tOne.height / 2 : t.top + t.height / 2;
   return (
     <>
       {heads.map((id) => {
         const h = at.get(id);
         if (!h) return null;
-        const y1 = h.top + h.height / 2;
+        const hp = portsOf(id);
+        const hOne = tOne && hp.length === 1 ? hp[0] : null;
+        const x1 = hOne ? hOne[1].left + hOne[1].width / 2 : h.right;
+        const y1 = hOne ? hOne[1].top + hOne[1].height / 2 : h.top + h.height / 2;
+        const ch = hOne ? Number(hOne[0].split('|')[1]) : null;
         return (
           <path
             key={id}
-            d={`M${h.right},${y1} C${h.right + 30},${y1} ${t.left - 30},${y2} ${t.left},${y2}`}
+            d={`M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`}
             fill="none"
-            stroke={STATUS.cannot_tell.color}
+            stroke={ch ? strokeOf('cannot_tell', ch) : STATUS.cannot_tell.color}
             strokeWidth={2.5}
             strokeDasharray={lineDash('dashed')}
           />
