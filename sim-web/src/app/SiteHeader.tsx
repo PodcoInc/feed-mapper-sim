@@ -8,10 +8,11 @@ import { BlockedBanner } from './Blocked';
 import { DeviceIcon } from './DeviceIcon';
 import { allEnds } from './installed';
 import { useSite } from './SiteLayout';
-import { ago, appBase, when, who } from './results';
+import { appBase, who } from './results';
+import { BackLink, shortWhen } from '../components/ui/rules';
 
-/** A time in a line: how long ago within a day, else its date and time without the year (12-04 00:58). */
-export const shortWhen = (iso: string) => (Date.now() - Date.parse(iso) < 86_400_000 ? ago(iso) : when(iso).slice(5, 16));
+/** The shared rule (components/ui/rules): within the hour "5 min ago", this year "12-07 12:08", before the date. */
+export { shortWhen };
 
 /** Kept for the pages that still pass it; the header has no tabs any more. */
 export type SiteTab = 'map' | 'runs' | 'results';
@@ -87,12 +88,7 @@ export function SiteHeader({
     <div className="mb-3">
       {/* Two patterns only. Back: always a small ‹ at the top left, saying where it goes. Then the
           page's name, large, and one link at the right (History ›); the map adds the site's line. */}
-      <Link
-        to={back?.to ?? `/app/u/${encodeURIComponent(user)}/sites`}
-        className="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400"
-      >
-        ‹ {back?.label ?? 'Sites'}
-      </Link>
+      <BackLink to={back?.to ?? `/app/u/${encodeURIComponent(user)}/sites`} label={back?.label ?? 'Sites'} />
       <div className="mt-0.5 flex items-center gap-2">
         <h1 className="min-w-0 truncate text-xl font-semibold text-gray-900 dark:text-white">{title ?? rec?.name ?? site}</h1>
         {badge}

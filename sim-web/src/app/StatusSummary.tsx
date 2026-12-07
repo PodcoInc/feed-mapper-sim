@@ -72,6 +72,7 @@ export function StatusSummary({
   rule = false,
   right,
   noFilter = [],
+  title,
 }: {
   counts: Partial<Record<SummaryKey, number>>;
   /** sm: a home card; md: a page. */
@@ -88,6 +89,8 @@ export function StatusSummary({
   right?: ReactNode;
   /** States the view cannot show alone: their chips are words only, not buttons. */
   noFilter?: SummaryKey[];
+  /** In place of the big "N / M mapped" (e.g. a run's own: "2 tails · what this run found"). */
+  title?: ReactNode;
 }) {
   const n = (k: SummaryKey) => counts[k] ?? 0;
   const total = SUMMARY_ORDER.reduce((a, k) => a + n(k), 0);
@@ -97,10 +100,14 @@ export function StatusSummary({
   return (
     <div>
       <div className="flex items-baseline gap-1.5">
-        <b className={[size === 'sm' ? 'text-xl' : 'text-2xl', 'font-bold tracking-tight text-gray-900 dark:text-white'].join(' ')}>
-          {mappedOf(counts)} / {total}
-        </b>
-        <span className="text-sm text-gray-600 dark:text-gray-300">mapped</span>
+        {title ?? (
+          <>
+            <b className={[size === 'sm' ? 'text-xl' : 'text-2xl', 'font-bold tracking-tight text-gray-900 dark:text-white'].join(' ')}>
+              {mappedOf(counts)} / {total}
+            </b>
+            <span className="text-sm text-gray-600 dark:text-gray-300">mapped</span>
+          </>
+        )}
         {right && <span className="ml-auto self-center">{right}</span>}
       </div>
       {total > 0 && (

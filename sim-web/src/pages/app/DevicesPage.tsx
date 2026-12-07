@@ -9,8 +9,8 @@ import { DeviceIcon, type DeviceDot } from '../../app/DeviceIcon';
 import { Sheet } from '../../app/Sheet';
 import { useTokenRenewed } from '../../app/UserBar';
 import { WatchTag } from '../../app/WatchTag';
-import { ago, appBase, who } from '../../app/results';
-import { Spinner } from '../../components/ui';
+import { appBase, who } from '../../app/results';
+import { ConnLabel, fullWhen, shortWhen, SideBadge, Spinner } from '../../components/ui';
 
 /** Under this a battery is low, as mapper-server's readiness says (LOW_BATTERY_PCT). */
 const LOW_BATTERY = 20;
@@ -120,7 +120,7 @@ export default function DevicesPage() {
 
   return (
     <div className="mx-auto max-w-xl pb-28">
-      <SiteHeader user={user} site={site} back={{ to: base, label: d.state?.domain.name ?? site }} title="Devices" history={false} />
+      <SiteHeader user={user} site={site} back={{ to: base, label: 'Map' }} title="Devices" history={false} />
       {d.state && (
         <p className="-mt-2 mb-3 text-sm text-gray-500 dark:text-gray-400">
           {[`${items.length} device${items.length === 1 ? '' : 's'}`, offline ? `${offline} offline` : null, lowN ? `${lowN} low battery` : null].filter(Boolean).join(' · ')}
@@ -144,7 +144,7 @@ export default function DevicesPage() {
               </button>
             )}
           </div>
-          <div className="-mx-4 mt-2.5 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
             {FILTERS.map((f) => {
               const sel = f.k === filter;
               return (
@@ -193,30 +193,16 @@ export default function DevicesPage() {
   );
 }
 
-/** HEAD / TAIL as a word in its side's colours. */
-function SideWord({ side }: { side: 'head' | 'tail' }) {
-  return (
-    <span
-      className={[
-        'inline-flex h-5 shrink-0 items-center rounded px-1.5 text-[10.5px] font-bold tracking-wide uppercase',
-        side === 'head' ? 'bg-brand-100 text-brand-700 dark:bg-brand-500/25 dark:text-brand-300' : 'bg-warning-100 text-warning-700 dark:bg-warning-500/20 dark:text-warning-400',
-      ].join(' ')}
-    >
-      {side}
-    </span>
-  );
-}
-
+/** Rule 5: ● Online / ● Offline (red: a device installed here that is off the network), and how long ago it was last seen. */
 function Online({ dev }: { dev: DeviceView }) {
-  return dev.online ? (
-    <span className="inline-flex h-[22px] items-center gap-1 rounded-md bg-success-50 px-1.5 text-[11.5px] font-semibold text-success-700 dark:bg-success-500/15 dark:text-success-400">
-      <span className="size-1.5 rounded-full bg-success-500" />
-      Online
-    </span>
-  ) : (
-    <span className="inline-flex h-[22px] items-center gap-1 rounded-md border border-gray-300 bg-gray-100 px-1.5 text-[11.5px] font-semibold text-gray-700 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200">
-      <span className="size-1.5 rounded-full bg-gray-400" />
-      Offline{dev.last_status_at ? ` · ${ago(dev.last_status_at)}` : ''}
+  return (
+    <span className="inline-flex h-[22px] items-center gap-1.5">
+      <ConnLabel online={dev.online} problem />
+      {!dev.online && dev.last_status_at && (
+        <span className="text-[11.5px] text-gray-500 dark:text-gray-400" title={fullWhen(dev.last_status_at)}>
+          {shortWhen(dev.last_status_at)}
+        </span>
+      )}
     </span>
   );
 }
@@ -284,7 +270,7 @@ function Row({ x, user, picked, onOpen }: { x: Item; user: string; picked: boole
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
-            <SideWord side={dev.side} />
+            <SideBadge side={dev.side} />
             <b className="min-w-0 truncate text-[17px] leading-6 text-gray-900 dark:text-white">{x.label}</b>
             {/* Whose tail, as on the map: You (name) or their name. */}
             <span className="shrink-0">
@@ -343,14 +329,14 @@ function DeviceSheet({
   const none = dev.online && x.chans.some((c) => c.a != null && c.a < MIN_CURRENT);
   const runId = x.watch === 'paused' ? (refused?.run_id ?? activeRun) : null;
   const [tone, line] = !dev.online
-    ? (['off', `Offline${dev.last_status_at ? ` since about ${ago(dev.last_status_at)}` : ''}. Check it is on and in range; it comes back by itself.`] as const)
+    ? (['off', `Offline${dev.last_status_at ? `, last seen ${shortWhen(dev.last_status_at)}` : ''}. Check it is on and in range; it comes back by itself.`] as const)
     : x.watch === 'paused'
       ? (['warn', 'Paused while a run uses it; the watch goes on after the run.'] as const)
       : x.watch === 'watching'
         ? (['ok', 'Watching: a reading about every second. Anyone here may stop it.'] as const)
         : none
           ? (['warn', `No current on a channel (under ${MIN_CURRENT} A): a run cannot match it until a load runs.`] as const)
-          : (['ok', `Online${dev.last_status_at ? ` · last report ${ago(dev.last_status_at)}` : ''}`] as const);
+          : (['ok', `Online${dev.last_status_at ? ` · last report ${shortWhen(dev.last_status_at)}` : ''}`] as const);
   const extra = [
     dev.online && low(dev) ? `Battery ${dev.battery_pct}%: charge it before the next run.` : null,
     x.owner ? `Only ${x.owner} can watch their tail.` : null,
@@ -365,7 +351,7 @@ function DeviceSheet({
     ...(dev.side === 'tail' ? ([['Tail of', x.owner ?? 'You']] as [string, ReactNode][]) : []),
     ['Battery', dev.battery_pct == null ? '—' : <Battery key="b" dev={dev} />],
     ['Signal', dev.rssi_dbm == null || !dev.online ? '—' : `${dev.rssi_dbm} dBm`],
-    [dev.online ? 'Last report' : 'Last seen', dev.last_status_at ? ago(dev.last_status_at) : '—'],
+    [dev.online ? 'Last report' : 'Last seen', dev.last_status_at ? shortWhen(dev.last_status_at) : '—'],
   ];
   const mapTo = dev.side === 'tail' && x.ends.length === 1 ? `${base}?tail=${encodeURIComponent(x.ends[0].id)}` : base;
   const btn = 'flex h-12 items-center justify-center rounded-xl text-[15px] font-semibold';
@@ -398,7 +384,7 @@ function DeviceSheet({
       title={
         <span className="flex items-center gap-2">
           <DeviceIcon side={dev.side} dot={dotOf(dev)} size="lg" />
-          <SideWord side={dev.side} />
+          <SideBadge side={dev.side} />
           {x.label}
         </span>
       }

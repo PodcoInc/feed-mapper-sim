@@ -89,7 +89,8 @@ export function statusOfEnd(status: string, how?: string | null, reason?: string
     case 'conflict':
       return 'conflict';
     case 'inconclusive':
-      return reason === 'channel_ambiguous' ? 'phases_unclear' : 'cannot_tell';
+      // Its recording did not arrive: not tested, not a head it could not tell (P3).
+      return reason === 'channel_ambiguous' ? 'phases_unclear' : reason === 'capture_missing' ? 'not_tested' : 'cannot_tell';
     case 'no_match':
       return how ? 'not_connected' : 'no_head';
     default:
@@ -101,7 +102,27 @@ export function statusOfEnd(status: string, how?: string | null, reason?: string
 export function statusOfOutcome(outcome: string, reason?: string | null): Status {
   if (outcome === 'matched') return 'to_confirm';
   if (outcome === 'no_match') return 'no_head';
-  return reason === 'channel_ambiguous' ? 'phases_unclear' : 'cannot_tell';
+  return reason === 'channel_ambiguous' ? 'phases_unclear' : reason === 'capture_missing' ? 'not_tested' : 'cannot_tell';
+}
+
+/**
+ * Why, in a few words after the status (P3, 2026-12-07): "Cannot tell · no current", "Not tested ·
+ * recording missing", "Cannot tell · 2 heads look the same". `heads`: how many it could not tell
+ * apart. None when there is nothing to add.
+ */
+export function reasonDetail(reason: string | null | undefined, heads = 0): string | undefined {
+  switch (reason) {
+    case 'no_current':
+      return 'no current';
+    case 'clipped':
+      return 'current too high for the CT';
+    case 'capture_missing':
+      return 'recording missing';
+    case 'ambiguous':
+      return heads > 1 ? `${heads} heads look the same` : undefined;
+    default:
+      return undefined;
+  }
 }
 
 const PATHS: Record<Icon, ReactNode> = {
@@ -164,8 +185,11 @@ export function StatusChip({
       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${s.chip} ${className}`}
     >
       <StatusIcon status={status} />
-      {s.label}
-      {detail != null && detail !== '' && <span className="font-normal">· {detail}</span>}
+      {/* The words in one run of text: when the chip may wrap (a narrow card), they wrap as a sentence. */}
+      <span className="min-w-0">
+        {s.label}
+        {detail != null && detail !== '' && <span className="font-normal"> · {detail}</span>}
+      </span>
     </span>
   );
 }

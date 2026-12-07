@@ -1,3 +1,4 @@
+import { ColTitle } from '../components/ui/rules';
 import type { CableEnd, DeviceView, Issue } from '../api/app';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
@@ -31,6 +32,8 @@ export function CableEndCard({
   ringed = false,
   faded = false,
   gone = null,
+  later = null,
+  statusDetail,
   note,
   noReading,
   onClick,
@@ -48,6 +51,10 @@ export function CableEndCard({
   status?: Status | null;
   /** Nothing of its own stands (not right, replaced, cleared): where it went, in place of the status. */
   gone?: LineKey | null;
+  /** Its result was replaced but its run's suggestion still stands: a grey tag ("⇄ Replaced later") beside the status. */
+  later?: LineKey | null;
+  /** After the status, why (P3): "Cannot tell · no current". */
+  statusDetail?: string;
   /** The device's warnings: a ⚠ with them on hover. */
   issues?: Issue[];
   /** Someone watches its device's current (`watched`): a WATCHING tag after its device. */
@@ -97,30 +104,31 @@ export function CableEndCard({
       title={issues.map((w) => issueSentence(w, () => name)).join('\n') || undefined}
       className={`${look} ${endBox(side)}`}
     >
-      {/* Whose tail: in the top right corner, or on a line of its own when the card is too narrow
-          for both (a phone): the name and the owner are never cut to a few letters. */}
+      {/* First row: its mark, its name and its state (the chip goes under the name when the card
+          is too narrow for both). Nothing on a card is cut to a few letters (M5). */}
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2.5 pt-1.5">
         {side === 'head' ? <HeadIcon /> : <TailIcon />}
         <b className="shrink-0 text-sm">{name}</b>
         {issues.length > 0 && <span className="text-warning-500">⚠</span>}
         <span className="ml-auto" />
-        <OwnerTag end={end} user={user} />
+        {gone ? (
+          <GoneChip k={gone} className="shrink-0 !px-1.5 !py-0 text-[10px]" />
+        ) : (
+          status && <StatusChip status={status} detail={statusDetail} className={`!px-1.5 !py-0 text-[10px] ${statusDetail ? 'min-w-0 !whitespace-normal' : 'shrink-0'}`} />
+        )}
+        {!gone && later && <GoneChip k={later} className="shrink-0 !px-1.5 !py-0 text-[10px]" />}
       </div>
       <div className="px-2.5 pt-0.5 pb-1.5">
-        {/* Its device and CT; its status at the right of the same line. */}
-        <div className="flex items-center gap-1.5">
-          <EndInfoLine end={end} device={device} />
+        {/* Second row: whose tail, then its device and CT, on as many lines as they need. */}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <OwnerTag end={end} user={user} />
+          <EndInfoLine end={end} device={device} wrap />
           {live && <WatchTag state="watching" small />}
           {/* Offline is said on the device's line already. */}
           {reading.note?.tone === 'late' && (
-            <span className={`min-w-0 truncate text-[10px] ${noteClass(reading.note.tone)}`} title={reading.title}>
+            <span className={`min-w-0 text-[10px] ${noteClass(reading.note.tone)}`} title={reading.title}>
               {reading.note.text}
             </span>
-          )}
-          {gone ? (
-            <GoneChip k={gone} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />
-          ) : (
-            status && <StatusChip status={status} className="ml-auto shrink-0 !px-1.5 !py-0 text-[10px]" />
           )}
         </div>
         {noReading && (
@@ -150,17 +158,23 @@ export function CableEndCard({
  * A cable end's second line, wherever it is drawn as a card: its device (a dot, green when online)
  * and the CT model of its channels (whose tail it is: the OwnerTag in the corner).
  */
-export function EndInfoLine({ end, device }: { end: CableEnd; device?: DeviceView }) {
+export function EndInfoLine({ end, device, wrap = false }: { end: CableEnd; device?: DeviceView; wrap?: boolean }) {
   const model = [...new Set(end.channels.map((c) => c.ct).filter(Boolean))].join(', ');
   return (
     <div
-      className="flex min-w-0 items-center gap-1 truncate text-[11px] text-gray-600 dark:text-gray-300"
+      // `wrap`: on a map's card, never cut: a long device name goes on to a second line.
+      className={['flex min-w-0 items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300', wrap ? '' : 'truncate'].join(' ')}
       title={`Device ${device?.name ?? ''} ${end.device_id}: ${device?.online ? 'online' : 'offline'}`}
     >
       <span className={['h-1.5 w-1.5 shrink-0 rounded-full', device?.online ? 'bg-success-500' : 'border border-gray-400'].join(' ')} />
-      <span className="truncate">
+      <span className={wrap ? 'min-w-0 break-words' : 'truncate'}>
         {device?.name ?? end.device_id.slice(-5)}
-        {device && !device.online && ' · offline'}
+        {device && !device.online && (
+          <>
+            {' · '}
+            <span className="font-medium text-error-600 dark:text-error-400">Offline</span>
+          </>
+        )}
         {/* The CT model chosen for its channels (one, as a rule). */}
         {model && (
           <>
@@ -266,16 +280,14 @@ export function OwnerTag({ end, user }: { end?: Pick<CableEnd, 'side' | 'user'>;
 /** Above a board's column: "Heads" or "Tails", and that its cards show each channel's current. */
 export function ColumnTitle({ children }: { children: string }) {
   return (
-    <div className="mb-2 text-[11px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
-      {children} <span className="font-normal tracking-normal normal-case" title="Each channel's current now, as its device last reported it (a run's own currents are in its sheet)">· current now</span>
-    </div>
+    <ColTitle main={children} sub="current now" subTitle="Each channel's current now, as its device last reported it (a run's own currents are in its sheet)" className="mb-2" />
   );
 }
 
 /**
  * A cable end in a line of text (a run's card): its name in a small tag shaped as its card is, a head
  * square with a blue stripe on the left, a tail round with an orange stripe on the right. `unsure`:
- * a dashed outline (the heads a run could not choose between).
+ * a grey edge (the heads a run could not choose between; no dashes, rule 7).
  */
 export function EndPill({ side, name, unsure = false }: { side: 'head' | 'tail'; name: string; unsure?: boolean }) {
   return (
@@ -285,7 +297,7 @@ export function EndPill({ side, name, unsure = false }: { side: 'head' | 'tail';
         side === 'head'
           ? 'rounded border border-l-[3px] border-brand-500 bg-brand-500/10'
           : 'rounded-full border border-r-[3px] border-warning-500 bg-warning-500/10',
-        unsure ? '!border-dashed' : '',
+        unsure ? '!border-gray-400 !bg-gray-50 dark:!border-gray-500 dark:!bg-gray-800' : '',
       ].join(' ')}
     >
       {side === 'head' ? <HeadIcon /> : <TailIcon />}
@@ -344,7 +356,10 @@ export function CableLines({
   const tap = onTap ? { onClick: onTap, className: 'pointer-events-auto cursor-pointer' } : {};
   const path = (y1: number, y2: number, x1 = h.right, x2 = t.left) => `M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`;
   const rows = (pairs ?? []).map(([hc, tc]) => ({ hc, a: at.get(`${head}|${hc}`), b: at.get(`${tail}|${tc}`) }));
-  if (!rows.length || rows.some((r) => !r.a || !r.b)) {
+  // A conflict of several channels (lines audit P4): one grey line between brackets, not a line a
+  // channel; what matters is that the head is taken, not which phase goes where.
+  const conflictBracket = k === 'conflict' && rows.length > 1;
+  if (!rows.length || rows.some((r) => !r.a || !r.b) || conflictBracket) {
     // One line for the cable: from the middle of each card's channel column (not a channel's port,
     // which would read as that channel's pair), else the card's middle.
     const mid = (id: string, r: DOMRect) => {
@@ -353,6 +368,35 @@ export function CableLines({
     };
     const y1 = mid(head, h);
     const y2 = mid(tail, t);
+    // Phases unclear on cards of several channels (H3, as the portal draws it): a bracket over each
+    // card's ports and one dashed line between the brackets; no channel's pair is guessed.
+    const portsOf = (id: string) =>
+      [...at.entries()].filter(([key]) => key.startsWith(`${id}|`)).map(([, v]) => ({ x: v.left + v.width / 2, y: v.top + v.height / 2 }));
+    const hp = portsOf(head);
+    const tp = portsOf(tail);
+    if ((status === 'phases_unclear' || conflictBracket) && hp.length > 1 && tp.length > 1) {
+      const B = 9;
+      const bracket = (ps: { x: number; y: number }[], dir: 1 | -1) => {
+        const bx = ps[0].x + dir * B;
+        const ys = ps.map((p) => p.y);
+        return { d: ps.map((p) => `M${p.x},${p.y} H${bx}`).join(' ') + ` M${bx},${Math.min(...ys)} V${Math.max(...ys)}`, x: bx, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+      };
+      const bh = bracket(hp, 1);
+      const bt = bracket(tp, -1);
+      const ink = conflictBracket ? 'var(--color-gray-500)' : STATUS.phases_unclear.color;
+      return (
+        <>
+          <path d={bh.d} fill="none" stroke={ink} strokeWidth={2} />
+          <path d={bt.d} fill="none" stroke={ink} strokeWidth={2} />
+          <path d={path(bh.y, bt.y, bh.x, bt.x)} fill="none" stroke={ink} strokeWidth={2.2} strokeDasharray={dash} />
+          {k && (
+            <g {...tap}>
+              <LineBadge k={k} cx={(bh.x + bt.x) / 2} cy={(bh.y + bt.y) / 2} r={8} />
+            </g>
+          )}
+        </>
+      );
+    }
     return (
       <>
         {/* Stopped short of the cards' ports (rings of r 6 on their edges), thicker: a cable, no channel's pair. */}
@@ -366,8 +410,17 @@ export function CableLines({
     );
   }
   const ends = rows.map(({ a, b }) => ({ x1: a!.left + a!.width / 2, y1: a!.top + a!.height / 2, x2: b!.left + b!.width / 2, y2: b!.top + b!.height / 2 }));
-  const cx = ends.reduce((n, e) => n + (e.x1 + e.x2) / 2, 0) / ends.length;
-  const cy = ends.reduce((n, e) => n + (e.y1 + e.y2) / 2, 0) / ends.length;
+  let cx = ends.reduce((n, e) => n + (e.x1 + e.x2) / 2, 0) / ends.length;
+  let cy = ends.reduce((n, e) => n + (e.y1 + e.y2) / 2, 0) / ends.length;
+  // A conflict's badge near its own tail, on its line: in the middle it sits where the lines of a
+  // narrow column cross, and reads as another cable's (lines audit P4).
+  if (k === 'conflict' && ends.length === 1) {
+    const e = ends[0];
+    const u = 0.8;
+    const bez = (a: number, b: number, c: number, d: number) => (1 - u) ** 3 * a + 3 * (1 - u) ** 2 * u * b + 3 * (1 - u) * u ** 2 * c + u ** 3 * d;
+    cx = bez(e.x1, e.x1 + 30, e.x2 - 30, e.x2);
+    cy = bez(e.y1, e.y1, e.y2, e.y2);
+  }
   return (
     <>
       {ends.map((e, i) => (
@@ -384,25 +437,66 @@ export function CableLines({
 }
 
 /**
- * A tail the run could not choose a head for (Cannot tell): a dashed orange line to each head it
- * could be on, card to card; drawn only while that tail is selected, so the board stays readable.
+ * A tail the run could not choose a head for (Cannot tell): a dashed line from each head it could be
+ * on, meeting at the tail's port (H3, as the portal draws it); port to port in the channel's colour
+ * when both have one channel; several channels, a bracket over each candidate's ports and the tail's,
+ * one line a candidate meeting at the badge. Drawn only while that tail is selected, so
+ * the board stays readable; its badge (EdgeBadge) sits just before the meeting point.
  */
 export function CandidateLines({ at, heads, tail }: { at: Map<string, DOMRect>; heads: string[]; tail: string }) {
   const t = at.get(tail);
   if (!t) return null;
-  const y2 = t.top + t.height / 2;
+  const portsOf = (id: string) => [...at.entries()].filter(([key]) => key.startsWith(`${id}|`));
+  const tp = portsOf(tail);
+  // Several channels (H3, as the portal draws it): a bracket over each candidate's ports and the
+  // tail's, one dashed line from each candidate, all meeting where the tail's badge is (EdgeBadge).
+  if (tp.length > 1) {
+    const B = 9;
+    const pts = (es: [string, DOMRect][]) => es.map(([, v]) => ({ x: v.left + v.width / 2, y: v.top + v.height / 2 }));
+    const bracket = (ps: { x: number; y: number }[], dir: 1 | -1) => {
+      const bx = ps[0].x + dir * B;
+      const ys = ps.map((p) => p.y);
+      return { d: ps.map((p) => `M${p.x},${p.y} H${bx}`).join(' ') + ` M${bx},${Math.min(...ys)} V${Math.max(...ys)}`, x: bx, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+    };
+    const bt = bracket(pts(tp), -1);
+    const meet = { x: t.left - 14, y: bt.y };
+    const orange = STATUS.cannot_tell.color;
+    return (
+      <>
+        <path d={bt.d} fill="none" stroke={orange} strokeWidth={2} />
+        {heads.map((id) => {
+          const hp = portsOf(id);
+          if (hp.length < 2) return null;
+          const bh = bracket(pts(hp), 1);
+          return (
+            <g key={id}>
+              <path d={bh.d} fill="none" stroke={orange} strokeWidth={2} />
+              <path d={`M${bh.x},${bh.y} C${bh.x + 30},${bh.y} ${meet.x - 30},${meet.y} ${meet.x},${meet.y}`} fill="none" stroke={orange} strokeWidth={2.2} strokeDasharray={lineDash('dashed')} />
+            </g>
+          );
+        })}
+      </>
+    );
+  }
+  const tOne = tp.length === 1 ? tp[0][1] : null;
+  const x2 = tOne ? tOne.left + tOne.width / 2 : t.left;
+  const y2 = tOne ? tOne.top + tOne.height / 2 : t.top + t.height / 2;
   return (
     <>
       {heads.map((id) => {
         const h = at.get(id);
         if (!h) return null;
-        const y1 = h.top + h.height / 2;
+        const hp = portsOf(id);
+        const hOne = tOne && hp.length === 1 ? hp[0] : null;
+        const x1 = hOne ? hOne[1].left + hOne[1].width / 2 : h.right;
+        const y1 = hOne ? hOne[1].top + hOne[1].height / 2 : h.top + h.height / 2;
+        const ch = hOne ? Number(hOne[0].split('|')[1]) : null;
         return (
           <path
             key={id}
-            d={`M${h.right},${y1} C${h.right + 30},${y1} ${t.left - 30},${y2} ${t.left},${y2}`}
+            d={`M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`}
             fill="none"
-            stroke={STATUS.cannot_tell.color}
+            stroke={ch ? strokeOf('cannot_tell', ch) : STATUS.cannot_tell.color}
             strokeWidth={2.5}
             strokeDasharray={lineDash('dashed')}
           />
@@ -419,7 +513,9 @@ export function CandidateLines({ at, heads, tail }: { at: Map<string, DOMRect>; 
 export function EdgeBadge({ at, tail, k, stub = false, onTap }: { at: Map<string, DOMRect>; tail: string; k: LineKey; stub?: boolean; onTap?: () => void }) {
   const t = at.get(tail);
   if (!t) return null;
-  const y = t.top + t.height / 2;
+  // Level with the middle of its ports (where its candidates' lines meet), else the card's middle.
+  const ys = [...at.entries()].filter(([key]) => key.startsWith(`${tail}|`)).map(([, v]) => v.top + v.height / 2);
+  const y = ys.length ? (Math.min(...ys) + Math.max(...ys)) / 2 : t.top + t.height / 2;
   const x = t.left - 14;
   return (
     <g onClick={onTap} className={onTap ? 'pointer-events-auto cursor-pointer' : undefined}>

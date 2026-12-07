@@ -18,6 +18,7 @@ import { Badge, Button, Card, ErrorBanner, inputClass } from '../../components/u
 import { useConfirm } from '../../components/ui/Confirm';
 import { WatchTag } from '../../app/WatchTag';
 import { useSim } from '../../context/SimContext';
+import { SideBadge } from '../../components/ui/rules';
 
 const CT_KEY = 'feed_mapper_sim_last_ct';
 
@@ -257,8 +258,8 @@ function InstallSteps() {
         <div>
           {term && (
             <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-              {term.side === 'head' ? <HeadIcon /> : <TailIcon />}
-              {term.side === 'head' ? 'head · switchboard end' : 'tail · downstream end'}
+              <SideBadge side={term.side} />
+              {term.side === 'head' ? 'switchboard end' : 'downstream end'}
               {owner && <OwnerTag end={placed} user={user} />}
             </div>
           )}

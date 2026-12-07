@@ -64,7 +64,8 @@ export function DeviceCard({
       </span>
       <span className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300">
         <span className={['h-1.5 w-1.5 shrink-0 rounded-full', dev?.online ? 'bg-success-500' : 'bg-gray-400 dark:bg-gray-500'].join(' ')} />
-        <span className="truncate">{dev ? (dev.online ? (dev.name ?? dev.device_id) : `${dev.name ?? dev.device_id} · offline`) : id}</span>
+        <span className="truncate">{dev ? (dev.name ?? dev.device_id) : id}</span>
+        {dev && !dev.online && <span className="shrink-0 font-medium text-error-600 dark:text-error-400">· Offline</span>}
       </span>
       {tag && <span className={`mt-0.5 inline-block max-w-full truncate rounded px-1.5 py-px text-[11px] font-semibold ${TAG[tag.look ?? look]}`}>{tag.text}</span>}
     </>

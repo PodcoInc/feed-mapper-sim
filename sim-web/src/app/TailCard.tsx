@@ -8,11 +8,12 @@ import { Button, inputClass } from '../components/ui';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox } from './cableEnd';
 import { chColor } from './channels';
-import { waitingInConflict, when, who } from './results';
+import { waitingInConflict, who } from './results';
 import { Explain } from './ExplainBox';
 import { explainReason } from './explain';
 import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
 import { GoneChip, goneKey, LINE, LineBadge, lineDash, lineOfEnd, strokeOf, type LineKey, type LineLook, type LineShape } from './lineStates';
+import { shortWhen } from '../components/ui/rules';
 
 /** What a person can give as how they know, when they decide or replace (the server keeps it as the note). */
 const BASES = { heads: ['Seen on site', 'CT labels', 'Asked the electrician'], phases: ['Phase marks', 'Seen on site'] };
@@ -104,10 +105,14 @@ export function TailCard({
   const [pick, setPick] = useState<string | null>(decidable && cands.length === 1 ? cands[0].cable_end.id : null);
   const [pairs, setPairs] = useState<number[][] | null>(null);
   useEffect(() => onPick?.(pick), [pick]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The starting channel pairs, once a head is picked and the cable ends are known.
+  // The phases to set, once a head is picked and the cable ends are known: none set yet (tail
+  // channel 0), so nothing is drawn as if it were an answer (lines audit P6).
   useEffect(() => {
-    if (pick && channelsUnclear) setPairs(defaultPairs(cableEnds, pick, id));
+    if (pick && channelsUnclear) setPairs(unsetPairs(cableEnds, pick, id));
   }, [cableEnds, pick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The phases set so far, and whether every head channel has its tail channel.
+  const setSoFar = (pairs ?? []).filter(([, t]) => t > 0);
+  const allSet = !channelsUnclear || (!!pairs && pairs.length > 0 && setSoFar.length === pairs.length);
   const bases = channelsUnclear ? BASES.phases : BASES.heads;
   const [basis, setBasis] = useState(bases[0]);
   const [other, setOther] = useState('');
@@ -149,7 +154,8 @@ export function TailCard({
   } else if (decidable && pick) {
     const c = cands.find((x) => x.cable_end.id === pick);
     head = { info: c?.cable_end ?? null, ce: cableEnds.find((x) => x.id === pick) };
-    drawn = pairs ?? defaultPairs(cableEnds, pick, id);
+    // The run's own channel map for that head (not a made-up ch i → ch i); none while the phases are set.
+    drawn = channelsUnclear ? setSoFar : toPairs(run?.result?.pairs?.find((p) => p.head.id === pick && p.tail.id === id)?.channel_map);
   }
   if (!kept && e.outcome !== 'matched') amps = { head: {}, tail: {} };
   // A head picked: the cards carry each channel's current at the run (the whole recording's RMS).
@@ -295,9 +301,9 @@ export function TailCard({
       onKeyDown={(ev) => ev.key === 'Enter' && openPage()}
       className={[
         'cursor-pointer rounded-2xl border border-l-4 px-3 py-2.5 shadow-sm hover:shadow-md',
-        // No longer counts: a dashed grey card on a light grey, in normal ink; its chip says where it
+        // No longer counts: a grey card (solid edge) on a light grey, in normal ink; its chip says where it
         // went. Settled counts: white, with its status's stripe.
-        gone ? 'border-dashed border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800',
+        gone ? 'border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800',
       ].join(' ')}
       style={{ borderLeftColor: gone ? 'var(--color-gray-400)' : stripe }}
     >
@@ -317,7 +323,7 @@ export function TailCard({
       />
       {now && (
         <div className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
-          Now: {now.matched_end?.name ?? 'not connected'} ({who(now.user)}, {when(now.decided_at)})
+          Now: {now.matched_end?.name ?? 'not connected'} ({who(now.user)}, {shortWhen(now.decided_at)})
         </div>
       )}
     </div>
@@ -344,7 +350,7 @@ export function TailCard({
             <b className="text-[13px]">Now</b>
             <StatusChip status={now.matched_end ? 'matched' : 'not_connected'} detail={now.how} />
             <span className="text-[11px] text-gray-500 dark:text-gray-400">
-              {who(now.user)} · {when(now.decided_at)}
+              {who(now.user)} · {shortWhen(now.decided_at)}
               {now.note ? ` · “${now.note}”` : ''}
             </span>
           </div>
@@ -376,7 +382,7 @@ export function TailCard({
               onClick={() => setPick(c.cable_end.id)}
               className={[
                 'flex-1 cursor-pointer rounded-lg border-[1.5px] px-2 py-1.5 text-center text-xs',
-                pick === c.cable_end.id ? 'border-warning-500 bg-warning-500/10' : 'border-dashed border-warning-400',
+                pick === c.cable_end.id ? 'border-warning-500 bg-warning-500/10' : 'border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800',
               ].join(' ')}
             >
               <b className="text-[13px]">{c.cable_end.name}</b>
@@ -399,11 +405,17 @@ export function TailCard({
           <div className="mt-3 flex items-baseline gap-1.5">
             <b className="text-[13px]">Phases</b>
             <span className="text-[11px] text-gray-500 dark:text-gray-400">set each head channel's tail channel</span>
+            {!allSet && (
+              <span className="ml-auto text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                {pairs.length - setSoFar.length} of {pairs.length} not set
+              </span>
+            )}
           </div>
-          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={pairs} amps={amps} dashed={false} editable={false} onChange={setPairs} />
+          {/* Only the phases set: a line appears as each is picked. */}
+          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={setSoFar} amps={amps} dashed={false} editable={false} onChange={setPairs} />
           {runCaption}
-          <PhasePicker pairs={pairs} onChange={setPairs} />
-          {run && <PickEvidence site={site} run={run} tailId={id} headId={pick} setPairs={pairs} cableEnds={cableEnds} />}
+          <PhasePicker pairs={pairs} tails={tail?.channels.map((c) => c.channel) ?? []} onChange={setPairs} />
+          {run && <PickEvidence site={site} run={run} tailId={id} headId={pick} setPairs={setSoFar.length ? setSoFar : null} cableEnds={cableEnds} />}
         </>
       ) : decidable && !settled && pick && run ? (
         <>
@@ -433,7 +445,7 @@ export function TailCard({
         <p className={['mt-2 text-xs', replaceIds.length === 0 ? 'text-gray-500 dark:text-gray-400' : 'text-warning-700 dark:text-warning-400'].join(' ')}>
           {replaceIds.length === 0
             ? 'The same as what stands now: confirm it to record it from this run.'
-            : `Confirming replaces ${[...(now ? [`${who(now.user)}'s result of ${when(now.decided_at)}`] : []), ...others.map((r) => `${who(r.user)}'s ${r.cable_end.name} ↔ ${r.matched_end?.name ?? 'not connected'}`)].join(' and ')}.`}
+            : `Confirming replaces ${[...(now ? [`${who(now.user)}'s result of ${shortWhen(now.decided_at)}`] : []), ...others.map((r) => `${who(r.user)}'s ${r.cable_end.name} ↔ ${r.matched_end?.name ?? 'not connected'}`)].join(' and ')}.`}
         </p>
       )}
 
@@ -509,7 +521,7 @@ export function TailCard({
                   Not right
                 </Button>
               )}
-              <Button className="flex-1" loading={busy === id} disabled={!note || (decidable && !pick)} onClick={replace}>
+              <Button className="flex-1" loading={busy === id} disabled={!note || (decidable && !pick) || !allSet} onClick={replace}>
                 ✓ Replace with this
               </Button>
             </>
@@ -529,7 +541,7 @@ export function TailCard({
               ✓ Not connected
             </Button>
           ) : decidable ? (
-            <Button className="flex-1" disabled={!pick || !note} loading={busy === id} onClick={decide}>
+            <Button className="flex-1" disabled={!pick || !note || !allSet} loading={busy === id} onClick={decide}>
               {pick ? `✓ It is ${headName(pick)}${channelsUnclear ? ', as set' : ''}` : 'Pick a head'}
             </Button>
           ) : null}
@@ -542,15 +554,15 @@ export function TailCard({
   return card;
 }
 
-/** Swaps: head channel `h` takes tail channel `t`, and the head channel that had `t` takes h's old one. */
+/** Swaps: head channel `h` takes tail channel `t`, and the head channel that had `t` takes h's old one (0: none yet). */
 function setPair(pairs: number[][], h: number, t: number): number[][] {
   const from = pairs.find(([x]) => x === h)?.[1];
   return pairs.map(([x, y]) => (x === h ? [x, t] : y === t && from !== undefined ? [x, from] : [x, y]));
 }
 
-/** A row per head channel with a button per tail channel: tap the one it goes to. */
-function PhasePicker({ pairs, onChange }: { pairs: number[][]; onChange: (p: number[][]) => void }) {
-  const tails = [...pairs.map(([, t]) => t)].sort((a, b) => a - b);
+/** A row per head channel with a button per tail channel: tap the one it goes to (none is set at first). */
+function PhasePicker({ pairs, tails: given, onChange }: { pairs: number[][]; tails: number[]; onChange: (p: number[][]) => void }) {
+  const tails = [...given].sort((a, b) => a - b);
   return (
     <div className="mt-1 space-y-1.5">
       {pairs.map(([h, cur]) => (
@@ -581,7 +593,7 @@ function PhasePicker({ pairs, onChange }: { pairs: number[][]; onChange: (p: num
  * The list's small drawing: the head (or each head it could not tell apart, or "no head") and the
  * tail as cable ends, a dot per channel, and a line per channel in its colour, in the state's shape,
  * with the state's badge in the middle (a dotted grey stub for no head). `gone`: no longer counts, the ends
- * drawn as dashed grey cards.
+ * drawn as grey cards (solid edge, rule 7).
  */
 function MiniWiring({
   heads,
@@ -616,14 +628,14 @@ function MiniWiring({
       {heads.length ? (
         <div className={['flex max-w-[45%] min-w-16 flex-col', many ? 'gap-1' : ''].join(' ')}>
           {heads.map((h) => (
-            <div key={h} className={`py-0.5 ${box('head')} ${many ? '!border-dashed' : 'flex-1'}`}>
+            <div key={h} className={`py-0.5 ${box('head')} ${many ? '' : 'flex-1'}`}>
               <div className="truncate px-2 text-xs font-bold">{h}</div>
               {!many && dots()}
             </div>
           ))}
         </div>
       ) : (
-        <div className="min-w-16 rounded-md border-[1.5px] border-dashed border-gray-300 px-2 py-1 text-xs font-bold text-gray-500 dark:border-gray-600 dark:text-gray-400">no head</div>
+        <div className="min-w-16 rounded-md border-[1.5px] border-gray-300 bg-gray-50 dark:bg-gray-800 px-2 py-1 text-xs font-bold text-gray-500 dark:border-gray-600 dark:text-gray-400">no head</div>
       )}
       <div className="relative flex min-w-10 flex-1 flex-col justify-center gap-1 px-0.5">
         {many ? (
@@ -657,18 +669,18 @@ function MiniWiring({
   );
 }
 
-/** A cable end of a pair that no longer counts: its shape and stripe, dashed, on a light grey. */
+/** A cable end of a pair that no longer counts: its shape and stripe, a grey edge, on a light grey. */
 const goneBox = (side: 'head' | 'tail') =>
   side === 'head'
-    ? 'rounded-md border-[1.5px] border-l-[6px] border-dashed border-gray-300 border-l-brand-500 bg-gray-50 dark:border-gray-600 dark:border-l-brand-500 dark:bg-gray-800'
-    : 'rounded-2xl border-[1.5px] border-r-[6px] border-dashed border-gray-300 border-r-warning-500 bg-gray-50 dark:border-gray-600 dark:border-r-warning-500 dark:bg-gray-800';
+    ? 'rounded-md border-[1.5px] border-l-[6px] border-gray-300 border-l-brand-500 bg-gray-50 dark:border-gray-600 dark:border-l-brand-500 dark:bg-gray-800'
+    : 'rounded-2xl border-[1.5px] border-r-[6px] border-gray-300 border-r-warning-500 bg-gray-50 dark:border-gray-600 dark:border-r-warning-500 dark:bg-gray-800';
 
-/** Head channel i goes with tail channel i, in channel order: the starting point to adjust. */
-function defaultPairs(ends: CableEnd[], head: string, tail: string): number[][] | null {
+/** Each head channel with no tail channel set yet (0): the phases to set, none guessed. */
+function unsetPairs(ends: CableEnd[], head: string, tail: string): number[][] | null {
   const h = ends.find((x) => x.id === head)?.channels.map((c) => c.channel) ?? [];
   const t = ends.find((x) => x.id === tail)?.channels.map((c) => c.channel) ?? [];
   if (!h.length || h.length !== t.length) return null;
-  return h.map((c, i) => [c, t[i]]);
+  return h.map((c) => [c, 0]);
 }
 
 /**
@@ -706,7 +718,7 @@ export function Wiring({
    * one badge in their middle. Without it (matching phases: a tool, not a state): no badge.
    */
   line?: LineLook;
-  /** No longer counts: head and tail drawn as dashed grey cards. */
+  /** No longer counts: head and tail drawn as grey cards. */
   gone?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -839,7 +851,7 @@ export function Wiring({
           {headChs.map((h) => row('h', h, amps.head[h], editable ? () => setSel(sel === h ? null : h) : undefined, sel === h))}
         </div>
       ) : (
-        <div data-ch="none" className="min-w-0 self-stretch rounded-md border-[1.5px] border-dashed border-gray-300 px-2 py-1 text-[13px] font-bold text-gray-400 dark:border-gray-600">
+        <div data-ch="none" className="min-w-0 self-stretch rounded-md border-[1.5px] border-gray-300 bg-gray-50 dark:bg-gray-800 px-2 py-1 text-[13px] font-bold text-gray-400 dark:border-gray-600">
           no head
         </div>
       )}

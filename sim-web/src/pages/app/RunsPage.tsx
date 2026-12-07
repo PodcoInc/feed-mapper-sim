@@ -1,10 +1,11 @@
+import { foundOf, RunRow, type RunTally } from '../../components/ui/RunRow';
+import { SettleWords, settleRowClass } from '../../components/ui/rules';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
-import { Donut } from '../../app/Donut';
 import { appBase, runShort, when, who } from '../../app/results';
-import { STATUS, STATUS_ORDER, StatusChip, statusOfOutcome, type Status } from '../../app/StatusChip';
-import { GoneChip, goneKey, LINE, lineOfEnd, type LineKey, type LineLook } from '../../app/lineStates';
+import { statusOfOutcome, type Status } from '../../app/StatusChip';
+import { goneKey, LINE, type LineKey } from '../../app/lineStates';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
@@ -162,8 +163,6 @@ interface Line {
   /** What became of it. */
   /** Where the tail stands: a status (with who), or where a run's answer went once it no longer counts. */
   now: { status: Status; detail?: string } | { gone: LineKey; title?: string };
-  /** Its line as it stands now. */
-  wire: LineLook;
 }
 
 function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user: string): Line {
@@ -216,9 +215,7 @@ function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user:
     default:
       now = { gone: 'no_head' };
   }
-  // Settled: as it was settled (the results say whether to a head); else as the run left it.
-  const l: LineLook = settled ? (row?.matched_end ? { key: 'matched', shape: 'solid' } : { key: null, shape: 'none' }) : lineOfEnd(e);
-  return { e, found, now, wire: conflict && l.key === 'to_confirm' ? { ...l, key: 'conflict' } : l };
+  return { e, found, now };
 }
 
 
@@ -281,7 +278,8 @@ function RunCard({
     const newer = results.find((x) => ids.has(x.cable_end.id) && x.run_id && x.run_id !== r.id)?.run_id;
     const nr = newer ? runs.find((x) => x.id === newer) : undefined;
     sum = {
-      text: `${LINE.newer_run.glyph} ${LINE.newer_run.label}`,
+      // Said by the ↻ tag beside the summary bar, not twice.
+      text: '',
       tone: TONE.gray,
       stripe: 'border-l-gray-300 dark:border-l-gray-500',
       faded: true,
@@ -293,101 +291,62 @@ function RunCard({
     const parts = [
       settled && `${settled} settled`,
       n('rejected') && `${n('rejected')} not right`,
-      n('outdated') && `${n('outdated')} newer run`,
-      n('replaced') && `${n('replaced')} replaced later`,
       n('cleared') && `${n('cleared')} cleared`,
     ].filter(Boolean);
     sum = { text: parts.join(' · '), tone: settled ? TONE.ok : TONE.gray, stripe: settled ? 'border-l-success-500 dark:border-l-success-500' : 'border-l-gray-300 dark:border-l-gray-500' };
   }
 
+  // The tails as the run found them, and what came after (the portal's run lines say the same).
+  const tally: RunTally | null = lines.length
+    ? {
+        found: { head: lines.filter((l) => foundOf(l.e.outcome) === 'head').length, unclear: lines.filter((l) => foundOf(l.e.outcome) === 'unclear').length, none: lines.filter((l) => foundOf(l.e.outcome) === 'none').length },
+        newer: n('outdated') + n('replaced'),
+        settled,
+      }
+    : null;
   return (
-    <Link
+    <RunRow
+      layout="compact"
       // Done: that run's results (D); going, failed or cancelled: its progress page, which says so.
-      // The run's page: its progress while it goes (or why it failed), its results once done.
-      to={`${base}/runs/${encodeURIComponent(r.id)}`}
-      className={[
-        'mb-2.5 block rounded-2xl border border-l-4 border-gray-200 p-3 shadow-sm hover:shadow-md dark:border-gray-700 dark:hover:bg-gray-700/70',
-        sum.stripe,
-        // Over (cancelled, replaced): a grey card with its word, not a faded one.
-        sum.faded ? 'bg-gray-100 dark:bg-gray-800/50' : 'bg-white dark:bg-gray-800',
-      ].join(' ')}
-    >
-      {/* No room for the summary beside the time: it goes under it, right-aligned, never on top. */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        {going && <MiniRing r={r} progress={progress} />}
-        <div className="min-w-0">
-          {/* When and who on one line: the time is never cut, a long name is (in full on hover). */}
-          <div className="flex min-w-0 items-baseline gap-1">
-            <b className="shrink-0 whitespace-nowrap">{when(r.queued_at)}</b>
-            <span className="min-w-0 truncate text-gray-500" title={who(r.user)}>
-              · {who(r.user)}
-            </span>
-          </div>
-          <div className="font-mono text-[11px] text-gray-400">{runShort(r.id)}</div>
-          {going && <div className="text-xs text-brand-600 dark:text-brand-400">{PHASE[r.state] ?? r.state}</div>}
-        </div>
-        {mine && waiting > 0 ? (
-          <span className="ml-auto shrink-0 rounded-full bg-warning-500 px-3 py-1 text-xs font-semibold text-white">Settle {waiting} ›</span>
-        ) : (
-          <span title={sum.title} className={['ml-auto flex shrink-0 items-center gap-1.5 text-xs font-semibold', sum.tone].join(' ')}>
-            {sum.text}
-            <span className="text-base leading-none font-normal text-gray-400">›</span>
+      run={{
+        id: r.id,
+        shortId: runShort(r.id),
+        queued_at: r.queued_at,
+        user: who(r.user),
+        tally,
+        failure: r.state === 'failed' ? explainFailure(r.failure_reason, r.failure_detail as Record<string, unknown> | null, deviceOf).title : null,
+        to: `${base}/runs/${encodeURIComponent(r.id)}`,
+      }}
+      className={[sum.stripe, sum.faded ? 'bg-gray-100 dark:bg-gray-800/50' : 'bg-white dark:bg-gray-800'].join(' ')}
+      lead={going ? <MiniRing r={r} progress={progress} /> : undefined}
+      right={
+        mine && waiting > 0 ? null : (
+          <span title={sum.title} className={sum.tone}>
+            {going ? (PHASE[r.state] ?? r.state) : sum.text}
           </span>
-        )}
-      </div>
-      {r.state === 'failed' && (
-        <div className="mt-1 text-xs text-error-600 dark:text-error-400">
-          {explainFailure(r.failure_reason, r.failure_detail as Record<string, unknown> | null, deviceOf).title}
-        </div>
-      )}
-      {going && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {r.tail_device_ids.map((m) => (
-            <span key={m} className="rounded-lg border border-gray-200 px-1.5 text-[11px] text-gray-500 dark:border-gray-700">
-              {nameOf(m)}
+        )
+      }
+      below={
+        <>
+          {/* Yours to settle from this run: the one look of "to settle" (rule 10). */}
+          {mine && waiting > 0 && (
+            <span className={`mt-2 ${settleRowClass}`}>
+              <SettleWords n={waiting} />
             </span>
-          ))}
-        </div>
-      )}
-      {lines.length > 0 && !(sum.faded && n('outdated') === lines.length) && (
-        // What it found, summed up (not again when the top right says it all: every tail a newer run): a chip a state with its count (the run's page lists each tail).
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {/* The same ring as the run's page, small: what its tails came to. */}
-          <Donut
-            className="size-11"
-            total={lines.length}
-            parts={tally(lines).map((t) =>
-              'status' in t ? { k: t.status, n: t.n, color: STATUS[t.status].color, label: STATUS[t.status].label } : { k: t.gone, n: t.n, color: 'var(--color-gray-400)', label: LINE[t.gone].label },
-            )}
-          />
-          {tally(lines).map((t) =>
-            'status' in t ? (
-              <StatusChip key={t.status} status={t.status} detail={t.n} className="!px-2 !py-0 text-[11px]" />
-            ) : (
-              <GoneChip key={t.gone} k={t.gone} title={LINE[t.gone].meaning} className="!px-2 !py-0 text-[11px]" />
-            ),
           )}
-          <span className="self-center text-[11px] text-gray-500 dark:text-gray-400">
-            {lines.length} tail{lines.length === 1 ? '' : 's'}
-          </span>
-        </div>
-      )}
-    </Link>
+          {going && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {r.tail_device_ids.map((m) => (
+                <span key={m} className="rounded-lg border border-gray-200 px-1.5 text-[11px] text-gray-500 dark:border-gray-700">
+                  {nameOf(m)}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      }
+    />
   );
-}
-
-/** A run's tails counted by where each stands now, in the states' order; the grey ones after. */
-function tally(lines: Line[]): ({ status: Status; n: number } | { gone: LineKey; n: number })[] {
-  const st = new Map<Status, number>();
-  const gone = new Map<LineKey, number>();
-  for (const l of lines) {
-    if ('status' in l.now) st.set(l.now.status, (st.get(l.now.status) ?? 0) + 1);
-    else gone.set(l.now.gone, (gone.get(l.now.gone) ?? 0) + 1);
-  }
-  return [
-    ...STATUS_ORDER.filter((k) => st.has(k)).map((k) => ({ status: k, n: st.get(k)! })),
-    ...[...gone].map(([k, n]) => ({ gone: k, n })),
-  ];
 }
 
 /** A small ring: the capture counting down, or how far the run is through its steps. */

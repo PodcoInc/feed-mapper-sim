@@ -5,6 +5,7 @@ import { runShort } from './results';
 import { useNow } from './UserBar';
 import { type SocketEntry, useSocketLog } from './socketLog';
 import { time } from '../trace/TraceDrawer';
+import { SideBadge } from '../components/ui/rules';
 
 /** Sent every second or so: hidden unless asked for. */
 const FREQUENT = new Set(['live']);
@@ -87,9 +88,7 @@ function RunProgressCard({ run, progress }: { run: RunSummary; progress: RunProg
         <div className="mt-2 space-y-0.5">
           {progress!.devices.map((d) => (
             <div key={d.device_id} className="flex items-center gap-2">
-              <span className={['w-9 shrink-0 text-[10px] uppercase', d.side === 'head' ? 'text-brand-500' : 'text-warning-500'].join(' ')}>
-                {d.side}
-              </span>
+              <SideBadge side={d.side} />
               <span className="truncate">{d.name ?? d.device_id}</span>
               <span className={['ml-auto shrink-0', d.problem ? 'text-error-600 dark:text-error-400' : 'text-gray-500 dark:text-gray-400'].join(' ')}>
                 {step(d)}

@@ -8,7 +8,7 @@ import { lineOf, sameClamp } from '../app/clamps';
 import { sideText } from '../app/cableEnd';
 import { chColor } from '../app/channels';
 import { useSim } from '../context/SimContext';
-import { Badge, Button, Card, ErrorBanner, inputClass, Spinner, Toggle, type Tone } from '../components/ui';
+import { Badge, Button, Card, ConnLabel, ErrorBanner, inputClass, Spinner, Toggle, type Tone } from '../components/ui';
 import { useConfirm } from '../components/ui/Confirm';
 import { Section } from '../components/ui/Section';
 import { arrow, EntryDetail, isProblem, summary, time } from '../trace/TraceDrawer';
@@ -385,9 +385,17 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
             {/* To paste it in the portal, as the portal's ids have. */}
             <CopyButton text={d.mac} label="Copy MAC" />
           </span>
-          <Badge tone={st.tone} title={st.hint}>
-            {st.label}
-          </Badge>
+          {/* Rule 5: online or offline as ● Online / ● Offline; the simulator's other states (off,
+              joining, waiting for approval…) stay as a tag, they say what the device is doing. */}
+          {d.power && (d.state === 'online' || d.state === 'offline') ? (
+            <span title={st.hint}>
+              <ConnLabel online={d.state === 'online'} problem />
+            </span>
+          ) : (
+            <Badge tone={st.tone} title={st.hint}>
+              {st.label}
+            </Badge>
+          )}
           {d.power && d.phase !== 'idle' && <Badge tone="brand">{PHASE[d.phase]}</Badge>}
           {d.power && d.watched && (
             <Badge tone="violet" title="Someone watches its live current">
@@ -401,7 +409,7 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
               </a>
             )}
             <Button
-              variant="secondary"
+              variant="destructive"
               size="sm"
               loading={busy === 'delete'}
               onClick={async () => {

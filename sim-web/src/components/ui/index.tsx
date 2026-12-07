@@ -2,7 +2,14 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 // The portal's buttons, badges and cards (feed-mapper-portal/src/components/ui), kept small.
 
-type Variant = 'primary' | 'soft' | 'secondary' | 'warning' | 'danger' | 'ghost';
+/**
+ * Buttons (rule 6, docs/design/app/ui-rules): `primary` solid blue (one main action a page);
+ * `outline` blue outline (a second action; `soft` is the same); `neutral` white with a grey ring
+ * (an ordinary action; `secondary` is the same); `destructive` red outline (delete, retire, reject);
+ * `danger` solid red only inside a confirm dialog; `ghost` plain. No solid orange (`warning` is kept
+ * only so old callers still build: do not use it).
+ */
+type Variant = 'primary' | 'outline' | 'soft' | 'neutral' | 'secondary' | 'destructive' | 'danger' | 'warning' | 'ghost';
 
 export const secondaryButtonClass =
   'bg-white text-gray-700 ring-1 ring-inset ring-gray-300 enabled:hover:bg-gray-50 disabled:text-gray-400 dark:bg-white/[0.07] dark:text-gray-100 dark:ring-gray-500 dark:enabled:hover:bg-white/[0.13] dark:enabled:hover:ring-gray-400 dark:disabled:bg-transparent dark:disabled:text-gray-500 dark:disabled:ring-gray-700';
@@ -10,7 +17,13 @@ export const secondaryButtonClass =
 export const softButtonClass =
   'bg-transparent text-brand-600 ring-1 ring-inset ring-brand-500/70 enabled:hover:bg-brand-50 dark:text-brand-300 dark:ring-brand-400/70 dark:enabled:hover:bg-brand-500/15 disabled:text-gray-500 disabled:ring-gray-300 dark:disabled:text-gray-400 dark:disabled:ring-gray-700';
 
+export const destructiveButtonClass =
+  'bg-white text-error-600 ring-[1.5px] ring-inset ring-error-500 enabled:hover:bg-error-50 disabled:text-gray-400 disabled:ring-gray-300 dark:bg-transparent dark:text-error-300 dark:ring-error-400 dark:enabled:hover:bg-error-500/15 dark:disabled:text-gray-500 dark:disabled:ring-gray-700';
+
 const variantClasses: Record<Variant, string> = {
+  outline: softButtonClass,
+  neutral: secondaryButtonClass,
+  destructive: destructiveButtonClass,
   primary: 'bg-brand-500 text-white enabled:hover:bg-brand-600 enabled:active:bg-brand-700 disabled:bg-gray-200 disabled:text-gray-500 dark:disabled:bg-gray-800 dark:disabled:text-gray-400',
   soft: softButtonClass,
   secondary: secondaryButtonClass,
@@ -124,3 +137,6 @@ export function Toggle({ on, onChange, disabled, label }: { on: boolean; onChang
     </button>
   );
 }
+
+export * from './rules';
+export * from './RunRow';

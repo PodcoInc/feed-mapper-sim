@@ -3,9 +3,10 @@ import { useParams } from 'react-router-dom';
 import { appApi, type ChannelPair, type EndResult, type PriorResult, type ResultDetail, type RunView } from '../api/app';
 import { chColor } from './channels';
 import { phaseWhy } from './explain';
-import { when, who } from './results';
+import { who } from './results';
 import { Waves } from './WhyMatch';
 import { EndBox, Wires, type WireLine } from './Wires';
+import { shortWhen } from '../components/ui/rules';
 
 export type ConflictChoice = 'replace' | 'reject';
 
@@ -67,7 +68,7 @@ export function ConflictView({
           run={otherRun}
           map={otherMap}
           tone="matched"
-          fallback={other ? `Confirmed by ${who(other.user)}, ${when(other.decided_at).slice(5, 16)}` : 'Confirmed earlier'}
+          fallback={other ? `Confirmed by ${who(other.user)}, ${shortWhen(other.decided_at)}` : 'Confirmed earlier'}
         />
       </div>
       <div className="rounded-xl border border-gray-200 p-2 dark:border-gray-700">
@@ -116,8 +117,11 @@ function Picture({
   const y2 = 84;
   const hy = (y1 + y2) / 2;
   // Strands: each head channel in order at the head, each to its tail channel's place at the tail.
-  const strands = (pairs: number[][], y: number): WireLine[] => {
-    const ps = pairs.length ? pairs : [[1, 1]];
+  // Its channels not known (the run not loaded yet): one grey line box to box, not a made-up
+  // ch → same ch (lines audit P10).
+  const strands = (pairs: number[][] | null, y: number): WireLine[] => {
+    if (!pairs?.length) return [{ y1: hy, y2: y, color: 'var(--color-gray-400)', width: 2.5 }];
+    const ps = pairs;
     const hs = [...ps].sort((a, b) => a[0] - b[0]);
     const ts = ps.map((p) => p[1]).sort((a, b) => a - b);
     const k = hs.length;
@@ -137,7 +141,7 @@ function Picture({
         { key: 'm', y: y2, node: <EndBox side="tail" name={mine} size="md" /> },
         { key: 'mb', y: y2 + 24, node: <div className="text-center text-[10.5px] text-error-700 dark:text-error-400">this run</div> },
       ]}
-      lines={[...strands(confirmedPairs ?? minePairs.map(([h]) => [h, h]), y1), ...strands(minePairs, y2)]}
+      lines={[...strands(confirmedPairs, y1), ...strands(minePairs, y2)]}
       badges={[
         { k: 'matched', x: 55, y: (hy + y1) / 2 - 2, r: 10 },
         { k: 'conflict', x: 55, y: (hy + y2) / 2 + 2, r: 10 },

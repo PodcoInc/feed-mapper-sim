@@ -6,7 +6,7 @@
 //	go run ./cmd/qa-fixture -dry-run   # only count what a rebuild would delete (rolled back)
 //
 // It drives the simulator's API and, through it, the app API, like a person in the app would.
-// The portal's Clear and device approval use the dev admin key. mapper-server has no API to
+// Device approval uses the dev admin key. mapper-server has no API to
 // delete a domain, so the reset is one SQL transaction (reset.sql) on the local dev database.
 package main
 
@@ -33,7 +33,7 @@ func main() {
 	flag.StringVar(&c.sim, "sim", env("SIM_URL", "http://localhost:8090"), "sim-server")
 	flag.StringVar(&c.mapper, "mapper", env("SIM_TARGET", "http://localhost:8081"), "mapper-server")
 	flag.StringVar(&c.mappingKey, "mapping-key", env("SIM_API_KEY", "dev-mapping-key-0001"), "mapper-server mapping key (reads assignments)")
-	flag.StringVar(&c.adminKey, "admin-key", env("MAPPER_ADMIN_KEY", "dev-admin-key-00001"), "mapper-server admin key (device approval, Clear)")
+	flag.StringVar(&c.adminKey, "admin-key", env("MAPPER_ADMIN_KEY", "dev-admin-key-00001"), "mapper-server admin key (device approval)")
 	flag.StringVar(&c.pg, "pg", env("MAPPER_PG_CONTAINER", "mapper-pg"), "mapper-server's Postgres container")
 	flag.BoolVar(&c.dryRun, "dry-run", false, "count what the reset would delete, roll back, stop")
 	flag.BoolVar(&c.resetOnly, "reset-only", false, "delete the fixture and stop")

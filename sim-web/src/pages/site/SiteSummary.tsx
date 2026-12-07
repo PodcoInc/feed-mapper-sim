@@ -2,16 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { misplacedText, type Site, type SimDevice, type VerdictKind, type VerdictSummary } from '../../api/types';
-import { deviceStateLabel, runStateLabel, when } from '../../app/results';
+import { deviceStateLabel, runStateLabel } from '../../app/results';
 import { VERDICT } from '../../app/Verdicts';
+import { SIM_COLOR, SIM_COLOR_SOFT } from './SimScore';
 import { failureName } from '../../app/explain';
-import { ErrorBanner, Spinner } from '../../components/ui';
+import { ConnLabel, ErrorBanner, runName, SideBadge, Spinner } from '../../components/ui';
 import type { ResultList } from '../../api/app';
 import { EXPECTED, EXPECTED_ORDER, ExpectedChip, expectedColor, expectedKey, type ExpectedKey } from '../../app/expected';
 import { endKey, notInstalled } from '../../app/installed';
 import { StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
 import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
-import { EndPill } from '../../app/CableEndCard';
 
 /**
  * A site at a glance (the first tab, Overview): the score tiles, then what a run should find (the
@@ -24,11 +24,12 @@ import { EndPill } from '../../app/CableEndCard';
  * Verdicts drawn on the runs chart, by colour as the verdict table has them (app/Verdicts.tsx):
  * right (green), to look at (orange), got wrong (red); each named with the verdicts' own words.
  */
-const group = (key: string, kinds: VerdictKind[], label: string) => ({ key, kinds, label, color: VERDICT[kinds[0]].color });
+// The simulator's own score (rule 8): violet, never the tails' status colours; red only for a wrong answer.
+const group = (key: string, kinds: VerdictKind[], label: string, color: string) => ({ key, kinds, label, color });
 const GROUPS: { key: string; label: string; kinds: VerdictKind[]; color: string }[] = [
-  group('correct', ['correct'], 'Correct'),
-  group('open', ['undecided', 'unexpected'], 'Not as expected'),
-  group('wrong', ['wrong', 'missed'], 'Wrong'),
+  group('correct', ['correct'], 'Correct', SIM_COLOR),
+  group('open', ['undecided', 'unexpected'], 'Not as expected', SIM_COLOR_SOFT),
+  group('wrong', ['wrong', 'missed'], 'Wrong', 'var(--color-error-500)'),
 ];
 const SHOWN_RUNS = 40;
 
@@ -180,7 +181,7 @@ export function SiteSummary({
               <tr className="text-left text-xs text-gray-500 dark:text-gray-400">
                 <th className="pb-1 font-medium">Device</th>
                 <th className="pb-1 font-medium">Cable end</th>
-                <th className="pb-1 font-medium">Network</th>
+                <th className="pb-1 font-medium">Connection</th>
                 <th className="pb-1 text-right font-medium">Battery</th>
               </tr>
             </thead>
@@ -204,17 +205,19 @@ export function SiteSummary({
                       )}
                     </td>
                     <td className="py-2.5">
-                      <span className="inline-flex flex-wrap gap-1">
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
                         {named.map((t) => (
-                          <EndPill key={t.id} side={t.side} name={t.name || t.id} />
+                          <span key={t.id} className="inline-flex items-center gap-1.5">
+                            <SideBadge side={t.side} />
+                            <b className="text-gray-900 dark:text-white">{t.name || t.id}</b>
+                          </span>
                         ))}
                       </span>
                     </td>
                     <td className="py-2.5">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className={['h-2 w-2 rounded-full', up ? 'bg-success-500' : d.power ? 'bg-warning-500' : 'bg-gray-400'].join(' ')} />
-                        {deviceStateLabel(d.power, d.state)}
-                      </span>
+                      {/* Rule 5: ● Online / ● Offline (red: it is installed here), the simulator's own state
+                          beside it when it says more (Off, Connecting…). */}
+                      <ConnLabel online={up} problem state={!up && d.state !== 'offline' ? deviceStateLabel(d.power, d.state) : undefined} />
                     </td>
                     <td className={['py-1.5 text-right', d.battery < 20 ? 'text-error-600 dark:text-error-400' : ''].join(' ')}>{d.battery}%</td>
                   </tr>
@@ -303,7 +306,6 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
           {runs.map((v, i) => {
             const n = ends(v);
             const failed = v.state === 'failed';
-            const all = !failed && judged(v) > 0 && (v.counts?.correct ?? 0) === judged(v);
             return (
               <button
                 type="button"
@@ -317,7 +319,7 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
               >
                 {labels && (
                   <span
-                    className={['mb-0.5 block text-center text-[10.5px] leading-4 font-semibold tabular-nums', failed ? 'text-gray-500 dark:text-gray-400' : all ? 'text-success-700 dark:text-success-400' : 'text-warning-700 dark:text-warning-400'].join(' ')}
+                    className={['mb-0.5 block text-center text-[10.5px] leading-4 font-semibold tabular-nums', failed ? 'text-gray-500 dark:text-gray-400' : (v.counts?.wrong ?? 0) + (v.counts?.missed ?? 0) > 0 ? 'text-error-600 dark:text-error-400' : 'text-violet-700 dark:text-violet-300'].join(' ')}
                   >
                     {label(v)}
                   </span>
@@ -346,7 +348,9 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
             style={{ left: `clamp(0px, ${(hover! + 0.5) * (colW + 3) - 120}px, calc(100% - 240px))` }}
           >
             <div className="flex items-baseline gap-2">
-              <span className="font-medium text-gray-900 dark:text-white">{when(h.queued_at)}</span>
+              {/* Named by when it was queued (rule 2), its id small. */}
+              <span className="font-medium text-gray-900 dark:text-white">{runName(h)}</span>
+              <span className="font-mono text-[10.5px] text-gray-500 dark:text-gray-400">{h.run_id.replace(/-/g, '').slice(0, 12)}</span>
               <b className="ml-auto text-gray-900 dark:text-white">{label(h)}</b>
             </div>
             <div className="text-gray-500 dark:text-gray-400">
@@ -583,10 +587,13 @@ function Differ({ site, d }: { site: string; d: { total: number; same: number; d
             <Link
               key={x.tail}
               to={`/sites/${encodeURIComponent(site)}?tab=map&tail=${encodeURIComponent(x.tail)}`}
-              className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 py-1.5 text-[13px] hover:bg-gray-50 md:grid-cols-[5.5rem_auto_minmax(0,1fr)] dark:hover:bg-gray-800"
+              className="grid grid-cols-[8.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 py-1.5 text-[13px] hover:bg-gray-50 md:grid-cols-[8.5rem_auto_minmax(0,1fr)] dark:hover:bg-gray-800"
               title={`Open ${x.tail} on the map`}
             >
-              <EndPill side="tail" name={x.tail} />
+              <span className="flex items-center gap-1.5">
+                <SideBadge side="tail" />
+                <b className="text-gray-900 dark:text-white">{x.tail}</b>
+              </span>
               <span className="flex flex-wrap items-center gap-1.5 text-gray-600 dark:text-gray-300">
                 expected <ExpectedChip k={x.expected} />→ on the portal {x.portal ? <StatusChip status={x.portal} /> : <b>none</b>}
               </span>

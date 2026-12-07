@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type ResultDetail, type RunChannelReading, type RunView } from '../api/app';
-import { appBase, waitingInConflict, when, who, whoTo } from './results';
+import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
 import { explainSheet, phaseWhy, readingWhy, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
-import { StatusChip, type Status } from './StatusChip';
+import { reasonDetail, StatusChip, type Status } from './StatusChip';
 import { saidByCard, TailCard } from './TailCard';
 import { useTailResult } from './useTailResult';
 import { ConflictView } from './ConflictView';
 import { Bar, WhyCannotTell, WhyMatch, WhyPhases } from './WhyMatch';
 import { ErrorBanner, Spinner } from '../components/ui';
+import { dayTime, shortWhen } from '../components/ui/rules';
 
 const NO_READING = ['no_current', 'clipped', 'capture_missing'];
 
@@ -81,7 +82,11 @@ export function TailSheet({
     }
   };
 
-  const end = run?.result?.ends.find((e) => e.cable_end.id === tailId);
+  const runEnd = run?.result?.ends.find((e) => e.cable_end.id === tailId);
+  // Replaced, but this run's suggestion still stands on the server (P2): settled as a waiting one
+  // (Replace back when its head is confirmed elsewhere, Confirm when it is free), with the tag.
+  const later = !!runEnd && runEnd.standing === 'replaced' && replacedLive(d) && d!.run_id === run?.id;
+  const end = later ? { ...runEnd!, standing: 'waiting' as const } : runEnd;
   const settle = !!end && end.standing === 'waiting' && run!.user.id === user;
   const [picked, setPicked] = useState<string | null>(null);
   // A run's match against a confirmed result: drawn first (head with both tails), then two choices.
@@ -95,7 +100,8 @@ export function TailSheet({
         <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden />
         <div className="flex items-center gap-2">
           <b className="min-w-0 truncate text-lg text-gray-900 dark:text-white">{d?.cable_end.name ?? end?.cable_end.name ?? ''}</b>
-          {view && (view.gone ? <GoneChip k={view.gone} /> : <StatusChip status={view.status} />)}
+          {view && (view.gone ? <GoneChip k={view.gone} /> : <StatusChip status={view.status} detail={reasonDetail(view.reason, view.heads)} />)}
+          {view && !view.gone && later && <GoneChip k="replaced" />}
           <button type="button" onClick={onClose} aria-label="Close" className="ml-auto cursor-pointer px-1 text-2xl leading-none text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white">
             ×
           </button>
@@ -115,6 +121,11 @@ export function TailSheet({
         {!d && !error && <Spinner />}
         {d && view && (
           <div className="space-y-2.5 pt-1.5 text-sm">
+            {later && d.replaced_by && (
+              <p className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
+                {replacedWords(d, end!)}
+              </p>
+            )}
             {view.gone && end && (
               <p className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
                 {LINE[view.gone].meaning}{' '}
@@ -150,6 +161,15 @@ export function TailSheet({
               </p>
             ))}
             {view.c.k !== 'matched' && view.c.k !== 'not_connected' && !view.gone && !conflictPicture && <Next text={explainSheet(view.c).next} />}
+            {/* No usable reading: its owner measures again (Measure, only this tail's device); others read the words only. */}
+            {view.c.k === 'no_reading' && !view.gone && d.cable_end.user?.id === user && (
+              <Link
+                to={`${base}?measure=1&dev=${encodeURIComponent(d.cable_end.device_id)}`}
+                className="block rounded-xl bg-brand-600 py-2.5 text-center text-[15px] font-semibold text-white hover:bg-brand-700"
+              >
+                ▶ Measure again
+              </Link>
+            )}
             {conflictPicture ? null : settle ? (
               <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
                 <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline sheet run={run} onPick={setPicked} />
@@ -182,6 +202,16 @@ export function TailSheet({
   );
 }
 
+/** A replaced result that still stands as a suggestion: what happened, and what can be done now. */
+function replacedWords(d: ResultDetail, end: EndResult): string {
+  const tail = d.cable_end.name;
+  const head = end.matched_end?.name ?? 'its head';
+  const by = d.replaced_by ? `${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}` : '';
+  return d.status === 'conflict'
+    ? `It was confirmed on ${head}, then ${d.replaced_by?.result ? `${d.replaced_by.result.cable_end.name}'s result took ${head}` : 'another result replaced it'}${by ? ` (${by})` : ''}. You can put it back if ${tail} is the one on ${head}.`
+    : `It was confirmed, then replaced${by ? ` (${by})` : ''}; ${head} is free again: confirm it if ${tail} is on ${head}.`;
+}
+
 function Words({ c }: { c: SheetCase }) {
   const x = explainSheet(c);
   return (
@@ -207,7 +237,17 @@ function Next({ text }: { text: string }) {
   );
 }
 
-type View = { c: SheetCase; status: Status; gone: ReturnType<typeof goneKey>; runAt: string | null; table: ReactNode; notes: string[] };
+type View = {
+  c: SheetCase;
+  status: Status;
+  gone: ReturnType<typeof goneKey>;
+  runAt: string | null;
+  table: ReactNode;
+  notes: string[];
+  /** Why the run could not tell, and how many heads it could not tell apart: the chip's words (P3). */
+  reason: string | null;
+  heads: number;
+};
 
 /**
  * What the sheet shows. `fromRun`: the run's own answer (opened from a run, or the run waits for this
@@ -232,7 +272,7 @@ function sheetView(
   const runEnds = run?.result?.ends ?? [];
   const notes: string[] = [];
   // The run's time, short (month-day hour:minute): the sheet's header is one line on a phone.
-  const runAt = run && end ? when(run.finished_at ?? run.queued_at).slice(5, 16) : null;
+  const runAt = run && end ? dayTime(run.finished_at ?? run.queued_at) : null;
   const settledFromRun = end?.standing === 'confirmed' || end?.standing === 'decided';
   const useRun = !!end && fromRun && !settledFromRun;
   const gone = useRun ? goneKey(end.standing) : null;
@@ -356,7 +396,12 @@ function sheetView(
     }
     if (reason && NO_READING.includes(reason)) {
       const t = ce(d.cable_end.id);
-      return { c: { k: 'no_reading', reason, device: t?.device_id ?? null }, status: 'cannot_tell', table: tailOnly() };
+      // No usable reading: still Cannot tell, with why and the step; no recording at all: Not tested (P3).
+      return {
+        c: { k: 'no_reading', reason, device: t?.device_id ?? null, minAmps: run?.thresholds?.min_amps ?? null },
+        status: reason === 'capture_missing' ? 'not_tested' : 'cannot_tell',
+        table: tailOnly(),
+      };
     }
     // Cannot tell between heads: whom each is matched to, and for one head, the tail it fits as well.
     const heads = cands.length ? cands.map((c) => ({ name: c.cable_end.name, matchedTo: c.matched_to?.name ?? null })) : names.map((n) => ({ name: n }));
@@ -455,14 +500,14 @@ function sheetView(
     switch (d.status) {
       case 'matched':
         v = {
-          c: { k: 'matched', tail, head: d.matched_end?.name ?? '', how: d.how ?? 'confirmed', by: who(d.decided_by), at: when(d.decided_at), note: d.confirmed?.note },
+          c: { k: 'matched', tail, head: d.matched_end?.name ?? '', how: d.how ?? 'confirmed', by: who(d.decided_by), at: shortWhen(d.decided_at), note: d.confirmed?.note },
           status: 'matched',
           table: phases(d.confirmed?.channel_map ?? d.channel_map, sameRun(d.confirmed?.from_run_id)),
         };
-        for (const x of d.disagreements) notes.push(`A newer run (${who(x.run.user)}, ${when(x.run.finished_at)}) suggests ${x.suggests.name}.`);
+        for (const x of d.disagreements) notes.push(`A newer run (${who(x.run.user)}, ${shortWhen(x.run.finished_at)}) suggests ${x.suggests.name}.`);
         break;
       case 'no_match':
-        if (d.how) v = { c: { k: 'not_connected', tail, by: who(d.decided_by), at: when(d.decided_at), note: d.confirmed?.note }, status: 'not_connected', table: null };
+        if (d.how) v = { c: { k: 'not_connected', tail, by: who(d.decided_by), at: shortWhen(d.decided_at), note: d.confirmed?.note }, status: 'not_connected', table: null };
         else if (d.rejected)
           v = {
             c: { k: 'not_right', tail, head: end?.matched_end?.name ?? null, by: whoTo(d.cable_end.user, viewer) },
@@ -501,10 +546,12 @@ function sheetView(
   if (d.replaced_by && !useRun)
     notes.push(
       d.replaced_by.result
-        ? `Its confirmed result was replaced by ${who(d.replaced_by.user)}, ${when(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}. What stands: ${who(d.replaced_by.result.user)}'s ${d.replaced_by.result.cable_end.name} ↔ ${d.replaced_by.result.matched_end?.name ?? 'not connected'}. Run mapping again to check, or ask ${who(d.replaced_by.user)}.`
-        : `Cleared in Feed Portal by ${who(d.replaced_by.user)}, ${when(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}.`,
+        ? `Its confirmed result was replaced by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}. What stands: ${who(d.replaced_by.result.user)}'s ${d.replaced_by.result.cable_end.name} ↔ ${d.replaced_by.result.matched_end?.name ?? 'not connected'}. Run mapping again to check, or ask ${who(d.replaced_by.user)}.`
+        : `Cleared in Feed Portal by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}.`,
     );
-  return { ...v, gone, runAt, notes };
+  const reason = useRun ? end.reason : d.reason;
+  const heads = useRun ? (end.reason_detail?.candidates?.length ?? 0) : d.candidates.length;
+  return { ...v, gone, runAt, notes, reason: v.status === 'cannot_tell' || v.status === 'not_tested' ? reason : null, heads };
 }
 
 const amps = (a: number) => (Number.isFinite(a) ? `${a.toFixed(1)} A` : '—');

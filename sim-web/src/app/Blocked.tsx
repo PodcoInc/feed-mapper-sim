@@ -36,7 +36,7 @@ function Act({ user, kind }: { user: string; kind: 'signed_out' | 'unreachable' 
   };
   return (
     <>
-      <Button size="sm" variant={kind === 'signed_out' ? 'danger' : 'secondary'} loading={busy} onClick={() => void act()}>
+      <Button size="sm" variant={kind === 'signed_out' ? 'primary' : 'neutral'} loading={busy} onClick={() => void act()}>
         {kind === 'signed_out' ? 'Get a new token' : 'Try now'}
       </Button>
       {error && <p className="mt-1 text-xs break-words">{error}</p>}

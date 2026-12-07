@@ -327,6 +327,8 @@ type RunSummary struct {
 	TailDeviceIDs []string  `json:"tail_device_ids"`
 	FailureReason *string   `json:"failure_reason"`
 	QueuedAt      time.Time `json:"queued_at"`
+	// FinishedAt: when it ended; nil while queued or running.
+	FinishedAt *time.Time `json:"finished_at"`
 }
 
 // Run is GET /domains/{id}/runs/{run_id} with the mapping key: what the

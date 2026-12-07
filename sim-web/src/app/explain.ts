@@ -147,15 +147,71 @@ export function runProblem(code: string | null | undefined): string {
 }
 
 /**
+ * A run with no usable reading of an end (P3, 2026-12-07): no current, over the CT's range, or no
+ * recording. The same words on every page: `short` under a status, `title` a sheet's heading, `why`,
+ * and `next` (the step to take). `minAmps`: the run's own threshold (thresholds.min_amps).
+ */
+export function readingReason(reason: string | null | undefined, minAmps?: number | null): { short: string; title: string; why: string; next: string } | null {
+  switch (reason) {
+    case 'no_current':
+      return {
+        short: 'No current on any phase',
+        title: 'No current: measure again with the load on',
+        why: 'The CTs read almost nothing: the load was off, or a CT is not clamped.',
+        next: `Measure again while the load is on${typeof minAmps === 'number' ? ` (under ${minAmps} A here)` : ''}. Check each CT is clamped on the cable.`,
+      };
+    case 'clipped':
+      return {
+        short: "Current above the CT's range",
+        title: 'Current too high for the CT',
+        why: 'The current is more than the CT model can read, so its wave is cut off.',
+        next: 'Check the CT model, then measure again.',
+      };
+    case 'capture_missing':
+      return {
+        short: 'Its recording did not arrive',
+        title: 'Not tested: recording missing',
+        why: "The device sent its upload without this end's channels, so the run had nothing to compare.",
+        next: 'Measure again.',
+      };
+    default:
+      return null;
+  }
+}
+
+/**
+ * No head (or tail) with the same number of channels: the run compares only ends of the same count,
+ * so none was compared (the engine's "no end with the same channel count", lines audit P7).
+ */
+export function noSameCount(other: 'head' | 'tail', channels?: number): Explained {
+  const n = channels ? ` (this one has ${channels} channel${channels === 1 ? '' : 's'})` : '';
+  return {
+    title: `No ${other} with the same number of channels${n}`,
+    why: `A run compares only ends with the same number of channels, so none was compared.`,
+    next: `Check the channels set for it and for its ${other} on the install page, ${RUN_AGAIN}`,
+  };
+}
+
+/**
  * Why a run left an end without a head (cannot tell, phases unclear, no head), seen from the end:
  * `candidates` are the names of the ends it could not choose between, `head` the one it is on.
  */
 export function explainReason(
   reason: string | null | undefined,
-  o: { candidates?: string[]; head?: string | null; other?: 'head' | 'tail' } = {},
+  o: {
+    candidates?: string[];
+    head?: string | null;
+    other?: 'head' | 'tail';
+    /** No head: none on the other side had its number of channels (`channels`), so none was compared. */
+    sameCount?: boolean;
+    channels?: number;
+    /** The run's thresholds.min_amps: said in the next step for no current. */
+    minAmps?: number | null;
+  } = {},
 ): Explained {
   const other = o.other ?? 'head';
   const c = o.candidates ?? [];
+  if (reason === 'no_candidate' && o.sameCount === false) return noSameCount(other, o.channels);
   switch (reason) {
     case 'ambiguous':
       return c.length > 1
@@ -175,17 +231,11 @@ export function explainReason(
         next: `Check the phase marks (L1 / L2 / L3 or colours) on both sets of CTs, then set which channel goes where.`,
       };
     case 'no_current':
-      return {
-        title: 'No current on its CTs',
-        next: `Check that each CT is clamped on a cable that carries load, ${RUN_AGAIN}`,
-      };
     case 'clipped':
-      return {
-        title: "The current is above the CT's range",
-        next: `Choose a CT model with a bigger range on the install page, ${RUN_AGAIN}`,
-      };
-    case 'capture_missing':
-      return { title: 'Its recording did not arrive', next: `Check the device's Wi-Fi, ${RUN_AGAIN}` };
+    case 'capture_missing': {
+      const x = readingReason(reason, o.minAmps)!;
+      return { title: x.title, why: x.why, next: x.next };
+    }
     case 'no_candidate':
       return {
         title: `No ${other} has the same current`,
@@ -228,7 +278,7 @@ export type SheetCase =
   | { k: 'conflict'; tail: string; head: string; other: string | null }
   | { k: 'phases_unclear'; heads: string[]; takenBy?: string | null }
   | { k: 'cannot_tell'; heads: { name: string; matchedTo?: string | null }[]; rival?: string | null }
-  | { k: 'no_reading'; reason: string; device?: string | null }
+  | { k: 'no_reading'; reason: string; device?: string | null; minAmps?: number | null }
   | { k: 'no_head'; tail: string; phases: number; sameCount: boolean; notCompared: { name: string; why: string }[]; deadPhases: { name: string; channel: number; why: string }[] }
   | { k: 'not_right'; tail: string; head: string | null; by: string }
   | { k: 'not_tested'; notRecorded: boolean };
@@ -308,17 +358,11 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
       if (h.matchedTo) return { title: `Maybe on ${h.name}`, why: `${h.name} fits, but it is matched to ${h.matchedTo}, which fits it at least as well.`, next };
       return { title: `Maybe on ${h.name}`, why: `${h.name} fits ${c.rival ?? 'another tail'} just as well.`, next };
     }
-    case 'no_reading':
-      switch (c.reason) {
-        case 'no_current':
-          return { title: 'No reading: no current on any phase', why: 'The CTs are not clamped, or the cable carries no load now.', next: `Check that each CT is clamped on a cable that carries load, ${RUN_AGAIN}` };
-        case 'clipped':
-          return { title: "No reading: the current is above the CT's range", next: `Choose a CT model with a bigger range on the install page, ${RUN_AGAIN}` };
-        case 'capture_missing':
-          return { title: `No reading: the recording${c.device ? ` of ${c.device}` : ''} did not arrive`, next: `Check that the device is online, ${RUN_AGAIN}` };
-        default:
-          return { title: 'No reading', next: `Check the CTs on site, ${RUN_AGAIN}` };
-      }
+    case 'no_reading': {
+      // The same words as everywhere (readingReason, P3).
+      const x = readingReason(c.reason, c.minAmps);
+      return x ? { title: x.title, why: x.why, next: x.next } : { title: 'No reading', next: `Check the CTs on site, ${RUN_AGAIN}` };
+    }
     case 'no_head': {
       if (!c.sameCount)
         return {
@@ -357,6 +401,10 @@ export function shortReason(o: {
   /** Where a run's answer went once it no longer counts (lineStates' grey keys). */
   gone?: string | null;
   rejected?: boolean;
+  /** No head: false when none on the other side had its number of channels (none was compared). */
+  sameCount?: boolean;
+  /** The run's thresholds.min_amps, for no current. */
+  minAmps?: number | null;
 }): string | null {
   const c = o.candidates ?? [];
   switch (o.gone) {
@@ -369,9 +417,9 @@ export function shortReason(o: {
     case 'not_right':
       return 'Marked not right: check the clamps, run again';
   }
-  if (o.reading === 'no_current') return 'No current on any phase';
-  if (o.reading === 'clipped') return "Current above the CT's range";
-  if (o.reading === 'capture_missing') return 'Its recording did not arrive';
+  // No usable reading: what happened, and the step to take (P3).
+  const rd = readingReason(o.reading, o.minAmps);
+  if (rd) return `${rd.short}: ${rd.next}`;
   switch (o.status) {
     case 'cannot_tell': {
       if (c.length > 1) {
@@ -386,7 +434,8 @@ export function shortReason(o: {
     case 'conflict':
       return "Its head is in someone else's confirmed result";
     case 'no_head':
-      return o.rejected ? 'Marked not right: check the clamps, run again' : 'No head carries the same current';
+      if (o.rejected) return 'Marked not right: check the clamps, run again';
+      return o.sameCount === false ? 'No head with the same number of channels' : 'No head carries the same current';
     default:
       return null;
   }

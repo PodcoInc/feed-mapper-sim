@@ -4,7 +4,7 @@ import type { DeviceProgress, RunSummary, RunView } from '../../api/app';
 import { appErrorNode } from '../../app/ErrorText';
 import { deviceWords, Explain } from '../../app/ExplainBox';
 import { explainFailure, runProblem } from '../../app/explain';
-import { appBase, runShort, when, who } from '../../app/results';
+import { appBase, runShort, who } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { useSite } from '../../app/SiteLayout';
 import { useNow, useTokenRenewed } from '../../app/UserBar';
@@ -12,6 +12,7 @@ import { ErrorBanner } from '../../components/ui';
 import { BottomBar } from '../../app/BottomBar';
 import { CardColumns, DeviceCard, markResultsSeen, type CardLook } from '../../app/DeviceCard';
 import { endNames, ordinal } from './StartSheet';
+import { runName } from '../../components/ui/rules';
 
 const STEPS: { state: RunSummary['state']; label: string }[] = [
   { state: 'preparing', label: 'Prepare' },
@@ -134,7 +135,7 @@ export default function RunProgress({ onDone }: { onDone?: () => void } = {}) {
   return (
     <div className="mx-auto max-w-xl pb-40">
       {/* The run's one name, the same as its results will have: its time; who, its tails and its id under it. */}
-      <SiteHeader user={user} site={site} title={run ? `Run ${when(run.queued_at).slice(5, 16)}` : 'Run'} back={{ to: base, label: 'Map' }} />
+      <SiteHeader user={user} site={site} title={runName(run)} back={{ to: base, label: 'Map' }} />
       {run && (
         <p className="-mt-2 mb-3 text-sm text-gray-500 dark:text-gray-400">
           {run.user.id === user ? 'Your run' : `${who(run.user)}'s run`} · {tailEnds} tail{tailEnds === 1 ? '' : 's'} · <span className="font-mono text-xs">{runShort(run.id)}</span>

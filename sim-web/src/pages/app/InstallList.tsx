@@ -1,3 +1,4 @@
+import { ColTitle } from '../../components/ui/rules';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { CableEnd } from '../../api/app';
@@ -112,7 +113,7 @@ export default function InstallList() {
         </span>
         <span className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300">
           <span className={['h-1.5 w-1.5 shrink-0 rounded-full', dev?.online ? 'bg-success-500' : 'bg-gray-300 dark:bg-gray-600'].join(' ')} />
-          <span className="truncate">{dev?.online ? (dev.name ?? dev.device_id) : 'offline'}</span>
+          <span className="truncate">{dev?.online ? (dev.name ?? dev.device_id) : 'Offline'}</span>
         </span>
       </Link>
     );
@@ -140,7 +141,7 @@ export default function InstallList() {
           ['Tails', tails],
         ].map(([label, list]) => (
           <div key={label as string} className="min-w-0 space-y-1.5">
-            <div className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">{label as string} · current now</div>
+            <ColTitle main={label as string} sub="current now" />
             {(list as Item[]).map(card)}
           </div>
         ))}
