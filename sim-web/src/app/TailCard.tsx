@@ -8,11 +8,12 @@ import { Button, inputClass } from '../components/ui';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox } from './cableEnd';
 import { chColor } from './channels';
-import { waitingInConflict, when, who } from './results';
+import { waitingInConflict, who } from './results';
 import { Explain } from './ExplainBox';
 import { explainReason } from './explain';
 import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
 import { GoneChip, goneKey, LINE, LineBadge, lineDash, lineOfEnd, strokeOf, type LineKey, type LineLook, type LineShape } from './lineStates';
+import { shortWhen } from '../components/ui/rules';
 
 /** What a person can give as how they know, when they decide or replace (the server keeps it as the note). */
 const BASES = { heads: ['Seen on site', 'CT labels', 'Asked the electrician'], phases: ['Phase marks', 'Seen on site'] };
@@ -317,7 +318,7 @@ export function TailCard({
       />
       {now && (
         <div className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
-          Now: {now.matched_end?.name ?? 'not connected'} ({who(now.user)}, {when(now.decided_at)})
+          Now: {now.matched_end?.name ?? 'not connected'} ({who(now.user)}, {shortWhen(now.decided_at)})
         </div>
       )}
     </div>
@@ -344,7 +345,7 @@ export function TailCard({
             <b className="text-[13px]">Now</b>
             <StatusChip status={now.matched_end ? 'matched' : 'not_connected'} detail={now.how} />
             <span className="text-[11px] text-gray-500 dark:text-gray-400">
-              {who(now.user)} · {when(now.decided_at)}
+              {who(now.user)} · {shortWhen(now.decided_at)}
               {now.note ? ` · “${now.note}”` : ''}
             </span>
           </div>
@@ -433,7 +434,7 @@ export function TailCard({
         <p className={['mt-2 text-xs', replaceIds.length === 0 ? 'text-gray-500 dark:text-gray-400' : 'text-warning-700 dark:text-warning-400'].join(' ')}>
           {replaceIds.length === 0
             ? 'The same as what stands now: confirm it to record it from this run.'
-            : `Confirming replaces ${[...(now ? [`${who(now.user)}'s result of ${when(now.decided_at)}`] : []), ...others.map((r) => `${who(r.user)}'s ${r.cable_end.name} ↔ ${r.matched_end?.name ?? 'not connected'}`)].join(' and ')}.`}
+            : `Confirming replaces ${[...(now ? [`${who(now.user)}'s result of ${shortWhen(now.decided_at)}`] : []), ...others.map((r) => `${who(r.user)}'s ${r.cable_end.name} ↔ ${r.matched_end?.name ?? 'not connected'}`)].join(' and ')}.`}
         </p>
       )}
 

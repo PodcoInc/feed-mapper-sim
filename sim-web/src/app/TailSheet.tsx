@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type ResultDetail, type RunChannelReading, type RunView } from '../api/app';
-import { appBase, waitingInConflict, when, who, whoTo } from './results';
+import { appBase, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
 import { explainSheet, phaseWhy, readingWhy, type SheetCase } from './explain';
@@ -13,6 +13,7 @@ import { useTailResult } from './useTailResult';
 import { ConflictView } from './ConflictView';
 import { Bar, WhyCannotTell, WhyMatch, WhyPhases } from './WhyMatch';
 import { ErrorBanner, Spinner } from '../components/ui';
+import { dayTime, shortWhen } from '../components/ui/rules';
 
 const NO_READING = ['no_current', 'clipped', 'capture_missing'];
 
@@ -232,7 +233,7 @@ function sheetView(
   const runEnds = run?.result?.ends ?? [];
   const notes: string[] = [];
   // The run's time, short (month-day hour:minute): the sheet's header is one line on a phone.
-  const runAt = run && end ? when(run.finished_at ?? run.queued_at).slice(5, 16) : null;
+  const runAt = run && end ? dayTime(run.finished_at ?? run.queued_at) : null;
   const settledFromRun = end?.standing === 'confirmed' || end?.standing === 'decided';
   const useRun = !!end && fromRun && !settledFromRun;
   const gone = useRun ? goneKey(end.standing) : null;
@@ -455,14 +456,14 @@ function sheetView(
     switch (d.status) {
       case 'matched':
         v = {
-          c: { k: 'matched', tail, head: d.matched_end?.name ?? '', how: d.how ?? 'confirmed', by: who(d.decided_by), at: when(d.decided_at), note: d.confirmed?.note },
+          c: { k: 'matched', tail, head: d.matched_end?.name ?? '', how: d.how ?? 'confirmed', by: who(d.decided_by), at: shortWhen(d.decided_at), note: d.confirmed?.note },
           status: 'matched',
           table: phases(d.confirmed?.channel_map ?? d.channel_map, sameRun(d.confirmed?.from_run_id)),
         };
-        for (const x of d.disagreements) notes.push(`A newer run (${who(x.run.user)}, ${when(x.run.finished_at)}) suggests ${x.suggests.name}.`);
+        for (const x of d.disagreements) notes.push(`A newer run (${who(x.run.user)}, ${shortWhen(x.run.finished_at)}) suggests ${x.suggests.name}.`);
         break;
       case 'no_match':
-        if (d.how) v = { c: { k: 'not_connected', tail, by: who(d.decided_by), at: when(d.decided_at), note: d.confirmed?.note }, status: 'not_connected', table: null };
+        if (d.how) v = { c: { k: 'not_connected', tail, by: who(d.decided_by), at: shortWhen(d.decided_at), note: d.confirmed?.note }, status: 'not_connected', table: null };
         else if (d.rejected)
           v = {
             c: { k: 'not_right', tail, head: end?.matched_end?.name ?? null, by: whoTo(d.cable_end.user, viewer) },
@@ -501,8 +502,8 @@ function sheetView(
   if (d.replaced_by && !useRun)
     notes.push(
       d.replaced_by.result
-        ? `Its confirmed result was replaced by ${who(d.replaced_by.user)}, ${when(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}. What stands: ${who(d.replaced_by.result.user)}'s ${d.replaced_by.result.cable_end.name} ↔ ${d.replaced_by.result.matched_end?.name ?? 'not connected'}. Run mapping again to check, or ask ${who(d.replaced_by.user)}.`
-        : `Cleared in Feed Portal by ${who(d.replaced_by.user)}, ${when(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}.`,
+        ? `Its confirmed result was replaced by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}. What stands: ${who(d.replaced_by.result.user)}'s ${d.replaced_by.result.cable_end.name} ↔ ${d.replaced_by.result.matched_end?.name ?? 'not connected'}. Run mapping again to check, or ask ${who(d.replaced_by.user)}.`
+        : `Cleared in Feed Portal by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}.`,
     );
   return { ...v, gone, runAt, notes };
 }

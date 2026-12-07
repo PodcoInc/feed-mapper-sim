@@ -21,6 +21,7 @@ import { BlockedBox } from '../../app/Blocked';
 import { CableEndCard, CableLines, CandidateLines, ColumnTitle, EdgeBadge, fillPairs, linkedChannels, measureBoard } from '../../app/CableEndCard';
 import { goneKeyOfRow, LegendLink, type LineKey } from '../../app/lineStates';
 import { TailSheet } from '../../app/TailSheet';
+import { BackLink } from '../../components/ui/rules';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
@@ -163,9 +164,7 @@ export default function SitePage() {
   if (gone)
     return (
       <div className="mx-auto max-w-xl space-y-3">
-        <Link to={`/app/u/${encodeURIComponent(user)}/sites`} className="text-sm text-brand-600 hover:underline dark:text-brand-400">
-          ‹ Sites
-        </Link>
+        <BackLink to={`/app/u/${encodeURIComponent(user)}/sites`} label="Sites" />
         <div className="rounded-xl border border-gray-200 bg-white p-4 text-sm dark:border-gray-800 dark:bg-gray-900">
           <p className="font-medium text-gray-900 dark:text-white">No such site: {site}</p>
           <p className="mt-1 text-gray-600 dark:text-gray-300">It may have been deleted. Choose a site from the list.</p>

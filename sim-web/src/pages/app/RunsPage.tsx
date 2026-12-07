@@ -13,6 +13,7 @@ import { useSite } from '../../app/SiteLayout';
 import { appErrorNode } from '../../app/ErrorText';
 import { useNow, useTokenRenewed } from '../../app/UserBar';
 import { Button, ErrorBanner, Spinner, Toggle } from '../../components/ui';
+import { dayTime, fullWhen } from '../../components/ui/rules';
 
 const PAGE = 50;
 
@@ -318,7 +319,9 @@ function RunCard({
         <div className="min-w-0">
           {/* When and who on one line: the time is never cut, a long name is (in full on hover). */}
           <div className="flex min-w-0 items-baseline gap-1">
-            <b className="shrink-0 whitespace-nowrap">{when(r.queued_at)}</b>
+            <b className="shrink-0 whitespace-nowrap" title={fullWhen(r.queued_at)}>
+              {dayTime(r.queued_at)}
+            </b>
             <span className="min-w-0 truncate text-gray-500" title={who(r.user)}>
               · {who(r.user)}
             </span>

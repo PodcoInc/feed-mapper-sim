@@ -3,9 +3,10 @@ import { useParams } from 'react-router-dom';
 import { appApi, type ChannelPair, type EndResult, type PriorResult, type ResultDetail, type RunView } from '../api/app';
 import { chColor } from './channels';
 import { phaseWhy } from './explain';
-import { when, who } from './results';
+import { who } from './results';
 import { Waves } from './WhyMatch';
 import { EndBox, Wires, type WireLine } from './Wires';
+import { shortWhen } from '../components/ui/rules';
 
 export type ConflictChoice = 'replace' | 'reject';
 
@@ -67,7 +68,7 @@ export function ConflictView({
           run={otherRun}
           map={otherMap}
           tone="matched"
-          fallback={other ? `Confirmed by ${who(other.user)}, ${when(other.decided_at).slice(5, 16)}` : 'Confirmed earlier'}
+          fallback={other ? `Confirmed by ${who(other.user)}, ${shortWhen(other.decided_at)}` : 'Confirmed earlier'}
         />
       </div>
       <div className="rounded-xl border border-gray-200 p-2 dark:border-gray-700">

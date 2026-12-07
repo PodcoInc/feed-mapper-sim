@@ -160,7 +160,12 @@ export function EndInfoLine({ end, device }: { end: CableEnd; device?: DeviceVie
       <span className={['h-1.5 w-1.5 shrink-0 rounded-full', device?.online ? 'bg-success-500' : 'border border-gray-400'].join(' ')} />
       <span className="truncate">
         {device?.name ?? end.device_id.slice(-5)}
-        {device && !device.online && ' · offline'}
+        {device && !device.online && (
+          <>
+            {' · '}
+            <span className="font-medium text-error-600 dark:text-error-400">Offline</span>
+          </>
+        )}
         {/* The CT model chosen for its channels (one, as a rule). */}
         {model && (
           <>

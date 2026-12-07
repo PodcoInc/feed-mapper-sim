@@ -5,7 +5,7 @@ import { BottomBar } from '../../app/BottomBar';
 import { Donut } from '../../app/Donut';
 import { MiniRow } from '../../app/MiniRow';
 import { SiteHeader } from '../../app/SiteHeader';
-import { appBase, runShort, when, who } from '../../app/results';
+import { appBase, runShort, who } from '../../app/results';
 import { useSite } from '../../app/SiteLayout';
 import { STATUS, type Status } from '../../app/StatusChip';
 import { saidByCard } from '../../app/TailCard';
@@ -13,6 +13,7 @@ import { TailSheet } from '../../app/TailSheet';
 import { appErrorNode } from '../../app/ErrorText';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner } from '../../components/ui';
+import { runName } from '../../components/ui/rules';
 
 /** The donut's parts, in order: what a run's answer for a tail comes to now. */
 type Part = 'same' | 'to_confirm' | 'conflict' | 'unclear' | 'no_head';
@@ -140,7 +141,7 @@ export default function RunResultsPage() {
   return (
     <div className="mx-auto max-w-xl space-y-3 pb-28">
       {/* Which run: its time in the title; who ran it, its tails and its id under it. */}
-      <SiteHeader user={user} site={site} title={run ? `Run ${when(run.queued_at).slice(5, 16)}` : 'Run'} back={{ to: base, label: 'Map' }} />
+      <SiteHeader user={user} site={site} title={runName(run)} back={{ to: base, label: 'Map' }} />
       {run && (
         <p className="-mt-2 text-sm text-gray-500 dark:text-gray-400">
           {owner ? 'Your run' : `${who(run.user)}'s run`} · {tails.length} tail{tails.length === 1 ? '' : 's'} · <span className="font-mono text-xs">{runShort(run.id)}</span>
