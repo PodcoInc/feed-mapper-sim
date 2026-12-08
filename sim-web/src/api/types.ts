@@ -188,6 +188,13 @@ export interface Terminal {
   name: string;
   side: 'head' | 'tail';
   channels: 1 | 2 | 3;
+  /**
+   * Its phases, read only (the sim-server's): phases_override if set, else the phases of the source on
+   * its first wired slot, else its channels. The partner's record the app installs by.
+   */
+  phases?: 1 | 2 | 3;
+  /** Set by hand (e.g. a single-phase tap off a 3-phase line = 1); absent: from the wiring. */
+  phases_override?: 1 | 2 | 3;
   /** One per channel: L1, L2, L3. */
   slots: Slot[];
   x: number;

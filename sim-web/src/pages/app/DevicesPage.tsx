@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { PhaseChip } from '../../app/PhaseChip';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { DeviceView, DomainState } from '../../api/app';
 import { chColor } from '../../app/channels';
@@ -50,7 +51,7 @@ interface Chan {
 /** One device as the page shows it: its cable ends (each with its channels), whose tail, its watch. */
 interface Item {
   dev: DeviceView;
-  ends: { id: string; name: string; chans: Chan[] }[];
+  ends: { id: string; name: string; phases?: number | null; chans: Chan[] }[];
   /** The device's own name (or MAC). */
   name: string;
   /** What the row is known by: its cable ends' names. */
@@ -69,7 +70,7 @@ function itemsOf(state: DomainState, user: string, watches: ReturnType<typeof us
     const chans = used.map((c, i) => ({ ch: c.channel, a: last?.[i] ?? c.rms_a, end: c.binding?.cable_end_id }));
     const ends = state.cable_ends
       .filter((c) => c.device_id === dev.device_id)
-      .map((c) => ({ id: c.id, name: c.name, chans: chans.filter((x) => x.end === c.id) }))
+      .map((c) => ({ id: c.id, name: c.name, phases: c.phases, chans: chans.filter((x) => x.end === c.id) }))
       .sort((a, b) => byName(a.name, b.name));
     const w = watches.get(dev.device_id)?.state;
     const name = dev.name ?? dev.device_id;
@@ -272,6 +273,7 @@ function Row({ x, user, picked, onOpen }: { x: Item; user: string; picked: boole
           <span className="flex min-w-0 items-center gap-2">
             <SideBadge side={dev.side} />
             <b className="min-w-0 truncate text-[17px] leading-6 text-gray-900 dark:text-white">{x.label}</b>
+            {x.ends.length === 1 && <PhaseChip phases={x.ends[0].phases} />}
             {/* Whose tail, as on the map: You (name) or their name. */}
             <span className="shrink-0">
               <OwnerTag end={dev} user={user} />

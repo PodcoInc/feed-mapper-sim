@@ -1,4 +1,5 @@
 import { ColTitle } from '../components/ui/rules';
+import { PhaseChip } from './PhaseChip';
 import type { CableEnd, DeviceView, Issue } from '../api/app';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
@@ -109,6 +110,7 @@ export function CableEndCard({
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2.5 pt-1.5">
         {side === 'head' ? <HeadIcon /> : <TailIcon />}
         <b className="shrink-0 text-sm">{name}</b>
+        <PhaseChip phases={end?.phases} />
         {issues.length > 0 && <span className="text-warning-500">⚠</span>}
         <span className="ml-auto" />
         {gone ? (
