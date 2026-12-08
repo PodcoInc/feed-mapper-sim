@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { DeviceProgress, RunProgress, RunSummary } from '../api/app';
 import { PHASE_COLOR } from './phases';
 import { runShort } from './results';
@@ -242,23 +242,15 @@ function RawView({ e }: { e: SocketEntry }) {
 
 /**
  * The app's WebSocket messages with the server, for checking what the app was told and when (a run's
- * states, devices, the queue): a small round button at the bottom right of the app, opening a dock
- * on the right, the newest run's progress on top. The simulator's own pages keep the whole message
+ * states, devices, the queue): in the SIMULATOR panel beside the app (never inside it), filling the
+ * panel's rest, the newest run's progress on top. The simulator's own pages keep the whole message
  * log (HTTP and devices too).
  */
-export function AppMessages({ user, site, open, setOpen }: { user: string; site?: string; open: boolean; setOpen: (open: boolean) => void }) {
+export function AppMessages({ user, site }: { user: string; site?: string }) {
   // This tab's socket only (not the user's other tabs or browsers).
   const { entries, names } = useSocketLog();
   const name = (mac: string) => names[mac] ?? mac;
   const [frequent, setFrequent] = useState(false);
-  // The page's own bottom bar (Run mapping, Done…), if it has one: the button sits just above it.
-  const [barH, setBarH] = useState(0);
-  useEffect(() => {
-    const measure = () => setBarH(document.querySelector<HTMLElement>('.app-bar')?.offsetHeight ?? 0);
-    measure();
-    const t = window.setInterval(measure, 500);
-    return () => window.clearInterval(t);
-  }, []);
   // Raw: every message shown as its text; a tapped row flips from how the rest are shown.
   const [raw, setRaw] = useState(false);
   const [flipped, setFlipped] = useState<Set<number>>(new Set());
@@ -279,12 +271,6 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
   // Whether the app's socket is open now: its last open or close.
   const last = [...ws].reverse().find((e) => e.kind === 'ws_open' || e.kind === 'ws_closed');
   const connected = last?.kind === 'ws_open';
-  // New since the panel was last open.
-  const [seen, setSeen] = useState(0);
-  const unseen = shown.filter((e) => e.seq > seen).length;
-  useEffect(() => {
-    if (open && shown.length) setSeen(shown[shown.length - 1].seq);
-  }, [open, shown]);
   // The newest run the server told this app about, with its progress.
   const lastRun = useMemo(() => {
     // Of the site open in the app, when one is.
@@ -292,45 +278,9 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
     return e ? (e.msg as unknown as { run: RunSummary; progress: RunProgress | null }) : null;
   }, [ws, site]);
   return (
-    <>
-      {!open && (
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          title={`Messages with the server (WebSocket): ${connected ? 'connected' : 'not connected'}`}
-          aria-expanded={open}
-          // Small, and above the page's bottom bar (its height measured), so it covers as little as can be.
-          style={{ bottom: barH + 12 }}
-          className="fixed right-2 z-40 grid size-9 cursor-pointer place-items-center rounded-full border border-violet-300 bg-white text-violet-700 shadow-lg hover:bg-violet-50 dark:border-violet-500/50 dark:bg-gray-900 dark:text-violet-300 dark:hover:bg-violet-500/10"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className="size-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.8}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden
-          >
-            <path d="M4 12h3l2-5 4 10 2-5h5" />
-          </svg>
-          <span
-            className={[
-              'absolute top-1 right-1 size-2.5 rounded-full ring-2 ring-white dark:ring-gray-900',
-              connected ? 'bg-success-500' : 'bg-error-500',
-            ].join(' ')}
-          />
-          {!open && unseen > 0 && (
-            <span className="absolute -top-1 -left-1 min-w-5 rounded-full bg-violet-600 px-1 text-center text-[10px] leading-5 font-semibold text-white">
-              {unseen > 99 ? '99+' : unseen}
-            </span>
-          )}
-        </button>
-      )}
-      {open && (
-        <aside className="fixed top-14 right-0 bottom-0 z-30 flex w-[420px] max-w-full flex-col border-l border-violet-300 bg-white shadow-[-4px_0_12px_rgba(0,0,0,0.08)] dark:border-violet-500/40 dark:bg-gray-900">
+    <section className="flex min-h-0 flex-1 flex-col">
           <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-2.5 text-sm dark:border-gray-800">
+            <span className={['h-2 w-2 shrink-0 rounded-full', connected ? 'bg-success-500' : 'bg-error-500'].join(' ')} title={connected ? 'Connected' : 'Not connected'} />
             <b className="text-violet-700 dark:text-violet-300">Messages</b>
             <span className="truncate text-xs text-gray-500 dark:text-gray-400">app ↔ server · WebSocket · this tab · {user}</span>
             <button
@@ -349,14 +299,6 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
               ].join(' ')}
             >
               {'{ }'} Raw
-            </button>
-            <button
-              type="button"
-              className="cursor-pointer px-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
-              onClick={() => setOpen(false)}
-              aria-label="Close"
-            >
-              ✕
             </button>
           </div>
           {lastRun && <RunProgressCard run={lastRun.run} progress={lastRun.progress} />}
@@ -384,7 +326,7 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
               live readings
             </label>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-20 font-mono text-[11.5px]">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 font-mono text-[11.5px]">
             {shown.length === 0 && <p className="py-4 text-center font-sans text-xs text-gray-500">No message yet: open a site to connect.</p>}
             {/* Newest first: what just happened is on top. */}
             {[...shown].reverse().map((e) => (
@@ -412,8 +354,6 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
               </div>
             ))}
           </div>
-        </aside>
-      )}
-    </>
+    </section>
   );
 }

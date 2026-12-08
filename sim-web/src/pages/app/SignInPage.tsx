@@ -2,19 +2,17 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import type { AppUser } from '../../api/types';
-import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../../components/ui';
+import { Badge, Button, Card, ErrorBanner, Spinner } from '../../components/ui';
 
 /**
- * The app's first screen: who is using it. Pick a registered user or make a new one; Sign in has
- * the app's backend (the sim-server) get their token. This tab then acts as them until Sign out;
+ * The app's first screen: who is using it. Pick a user (a new one is made in the SIMULATOR panel
+ * beside the app); Sign in has the app's backend (the sim-server) get their token. This tab then acts as them until Sign out;
  * to be two users at once, sign in as the other in another tab.
  */
 export default function SignInPage() {
   const nav = useNavigate();
   const [users, setUsers] = useState<AppUser[] | null>(null);
   const [pick, setPick] = useState('');
-  const [newId, setNewId] = useState('');
-  const [newName, setNewName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,14 +26,13 @@ export default function SignInPage() {
       .catch((e) => setError(errorText(e)));
   }, []);
 
-  const adding = pick === '+';
-  const id = adding ? newId.trim() : pick;
+  const id = pick;
   const signIn = async () => {
     setBusy(true);
     setError(null);
     try {
       const u = users?.find((x) => x.id === id);
-      await sim.issueToken(id, { name: adding ? newName.trim() || undefined : undefined, ttl_s: u?.ttl_s, auto_renew: u?.auto_renew ?? true });
+      await sim.issueToken(id, { ttl_s: u?.ttl_s, auto_renew: u?.auto_renew ?? true });
       nav(`/app/u/${encodeURIComponent(id)}/sites`);
     } catch (e) {
       setError(errorText(e));
@@ -74,23 +71,8 @@ export default function SignInPage() {
                 )}
               </label>
             ))}
-            <label
-              className={[
-                'flex cursor-pointer flex-wrap items-center gap-3 rounded-xl border px-3 py-2.5 text-sm',
-                adding ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-dashed border-gray-300 dark:border-gray-700',
-              ].join(' ')}
-            >
-              <input type="radio" name="user" checked={adding} onChange={() => setPick('+')} />
-              New user
-              {adding && (
-                <span className="flex w-full gap-2 pl-6">
-                  <input className={`${inputClass} w-28`} placeholder="id, e.g. joe" value={newId} onChange={(e) => setNewId(e.target.value)} autoFocus />
-                  <input className={`${inputClass} flex-1`} placeholder="name" value={newName} onChange={(e) => setNewName(e.target.value)} />
-                </span>
-              )}
-            </label>
             <Button className="mt-2 w-full" loading={busy} disabled={!id} onClick={() => void signIn()}>
-              {id ? `Sign in as ${adding ? newName.trim() || id : (users.find((u) => u.id === id)?.name ?? id)}` : 'Sign in'}
+              {id ? `Sign in as ${users.find((u) => u.id === id)?.name ?? id}` : 'Sign in'}
             </Button>
           </div>
         )}

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { NoDeviceIcon } from './NoDeviceIcon';
+import { NO_DEVICE_LEGEND, noDeviceTip } from './explain';
 import type { EndResult, ResultDetail, ResultRow } from '../api/app';
 import { chColor } from './channels';
 import { replacedLive, waitingInConflict } from './results';
@@ -326,6 +328,11 @@ export function LineLegend() {
         </tbody>
       </table>
       <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">{LEGEND_WORDS.noHead}</p>
+      {/* A card whose end has no device now (taken off): its icon. */}
+      <p className="mt-2 flex items-center gap-2 text-[11px] text-gray-700 dark:text-gray-200">
+        <NoDeviceIcon title={noDeviceTip(true)} />
+        {NO_DEVICE_LEGEND}
+      </p>
     </>
   );
 }
@@ -361,7 +368,7 @@ export function LegendLink({ className = '' }: { className?: string }) {
           role="dialog"
           aria-label="What the lines mean"
           onClick={(ev) => ev.stopPropagation()}
-          className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[80vh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-gray-300 bg-white px-3 pt-3 pb-6 text-left font-normal text-gray-800 shadow-[0_-8px_24px_rgba(16,24,40,0.18)] dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+          className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[calc(var(--app-h,100dvh)*0.8)] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-gray-300 bg-white px-3 pt-3 pb-6 text-left font-normal text-gray-800 shadow-[0_-8px_24px_rgba(16,24,40,0.18)] dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
         >
           <div className="mb-2 flex items-center">
             <b className="text-sm">What the lines mean</b>

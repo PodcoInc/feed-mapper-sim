@@ -23,6 +23,7 @@ import { BlockedBox } from '../../app/Blocked';
 import { CableEndCard, CableLines, CandidateLines, ColumnTitle, EdgeBadge, fillPairs, linkedChannels, measureBoard } from '../../app/CableEndCard';
 import { goneKeyOfRow, LegendLink, type LineKey } from '../../app/lineStates';
 import { TailSheet } from '../../app/TailSheet';
+import { useSimHint } from '../../app/simHints';
 import { BackLink, dayTime } from '../../components/ui/rules';
 
 /**
@@ -137,6 +138,13 @@ export default function SitePage() {
   const ends = useMemo(() => board(siteRec, state?.cable_ends ?? [], state?.cable_ends_without_device ?? []), [siteRec, state]);
   // No state to draw (signed out, no server, not read yet): the page shows a box, not the board.
   const boxed = siteRec !== null && (!!d.blocked || (!state && d.conn.kind !== 'not_found'));
+  // The simulator's part of an empty site: where cable ends are laid out (the panel's, not the app's).
+  useSimHint(
+    'site-empty',
+    siteRec !== null && !boxed && ends.length === 0
+      ? { text: 'This site has no cable ends yet: lay them out in the site\'s workspace.', links: [{ label: 'Simulator → this site\'s workspace ↗', href: `/sites/${encodeURIComponent(site)}` }] }
+      : null,
+  );
   // Each tail's look on the board (its status, what is drawn, a note), and each head's reading.
   const rowOf = useMemo(() => new Map(results.map((r) => [r.cable_end.external_id, r])), [results]);
   const looks = useMemo(() => new Map(ends.filter((e) => e.side === 'tail').map((e) => [e.id, lookOf(e, rowOf.get(e.id))])), [ends, rowOf]);
@@ -174,6 +182,7 @@ export default function SitePage() {
         </div>
       </div>
     );
+
   return (
     <div className="mx-auto max-w-xl pb-40">
       <SiteHeader user={user} site={site} tab="map" badge={<ConnBadge conn={d.conn} blocked={d.blocked} />} refresh={results} banner={!boxed} />
@@ -203,7 +212,7 @@ export default function SitePage() {
         <BlockedBox user={user} loading={!d.blocked} />
       ) : ends.length === 0 ? (
         <p className="rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-gray-700">
-          This site has no cable ends yet: lay them out in the simulator&apos;s workspace.
+          This site has no cable ends yet.
         </p>
       ) : (
         <>
@@ -626,9 +635,9 @@ function ConnBadge({ conn, blocked }: { conn: Conn; blocked: Blocked }) {
 function ConnProblem({ conn, onReconnect }: { conn: Conn; onReconnect: () => void }) {
   if (conn.kind !== 'stopped') return null;
   const what: Record<string, string> = {
-    token_expired: 'The token expired. Get a new token, then reconnect.',
-    sim_no_token: 'This user has no token. Get one, then reconnect.',
-    user_mismatch: 'The token is for another user.',
+    token_expired: 'Signed out: sign in again.',
+    sim_no_token: 'Signed out: sign in again.',
+    user_mismatch: 'Signed in as another user: sign in again.',
   };
   return (
     <div className="mb-3">

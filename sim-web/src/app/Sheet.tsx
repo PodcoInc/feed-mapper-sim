@@ -12,7 +12,8 @@ export function Sheet({ title, extra, onClose, full, children }: { title: ReactN
       aria-label={typeof title === 'string' ? title : undefined}
       className={[
         'fixed inset-x-0 bottom-0 z-30 mx-auto flex w-full max-w-xl flex-col rounded-t-2xl border border-gray-200 bg-white shadow-[0_-8px_30px_rgba(0,0,0,0.12)] dark:border-gray-700 dark:bg-gray-900',
-        full ? 'top-[5vh]' : 'max-h-[86vh]',
+        // --app-h: the app's height (the phone frame's on a wide screen, else the window's).
+        full ? 'top-[calc(var(--app-h,100dvh)*0.05)]' : 'max-h-[calc(var(--app-h,100dvh)*0.86)]',
       ].join(' ')}
     >
       <div className="shrink-0 border-b border-gray-100 px-4 pt-2 pb-2 dark:border-gray-800">

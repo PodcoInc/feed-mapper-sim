@@ -3,7 +3,7 @@ import { phasesWord } from '../../app/explain';
 import { useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { endBox } from '../../app/cableEnd';
-import { EXPECTED, EXPECTED_ORDER, ExpectedChip, expectedDetail, expectedKey, expectedText, type ExpectedKey } from '../../app/expected';
+import { EXPECTED, EXPECTED_ORDER, ExpectedChip, expectedDetail, expectedKey, expectedText, type ExpectedKey } from './expected';
 import { STATUS, StatusIcon } from '../../app/StatusChip';
 import { chColor } from '../../app/channels';
 import type { Expected, Instance, ListedSource, SimDevice, Site, Slot, Terminal } from '../../api/types';

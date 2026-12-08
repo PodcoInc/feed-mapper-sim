@@ -3,12 +3,13 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { misplacedText, type Site, type SimDevice, type VerdictKind, type VerdictSummary } from '../../api/types';
 import { deviceStateLabel, runStateLabel } from '../../app/results';
-import { VERDICT } from '../../app/Verdicts';
+import { VERDICT } from './Verdicts';
 import { SIM_COLOR, SIM_COLOR_SOFT } from './SimScore';
-import { failureName, noDeviceShort } from '../../app/explain';
+import { failureName, noDeviceTip } from '../../app/explain';
+import { NoDeviceIcon } from '../../app/NoDeviceIcon';
 import { ConnLabel, ErrorBanner, runName, SideBadge, Spinner } from '../../components/ui';
 import type { ResultList } from '../../api/app';
-import { EXPECTED, EXPECTED_ORDER, ExpectedChip, expectedColor, expectedKey, type ExpectedKey } from '../../app/expected';
+import { EXPECTED, EXPECTED_ORDER, ExpectedChip, expectedColor, expectedKey, type ExpectedKey } from './expected';
 import { endKey, notInstalled } from '../../app/installed';
 import { StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
 import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
@@ -651,6 +652,8 @@ interface Differs {
   expected: ExpectedKey;
   portal: Status | null;
   why: string;
+  /** No device on it now (taken off): whether its result is kept, for the no-device icon; null: has one. */
+  noDevice: boolean | null;
 }
 
 /**
@@ -701,9 +704,9 @@ function compareTails(site: Site, r: ResultList): { total: number; same: number;
                   : st === 'untested'
                     ? 'not tested yet'
                     : 'differs from what the simulator expects';
-    // Known but with no device now (taken off): its result is still the portal's, and it says so.
-    const off = row?.cable_end.installed === false ? ` · ${noDeviceShort(row.status !== 'untested')}` : '';
-    differ.push({ tail: a.terminal, expected: expectedKey(a.expected), portal: row ? statusOfEnd(row.status, row.how, row.reason) : null, why: why + off });
+    // Known but with no device now (taken off): its result is still the portal's; the icon says so.
+    const noDevice = row?.cable_end.installed === false ? row.status !== 'untested' : null;
+    differ.push({ tail: a.terminal, expected: expectedKey(a.expected), portal: row ? statusOfEnd(row.status, row.how, row.reason) : null, why, noDevice });
   }
   differ.sort((x, y) => x.tail.localeCompare(y.tail, undefined, { numeric: true }));
   return { total: answers.length, same: answers.length - differ.length, differ };
@@ -732,6 +735,7 @@ function Differ({ site, d }: { site: string; d: { total: number; same: number; d
               <span className="flex items-center gap-1.5">
                 <SideBadge side="tail" />
                 <b className="text-gray-900 dark:text-white">{x.tail}</b>
+                {x.noDevice !== null && <NoDeviceIcon title={noDeviceTip(x.noDevice)} />}
               </span>
               <span className="flex flex-wrap items-center gap-1.5 text-gray-600 dark:text-gray-300">
                 expected <ExpectedChip k={x.expected} />→ on the portal {x.portal ? <StatusChip status={x.portal} /> : <b>none</b>}

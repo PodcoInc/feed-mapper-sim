@@ -488,6 +488,12 @@ export function phaseTag(phase: number | null | undefined, phases: number | null
   return phase && phases && phases > 1 ? `L${phase}` : null;
 }
 
+/** The no-device icon's words (a card whose end has no device now): its hover text, and its legend line. */
+export function noDeviceTip(hasResult: boolean): string {
+  return hasResult ? 'No device now · result kept' : 'No device now';
+}
+export const NO_DEVICE_LEGEND = 'No device on this cable end now: its result is kept; + Install puts a device back.';
+
 /**
  * Why one channel pair of a run is not the same line (✕ in the tail sheet), in a word or two: no
  * current or over range on either side (the run's own reading of the channel), else the size (head

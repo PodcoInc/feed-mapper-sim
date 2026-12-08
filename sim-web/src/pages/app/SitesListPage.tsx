@@ -8,6 +8,7 @@ import { toSettle, who } from '../../app/results';
 import { statusOfEnd, type Status } from '../../app/StatusChip';
 import { StatusSummary } from '../../app/StatusSummary';
 import { useAppUser } from '../../app/UserBar';
+import { useSimHint } from '../../app/simHints';
 import { Card, ErrorBanner, Spinner } from '../../components/ui';
 
 /** What the home shows of a site once its results are read (kept in sessionStorage, shown first next time). */
@@ -120,6 +121,7 @@ export default function SitesListPage() {
   const rank = (id: string) => (standing[id]?.running ? 0 : standing[id]?.toSettle ? 1 : 2);
   const shown = [...(sites ?? [])].sort((a, b) => rank(a.external_id) - rank(b.external_id));
 
+  useSimHint('no-sites', sites?.length === 0 ? { text: 'No sites yet: make one in the simulator.', links: [{ label: 'Simulator → Sites ↗', href: '/sites' }] } : null);
   return (
     <div className="mx-auto max-w-md space-y-4">
       <div>
@@ -129,11 +131,11 @@ export default function SitesListPage() {
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
       {devError != null && (
         <ErrorBanner>
-          {devError instanceof AppError && devError.status === 401 && devError.body.code === 'sim_no_token' ? (
+          {devError instanceof AppError && devError.status === 401 ? (
             <>
-              This user has no token. Get one in the simulator first.{' '}
-              <Link to={`/users/${encodeURIComponent(user)}`} className="font-semibold underline">
-                Open App users ›
+              Signed out: sign in again.{' '}
+              <Link to="/app" className="font-semibold underline">
+                Sign in ›
               </Link>
             </>
           ) : (
@@ -144,7 +146,7 @@ export default function SitesListPage() {
       {sites === null && !error && <Spinner />}
       {sites?.length === 0 && (
         <Card>
-          <p className="text-sm text-gray-500">No sites yet: create one in Simulator → Sites.</p>
+          <p className="text-sm text-gray-500">No sites yet.</p>
         </Card>
       )}
       <div className="space-y-2.5">

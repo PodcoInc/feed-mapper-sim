@@ -1,5 +1,6 @@
 import { ColTitle } from '../components/ui/rules';
-import { noDeviceWords, phaseTag } from './explain';
+import { noDeviceTip, phaseTag } from './explain';
+import { NoDeviceIcon } from './NoDeviceIcon';
 import { PhaseChip } from './PhaseChip';
 import type { CableEnd, DeviceView, Issue } from '../api/app';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
@@ -89,24 +90,18 @@ export function CableEndCard({
     // Not tested: grey fill and edge over its colours (the chip says so too), not faded.
     faded ? '!border-gray-300 !bg-gray-100 dark:!border-gray-600 dark:!bg-gray-800' : '',
   ].join(' ');
-  // Its device was taken off, its result stays: its own box and status, a dashed slot for the
-  // device, in words (no dimming), and "+ Install" still there (cable-end-persist).
+  // Its device was taken off, its result stays: its own box and status, the no-device icon by its
+  // name (its words on hover; the sheet explains), and "+ Install" still there (cable-end-persist).
   if (!end && kept)
     return (
       <Tag type={onClick ? 'button' : undefined} data-end={id} onClick={onClick} className={`${look} ${endBox(side)}`}>
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2.5 pt-1.5">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2.5 py-1.5">
           {side === 'head' ? <HeadIcon /> : <TailIcon />}
           <b className="shrink-0 text-sm">{name}</b>
+          <NoDeviceIcon title={noDeviceTip(true)} />
           <span className="ml-auto" />
           {gone ? <GoneChip k={gone} className="shrink-0 !px-1.5 !py-0 text-[10px]" /> : status && <StatusChip status={status} className="shrink-0 !px-1.5 !py-0 text-[10px]" />}
           <span className="shrink-0">{action}</span>
-        </div>
-        <div
-          title={noDeviceWords(name, kept.at).why}
-          className="mx-2.5 mt-1 mb-2 flex items-center gap-1.5 rounded-md border-[1.5px] border-dashed border-gray-300 px-2 py-0.5 text-[11px] text-gray-600 dark:border-gray-600 dark:text-gray-300"
-        >
-          <span aria-hidden className="size-2.5 rounded-sm border-[1.5px] border-gray-400" />
-          {noDeviceWords(name, null).short}
         </div>
       </Tag>
     );

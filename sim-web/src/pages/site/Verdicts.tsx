@@ -1,8 +1,8 @@
-import { SimCounts, SimScore } from '../pages/site/SimScore';
+import { SimCounts, SimScore } from './SimScore';
 import { useEffect, useState } from 'react';
-import { errorText, sim } from '../api/client';
-import type { EndVerdict, RunVerdict, VerdictKind } from '../api/types';
-import { Card, ErrorBanner, Spinner, type Tone } from '../components/ui';
+import { errorText, sim } from '../../api/client';
+import type { EndVerdict, RunVerdict, VerdictKind } from '../../api/types';
+import { Card, ErrorBanner, Spinner, type Tone } from '../../components/ui';
 import { ExpectedChip, expectedDetail, expectedKey } from './expected';
 
 export const VERDICTS: VerdictKind[] = ['wrong', 'missed', 'undecided', 'unexpected', 'correct', 'unknown'];

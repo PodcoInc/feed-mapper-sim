@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { AppError, type Assignment, type CtType, type DeviceListItem } from '../../api/app';
 import { errorText, sim } from '../../api/client';
 import type { SimDevice, Site, Terminal } from '../../api/types';
-import { lineOf } from '../../app/clamps';
 import { chColor } from '../../app/channels';
 import InstallList from './InstallList';
 import { OwnerTag } from '../../app/CableEndCard';
@@ -21,6 +20,7 @@ import { useSim } from '../../context/SimContext';
 import { SideBadge } from '../../components/ui/rules';
 import { draftView, isPhases, phasesWord, phaseSlots, sameDraft, tapPort, type InstallDraft, type Phases } from '../../app/explain';
 import { PhaseChip } from '../../app/PhaseChip';
+import { useSimHint } from '../../app/simHints';
 import { defaultSlots, effectiveSlots, pickSlot, sameSlots, wiringWords, type Slots } from '../../app/wiring';
 import { changeStep1, differing, fromSaved, NO_OWN, overRange, portModels, setPortModel, type Own } from '../../app/ctPorts';
 
@@ -368,6 +368,28 @@ function InstallSteps() {
   const notYours = owner ? `This is ${owner}'s tail: only ${owner} can change or watch it.` : null;
 
   useTokenRenewed(d.reconnect);
+  // The simulator's notes for these steps, in the SIMULATOR panel (a real app would not say them).
+  useSimHint(
+    'install-device',
+    term && !chosen
+      ? {
+          text: 'Devices are made in the simulator and approved in the portal; the app only picks one.',
+          links: [
+            { label: 'Make one: Simulator → Devices → + New device ↗', href: '/devices' },
+            ...(me?.portal_url ? [{ label: 'Approve one: Portal → Device approvals ↗', href: `${me.portal_url}/device-approvals` }] : []),
+          ],
+        }
+      : null,
+  );
+  useSimHint(
+    'install-wiring',
+    chosen && phases && phases > 1 && used.some(Boolean)
+      ? {
+          text: 'Wiring (simulator only): dragging a line to another phase changes how this simulated device is actually wired. A real app has no such drag: it lists L1, L2, L3 in order.',
+          links: [{ label: 'Clamps and wiring: Simulator → Devices ↗', href: '/devices' }],
+        }
+      : null,
+  );
   return (
     <Sheet
       title={term ? `${fresh || !assigned ? 'Install on' : 'Device on'} ${term.name || term.id}` : 'Install a device'}
@@ -422,7 +444,6 @@ function InstallSteps() {
           list={all ?? []}
           cableEnds={(d.state?.cable_ends ?? []).map((c) => ({ device_id: c.device_id, name: c.name }))}
           busy={busy}
-          portal={me?.portal_url}
           onPick={pick}
         />
       ) : (
@@ -529,7 +550,6 @@ function InstallSteps() {
                 {siteRec && (
                   <CtBinding
                     term={term}
-                    site={siteRec}
                     name={all?.find((x) => x.device_id === mac)?.name ?? simDev?.name ?? mac}
                     dev={simDev}
                     watch={watching ? <WatchTag state={watchState === 'paused' ? 'paused' : 'watching'} small /> : null}
@@ -544,7 +564,7 @@ function InstallSteps() {
                 )}
                 {phases && phases > 1 && used.some(Boolean) && (
                   <p className={['mt-2 text-xs', inOrder ? 'text-gray-500 dark:text-gray-400' : 'font-semibold text-warning-700 dark:text-warning-400'].join(' ')}>
-                    {inOrder ? 'Which phase each port is on: in order (simulator only; drag a line to another phase to wire it differently).' : `Wired out of order (simulator only): ${wiringWords(slots)}`}
+                    {inOrder ? 'Which phase each port is on: in order.' : `Wired out of order: ${wiringWords(slots)}`}
                   </p>
                 )}
                 {toast && <div className="mt-2 inline-block rounded-lg bg-gray-900 px-2.5 py-1 text-xs text-white dark:bg-gray-100 dark:text-gray-900">{toast}</div>}
@@ -747,7 +767,6 @@ function DevicePicker({
   list,
   cableEnds,
   busy,
-  portal,
   onPick,
 }: {
   site: string;
@@ -756,7 +775,6 @@ function DevicePicker({
   list: DeviceListItem[];
   cableEnds: { device_id: string; name: string }[];
   busy: boolean;
-  portal?: string;
   onPick: (mac: string) => void;
 }) {
   const [q, setQ] = useState('');
@@ -820,32 +838,19 @@ function DevicePicker({
   return (
     <Card header={<span className="font-medium">Choose the device</span>}>
       <p className="-mt-1 mb-2 text-xs text-gray-500 dark:text-gray-400">
-        The one you are putting on {term.name || term.id}. In the field the app scans its QR code.
+        The one you are putting on {term.name || term.id}. Scan its QR code, or pick it from the list.
       </p>
       <input className={`${inputClass} mb-1 w-full`} placeholder="Search name or MAC" value={q} onChange={(e) => setQ(e.target.value)} />
       <Group title={`Free · ${free.length}`}>{free.length ? (
           free.map(card)
         ) : (
-          // Devices are made in the simulator, not in the app: the app only chooses one.
+          // Devices are made and approved elsewhere (the simulator panel says where): the app only picks one.
           <p className="col-span-2 text-sm text-gray-500 dark:text-gray-400">
-            No free device: add one in{' '}
-            <a href="/devices" target="_blank" rel="noreferrer" className="font-medium text-brand-600 hover:underline dark:text-brand-400">
-              Simulator → Devices ↗
-            </a>
-            , or approve one waiting.
+            No free device: every device here is on a cable end or waiting for approval. Ask your admin to add or approve one, then come back.
           </p>
         )}</Group>
       {waiting.length > 0 && (
-        <Group
-          title="Waiting for approval"
-          extra={
-            portal && (
-              <a href={`${portal}/device-approvals`} target="_blank" rel="noreferrer" className="text-brand-600 normal-case hover:underline dark:text-brand-400">
-                approve in the portal ↗
-              </a>
-            )
-          }
-        >
+        <Group title={`Waiting for approval · ${waiting.length}`}>
           {waiting.map(card)}
         </Group>
       )}
@@ -887,7 +892,7 @@ function Group({ title, extra, folded, children }: { title: string; extra?: Reac
           {title}
         </button>
       )}
-      {shown && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{children}</div>}
+      {shown && <div className="grid grid-cols-2 gap-2">{children}</div>}
     </>
   );
 }
@@ -1026,7 +1031,6 @@ function CheckLine({ ports, amps, state, models, cts }: { ports: boolean[]; amps
  */
 function CtBinding({
   term,
-  site,
   name,
   dev,
   watch,
@@ -1044,7 +1048,6 @@ function CtBinding({
   onPick: (i: number, slot: number) => void;
   /** The cable end's phases: one conductor row each (L1…); null: as the terminal has channels. */
   phases: Phases | null;
-  site: Site;
   name: string;
   dev?: SimDevice;
   /** Shown by the device's name while its current is watched. */
@@ -1085,7 +1088,6 @@ function CtBinding({
   /** The conductor port i's CT goes on: as wired here (in order unless picked, simulator only). */
   const at = (i: number): number | null => (ports[i] && slots[i] > 0 ? slots[i] - 1 : null);
 
-  const lineName = (k: number) => (k < term.channels ? lineOf([site], { site: site.external_id, terminal: term.id, slot: k + 1 })?.name : undefined);
   const n = phases ?? term.channels;
   const labels = phaseSlots(n);
   const last = ports.filter(Boolean).length === 1;
@@ -1169,7 +1171,7 @@ function CtBinding({
                 <span
                   {...(grabbable ? dragHandlers : {})}
                   onPointerDown={grabbable ? grab(i) : undefined}
-                  title={grabbable ? 'Drag to another phase (simulator only)' : undefined}
+                  title={grabbable ? 'Drag to another phase' : undefined}
                   className={['absolute top-1/2 -right-[25px] z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center', grabbable ? 'cursor-grab touch-none' : 'pointer-events-none'].join(' ')}
                 >
                   <span className={`h-3 w-3 rounded-full border-2 bg-white dark:bg-gray-900 ${PORT_OFF}`} style={on ? { borderColor: col } : undefined} />
@@ -1190,7 +1192,6 @@ function CtBinding({
           </div>
           <div className="flex flex-col gap-1.5 p-1.5">
             {labels.map((label, k) => {
-              const ln = lineName(k);
               // A phase without a CT on it: dashed, saying so.
               const owner = [0, 1, 2].find((i) => ports[i] && at(i) === k);
               const bare = owner === undefined;
@@ -1202,7 +1203,7 @@ function CtBinding({
                   data-k={k}
                   {...(grabbable ? dragHandlers : {})}
                   onPointerDown={grabbable ? grab(owner!) : undefined}
-                  title={grabbable ? 'Drag to another phase (simulator only)' : undefined}
+                  title={grabbable ? 'Drag to another phase' : undefined}
                   className={[
                     'flex h-9 items-center gap-1.5 border pr-1.5 pl-7',
                     head ? 'rounded-md' : 'rounded-xl',
@@ -1210,14 +1211,13 @@ function CtBinding({
                     drag && drag.over === k ? 'ring-2 ring-brand-500' : '',
                     bare
                       ? 'border-dashed border-warning-400 bg-warning-50 dark:border-warning-500/60 dark:bg-warning-500/10'
-                      : ln
-                        ? 'border-gray-300 dark:border-gray-600'
-                        : 'border-dashed border-gray-300 dark:border-gray-600',
+                      : 'border-gray-300 dark:border-gray-600',
                   ].join(' ')}
                 >
                   <span className="w-4 font-mono text-gray-500">{label}</span>
                   <span className="truncate">
-                    {bare ? <span className="text-warning-700 dark:text-warning-400">needs a CT</span> : (ln ?? <span className="text-gray-400">nothing on it</span>)}
+                    {/* The app knows the phase and the port on it, not the simulator's line names. */}
+                    {bare ? <span className="text-warning-700 dark:text-warning-400">needs a CT</span> : <span style={{ color: chColor(owner + 1) }}>ch{owner + 1}</span>}
                   </span>
                 </div>
               );

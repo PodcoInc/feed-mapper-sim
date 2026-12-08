@@ -1,12 +1,12 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui';
 import { useSite } from './SiteLayout';
-import { renewToken } from './UserBar';
 
 const WORDS = {
   signed_out: {
     title: 'Signed out',
-    text: 'Your token has expired or there is none: get a new token to go on. What is on screen may be out of date.',
+    text: 'Your sign-in has ended: sign in again to go on. What is on screen may be out of date.',
     look: 'border-error-300 bg-error-50 text-error-800 dark:border-error-500/40 dark:bg-error-500/15 dark:text-error-200',
   },
   unreachable: {
@@ -16,20 +16,21 @@ const WORDS = {
   },
 } as const;
 
-/** What to do about it: a new token, or try now. */
-function Act({ user, kind }: { user: string; kind: 'signed_out' | 'unreachable' }) {
+/** What to do about it: sign in again (the app's sign-in screen; a new token is the simulator panel's), or try now. */
+function Act({ kind }: { kind: 'signed_out' | 'unreachable' }) {
   const d = useSite();
+  const nav = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const act = async () => {
     setBusy(true);
     setError(null);
     try {
-      if (kind === 'signed_out') await renewToken(user);
+      if (kind === 'signed_out') nav('/app');
       else d.reconnect();
     } catch {
       // The code and address stay out of it: say what to do.
-      setError(kind === 'signed_out' ? 'Could not get a new token: the server did not answer. Try again in a moment.' : 'Still no answer: trying again.');
+      setError('Still no answer: trying again.');
     } finally {
       setBusy(false);
     }
@@ -37,7 +38,7 @@ function Act({ user, kind }: { user: string; kind: 'signed_out' | 'unreachable' 
   return (
     <>
       <Button size="sm" variant={kind === 'signed_out' ? 'primary' : 'neutral'} loading={busy} onClick={() => void act()}>
-        {kind === 'signed_out' ? 'Get a new token' : 'Try now'}
+        {kind === 'signed_out' ? 'Sign in' : 'Try now'}
       </Button>
       {error && <p className="mt-1 text-xs break-words">{error}</p>}
     </>
@@ -48,7 +49,7 @@ function Act({ user, kind }: { user: string; kind: 'signed_out' | 'unreachable' 
  * The banner on every site page while the app cannot show the site as it is now (signed out, or
  * the server cannot be reached): what happened and what to do, above whatever is still on screen.
  */
-export function BlockedBanner({ user }: { user: string }) {
+export function BlockedBanner(_: { user?: string } = {}) {
   const { blocked } = useSite();
   if (!blocked) return null;
   const w = WORDS[blocked];
@@ -58,7 +59,7 @@ export function BlockedBanner({ user }: { user: string }) {
         <b>{w.title}</b>
         <span className="block text-xs">{w.text}</span>
       </div>
-      <Act user={user} kind={blocked} />
+      <Act kind={blocked} />
     </div>
   );
 }
@@ -67,7 +68,7 @@ export function BlockedBanner({ user }: { user: string }) {
  * In place of the site's board or device list when there is no state to show: nothing is drawn that
  * would look like real state ("0 installed", every device free). `loading`: not read yet.
  */
-export function BlockedBox({ user, loading }: { user: string; loading?: boolean }) {
+export function BlockedBox({ loading }: { user?: string; loading?: boolean }) {
   const { blocked } = useSite();
   if (!blocked)
     return loading ? <p className="rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">Reading the site…</p> : null;
@@ -75,8 +76,8 @@ export function BlockedBox({ user, loading }: { user: string; loading?: boolean 
   return (
     <div className={`rounded-xl border p-5 text-center text-sm ${w.look}`}>
       <b className="block text-base">{w.title}</b>
-      <p className="mt-1 mb-3">{blocked === 'signed_out' ? 'Get a new token to see this site and install or run.' : 'The site is shown again as soon as the server answers.'}</p>
-      <Act user={user} kind={blocked} />
+      <p className="mt-1 mb-3">{blocked === 'signed_out' ? 'Sign in again to see this site and install or run.' : 'The site is shown again as soon as the server answers.'}</p>
+      <Act kind={blocked} />
     </div>
   );
 }
