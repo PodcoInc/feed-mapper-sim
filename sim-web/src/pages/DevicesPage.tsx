@@ -315,13 +315,18 @@ function Battery({ pct }: { pct: number }) {
 
 function NewDevice({ taken, onCancel, onCreated, onError }: { taken: Set<string>; onCancel: () => void; onCreated: (mac: string) => void; onError: (e: string | null) => void }) {
   const { putDevice } = useSim();
-  const [mac, setMac] = useState('');
+  // A new MAC at once, shown in the field: Create uses exactly it. ↻ makes another; one typed or
+  // pasted is used as it is (a taken one comes back as the server's error). Cleared, a new one is
+  // put back when the field is left, or on Create.
+  const [mac, setMac] = useState(() => newMac(taken));
   const [busy, setBusy] = useState(false);
   const create = async () => {
+    const use = mac.trim() || newMac(taken);
+    setMac(use);
     setBusy(true);
     onError(null);
     try {
-      const d = await sim.createDevice({ mac: mac.trim() || newMac(taken) });
+      const d = await sim.createDevice({ mac: use });
       putDevice(d);
       onCreated(d.mac);
     } catch (e) {
@@ -344,7 +349,24 @@ function NewDevice({ taken, onCancel, onCreated, onError }: { taken: Set<string>
       >
         <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
           MAC
-          <input className={`${inputClass} w-52 font-mono`} placeholder="A new one if left empty" value={mac} onChange={(e) => setMac(e.target.value)} />
+          <span className="flex items-center gap-1.5">
+            <input
+              className={`${inputClass} w-52 font-mono`}
+              value={mac}
+              onChange={(e) => setMac(e.target.value)}
+              onBlur={() => !mac.trim() && setMac(newMac(taken))}
+              aria-label="MAC"
+            />
+            <button
+              type="button"
+              onClick={() => setMac(newMac(taken))}
+              title="A new MAC"
+              aria-label="A new MAC"
+              className="grid shrink-0 cursor-pointer place-items-center self-stretch rounded-lg border px-2.5 border-gray-300 bg-white text-base text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+            >
+              ↻
+            </button>
+          </span>
         </label>
         <Button type="submit" loading={busy}>
           Create
