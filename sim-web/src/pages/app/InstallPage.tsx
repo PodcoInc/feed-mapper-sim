@@ -19,6 +19,8 @@ import { useConfirm } from '../../components/ui/Confirm';
 import { WatchTag } from '../../app/WatchTag';
 import { useSim } from '../../context/SimContext';
 import { SideBadge } from '../../components/ui/rules';
+import { draftView, isPhases, phasesWord, phaseSlots, sameDraft, tapPort, type InstallDraft, type Phases } from '../../app/explain';
+import { PhaseChip } from '../../app/PhaseChip';
 
 const CT_KEY = 'feed_mapper_sim_last_ct';
 
@@ -100,6 +102,11 @@ function InstallSteps() {
   const [busy, setBusy] = useState(false);
   // Each tap saves at once: "Saved" says so until the next change.
   const [saved, setSaved] = useState(false);
+  // What is saved on the server for this device (ports, CT, phases): the page's draft differs from it
+  // until Save. Nothing is saved on a tap any more: a cable end is saved whole, a CT on each phase.
+  const [savedAs, setSavedAs] = useState<InstallDraft | null>(null);
+  // Phases chosen by the user when neither the site nor the server knows them.
+  const [picked, setPicked] = useState<Phases | null>(null);
 
   useEffect(() => {
     // Again when the server answers again (it may have failed while it did not).
@@ -138,15 +145,25 @@ function InstallSteps() {
         setPorts([1, 2, 3].map((n) => ce.channels.some((x) => x.channel === n)));
         if (ce.channels[0]?.ct) setCt(ce.channels[0].ct);
         setAssigned(res);
+        setSavedAs({ name: ce.name, phases: isPhases(ce.phases) ? ce.phases : null, ports: ce.channels.map((x) => x.channel), ct: ce.channels[0]?.ct ?? '' });
       })
       .catch((e) => setError(appErrorNode(e)));
     // Once, for the device in the address.
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const term: Terminal | undefined = siteRec?.terminals.find((t) => t.id === endId);
-  // The ports whose CT is on this cable end: the first ones on, as many as it has conductors (an
-  // assignment with more, made before, leaves the rest on nothing: they count as not used).
-  const used = ports.map((on, i) => on && ports.slice(0, i).filter(Boolean).length < (term?.channels ?? 3));
+  // The cable end's phases. The partner's record wins: the sim terminal's (its override, else the
+  // phases of the source it is wired to) over the server's, which may be a backfill by channel count
+  // (E2E-30 T-19: the server says 1, the line it is on is 3-phase, so 3, 1 of 3, Save grey). Neither
+  // known: the user picks.
+  const serverPhases = assigned?.assignment?.cable_ends.find((c) => c.external_id === term?.id)?.phases;
+  const fromSite = isPhases(term?.phases);
+  const phases: Phases | null = fromSite ? term!.phases! : isPhases(serverPhases) ? serverPhases : picked;
+  // The ports whose CT is on this cable end: the first ones on, as many as it has phases.
+  const used = ports.map((on, i) => on && ports.slice(0, i).filter(Boolean).length < (phases ?? 3));
+  const draft: InstallDraft = { name: term?.name || term?.id || '', phases, ports: used.flatMap((on, i) => (on ? [i + 1] : [])), ct };
+  const view = draftView(draft);
+  const dirty = !savedAs || !sameDraft(savedAs, draft);
   // The site's other cable ends without a device: how many are left, and the next to install (one
   // on the same side first, in the board's order).
   const free = (siteRec?.terminals ?? [])
@@ -154,11 +171,15 @@ function InstallSteps() {
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   const nextEnd = free.find((t) => t.side === term?.side) ?? free[0];
 
-  /** Assigns the device to the cable end with these ports and CT (PUT). */
-  const assign = async (m: string, p: boolean[], model: string) => {
-    if (!term || !model) return;
-    const channels = p.flatMap((on, i) => (on ? [{ channel: i + 1, ct: model }] : []));
-    if (channels.length === 0) return;
+  /**
+   * Saves the device on its one cable end (PUT): a CT on each phase, and the phases (always sent, also
+   * when saving again). Only when the draft can be saved; a refusal keeps the draft.
+   */
+  const save = async () => {
+    if (!term || !phases || !view.canSave) return;
+    const m = mac;
+    const model = ct;
+    const channels = draft.ports.map((n) => ({ channel: n, ct: model }));
     setBusy(true);
     setError(null);
     setSaved(false);
@@ -166,10 +187,11 @@ function InstallSteps() {
       const a = await d.api.assign(m, {
         domain: { external_id: site, name: siteRec?.name ?? site },
         side: term.side,
-        cable_ends: [{ external_id: term.id, name: term.name || term.id, channels }],
+        cable_ends: [{ external_id: term.id, name: term.name || term.id, phases, channels }],
       });
       if (!assigned) setFresh(true);
       setAssigned(a);
+      setSavedAs(draft);
       setSaved(true);
       // The site as it is now: the device is on it (Step 3 sees it online, Map shows it).
       void d.reload();
@@ -187,23 +209,18 @@ function InstallSteps() {
     }
   };
 
-  /** The device chosen: nothing is assigned until a port is tapped. */
+  /** The device chosen: a port ticked for each phase (ch1 on L1…), saved only with Save. */
   const pick = (m: string) => {
     setMac(m);
-    setPorts([false, false, false]);
+    setPorts([0, 1, 2].map((i) => i < (phases ?? 0)));
   };
-  // A port on or off. The CTs on go onto the conductors in channel order (the first on L1…), so
-  // no more than the cable end has; with one conductor, another port moves the CT there.
+  // A port on or off, in the draft. The CTs on go onto the phases in channel order (the first on
+  // L1…), no more than it has; with one phase, another port moves the CT there.
   const toggle = (i: number) => {
-    const n = term?.channels ?? 1;
-    const count = used.filter(Boolean).length;
-    let p = used.map((on, k) => (k === i ? !on : on));
-    if (!used[i] && count >= n) {
-      if (n !== 1) return;
-      p = [0, 1, 2].map((k) => k === i);
-    }
-    setPorts(p);
-    void assign(mac, p, ct);
+    let next = tapPort(draft, i + 1);
+    if (next === draft && phases === 1 && !draft.ports.includes(i + 1)) next = { ...draft, ports: [i + 1] };
+    setPorts([1, 2, 3].map((n) => next.ports.includes(n)));
+    setSaved(false);
   };
   /** Takes the device off again (if it was assigned): its watch stops with it (`released`). */
   const takeOff = async (andThen: () => void) => {
@@ -252,7 +269,19 @@ function InstallSteps() {
 
   useTokenRenewed(d.reconnect);
   return (
-    <Sheet title={term ? `${fresh || !assigned ? 'Install on' : 'Device on'} ${term.name || term.id}` : 'Install a device'} onClose={() => navigate(back)} full>
+    <Sheet
+      title={term ? `${fresh || !assigned ? 'Install on' : 'Device on'} ${term.name || term.id}` : 'Install a device'}
+      extra={
+        term && phases ? (
+          <span className="flex items-center gap-1.5">
+            <PhaseChip phases={phases} className="!text-xs" />
+            {fromSite && <span className="text-[11px] text-gray-500 dark:text-gray-400">🔒 from the site&apos;s records</span>}
+          </span>
+        ) : undefined
+      }
+      onClose={() => navigate(back)}
+      full
+    >
     <div className="space-y-3">
       <div className="flex items-center gap-2.5">
         <div>
@@ -356,12 +385,12 @@ function InstallSteps() {
                             }).then((ok) => {
                               if (!ok) return;
                               setCt(c.model);
-                              void assign(mac, used, c.model);
+                              setSaved(false);
                             });
                             return;
                           }
                           setCt(c.model);
-                          if (used.some(Boolean)) void assign(mac, used, c.model);
+                          setSaved(false);
                         }}
                         className={[
                           'cursor-pointer rounded-xl border-[1.5px] px-2.5 py-1.5 text-[13px] whitespace-nowrap disabled:cursor-default',
@@ -380,7 +409,7 @@ function InstallSteps() {
                 </div>
               </Step>
 
-              <Step n={2} title="Clamp the CTs" status={saved && !busy ? '✓ Saved' : undefined} hint={watching ? 'stop watching to change it' : ct ? 'tap a port to put its CT on the cable' : 'choose the CT model first'}>
+              <Step n={2} title="Clamp a CT on each phase" status={saved && !busy && !dirty ? '✓ Saved' : undefined} hint={watching ? 'stop watching to change it' : ct ? 'tap a port to put its CT on the cable' : 'choose the CT model first'}>
                 {siteRec && (
                   <CtBinding
                     term={term}
@@ -390,11 +419,15 @@ function InstallSteps() {
                     watch={watching ? <WatchTag state={watchState === 'paused' ? 'paused' : 'watching'} small /> : null}
                     ports={used}
                     amps={last}
+                    phases={phases}
                     busy={busy || !ct || watching}
                     onToggle={toggle}
                   />
                 )}
-                <ClampWords ports={used} need={term.channels} />
+                {!phases && <PhasePicker name={term.name || term.id} onPick={(n) => (setPicked(n), setPorts([0, 1, 2].map((i) => i < n)))} />}
+                {phases && view.words && ct && (
+                  <div className="mt-2 rounded-xl bg-warning-50 px-3 py-2 text-sm font-medium text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">{view.words}</div>
+                )}
               </Step>
 
               <Step n={3} title="Check the current" hint={watching ? undefined : assigned ? 'no CT or no load reads 0 A' : 'clamp a CT first'}>
@@ -414,9 +447,16 @@ function InstallSteps() {
               <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
                 {/* The main action on the right, as on every bar; closing is the sheet's ×. */}
                 <div className="mx-auto flex max-w-xl flex-row-reverse gap-2">
-                  <Button className="flex-1 py-2.5 text-base" disabled={busy || !assigned} onClick={done}>
-                    {onList && nextEnd ? `Done, next: ${nextEnd.name || nextEnd.id} ›` : 'Done'}
-                  </Button>
+                  {/* Not saved, or changed since: Save (grey until a CT is on each phase); else Done. */}
+                  {!assigned || dirty ? (
+                    <Button className="flex-1 py-2.5 text-base" disabled={busy || !view.canSave} loading={busy} onClick={() => void save()}>
+                      {view.canSave || !phases ? 'Save' : `Save · ${draft.ports.length} of ${phases} phases`}
+                    </Button>
+                  ) : (
+                    <Button className="flex-1 py-2.5 text-base" disabled={busy} onClick={done}>
+                      {onList && nextEnd ? `Done, next: ${nextEnd.name || nextEnd.id} ›` : 'Done'}
+                    </Button>
+                  )}
                   {changeable && !assigned ? null : (
                     <Button
                       variant="secondary"
@@ -743,22 +783,19 @@ function CurrentCheck({
 }
 
 /** Which ports have their CT on the cable, in words: "ch1 clamped ✓", and how many are still to clamp. */
-function ClampWords({ ports, need }: { ports: boolean[]; need: number }) {
-  const on = ports.flatMap((x, i) => (x ? [i + 1] : []));
-  const left = Math.max(0, need - on.length);
-  if (on.length === 0) return null;
+/** When neither the site nor the server knows a cable end's phases: the user picks (1, split, 3). */
+function PhasePicker({ name, onPick }: { name: string; onPick: (n: Phases) => void }) {
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
-      {on.map((n) => (
-        <span key={n} className="rounded-full bg-success-50 px-2 py-0.5 font-medium text-success-700 dark:bg-success-500/15 dark:text-success-400">
-          ch{n} clamped ✓
-        </span>
-      ))}
-      {left > 0 && (
-        <span className="rounded-full border border-dashed border-gray-400 px-2 py-0.5 text-gray-700 dark:text-gray-200">
-          {left} more to clamp
-        </span>
-      )}
+    <div className="mt-2 rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
+      <div className="text-sm font-semibold">How many phases does {name} have?</div>
+      <div className="text-xs text-gray-500 dark:text-gray-400">Check the cable or the panel label. The ports to clamp follow it.</div>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {([1, 2, 3] as const).map((n) => (
+          <button key={n} type="button" onClick={() => onPick(n)} className="cursor-pointer rounded-xl border-[1.5px] border-gray-300 px-2.5 py-1.5 text-[13px] font-semibold hover:border-brand-400 dark:border-gray-600">
+            {phasesWord(n)}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -803,10 +840,13 @@ function CtBinding({
   watch,
   ports,
   amps,
+  phases,
   busy,
   onToggle,
 }: {
   term: Terminal;
+  /** The cable end's phases: one conductor row each (L1…); null: as the terminal has channels. */
+  phases: Phases | null;
   site: Site;
   name: string;
   dev?: SimDevice;
@@ -848,7 +888,9 @@ function CtBinding({
   /** The conductor port i's CT goes on, as the app assigned it: the used ports in order, L1 up. */
   const at = (i: number): number | null => (ports[i] ? ports.slice(0, i).filter(Boolean).length : null);
 
-  const lineName = (k: number) => lineOf([site], { site: site.external_id, terminal: term.id, slot: k + 1 })?.name;
+  const lineName = (k: number) => (k < term.channels ? lineOf([site], { site: site.external_id, terminal: term.id, slot: k + 1 })?.name : undefined);
+  const n = phases ?? term.channels;
+  const labels = phaseSlots(n);
   const last = ports.filter(Boolean).length === 1;
   const head = term.side === 'head';
   return (
@@ -862,7 +904,7 @@ function CtBinding({
           {watch && <div className="-mt-0.5 mb-1">{watch}</div>}
           {[0, 1, 2].map((i) => {
             const on = ports[i];
-            const full = !on && ports.filter(Boolean).length >= term.channels && term.channels > 1;
+            const full = !on && ports.filter(Boolean).length >= n && n > 1;
             const a = amps?.[i];
             const col = chColor(i + 1);
             return (
@@ -873,12 +915,12 @@ function CtBinding({
                 disabled={busy || full || (on && last)}
                 title={
                   full
-                    ? `${term.name || term.id} has ${term.channels} conductors: take a CT off first`
+                    ? `${term.name || term.id} is ${phasesWord(n)!.toLowerCase()}: take a CT off first`
                     : on && last
                       ? 'At least one CT'
                       : on
                         ? 'Take this CT off the cable'
-                        : term.channels === 1 && ports.some(Boolean)
+                        : n === 1 && ports.some(Boolean)
                           ? 'Move the CT to this port'
                           : 'Put a CT on the cable'
                 }
@@ -905,12 +947,14 @@ function CtBinding({
             {head ? <HeadIcon /> : <TailIcon />}
             <b className="truncate text-[13px]">{term.id}</b>
             <span className="ml-auto shrink-0 text-[11px] text-gray-500">
-              {term.side} · {term.channels} ch
+              {term.side} · {phasesWord(n)}
             </span>
           </div>
           <div className="flex flex-col gap-1.5 p-1.5">
-            {Array.from({ length: term.channels }, (_, k) => {
+            {labels.map((label, k) => {
               const ln = lineName(k);
+              // A phase without a CT on it: dashed, saying so.
+              const bare = !ports.some((on, i) => on && at(i) === k);
               return (
                 <div
                   key={k}
@@ -918,11 +962,17 @@ function CtBinding({
                   className={[
                     'flex h-9 items-center gap-1.5 border pr-1.5 pl-7',
                     head ? 'rounded-md' : 'rounded-xl',
-                    ln ? 'border-gray-300 dark:border-gray-600' : 'border-dashed border-gray-300 dark:border-gray-600',
+                    bare
+                      ? 'border-dashed border-warning-400 bg-warning-50 dark:border-warning-500/60 dark:bg-warning-500/10'
+                      : ln
+                        ? 'border-gray-300 dark:border-gray-600'
+                        : 'border-dashed border-gray-300 dark:border-gray-600',
                   ].join(' ')}
                 >
-                  <span className="w-4 font-mono text-gray-500">L{k + 1}</span>
-                  <span className="truncate">{ln ?? <span className="text-gray-400">nothing on it</span>}</span>
+                  <span className="w-4 font-mono text-gray-500">{label}</span>
+                  <span className="truncate">
+                    {bare ? <span className="text-warning-700 dark:text-warning-400">needs a CT</span> : (ln ?? <span className="text-gray-400">nothing on it</span>)}
+                  </span>
                 </div>
               );
             })}

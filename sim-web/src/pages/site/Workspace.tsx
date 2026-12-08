@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { phasesWord } from '../../app/explain';
 import { useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { endBox } from '../../app/cableEnd';
@@ -1024,6 +1025,13 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   );
 }
 
+/** A terminal's phases and channels in a few words: "3-phase", or "3-phase · 1 ch" when they differ. */
+function termNote(t: Terminal): string {
+  const w = phasesWord(t.phases);
+  if (!w) return `${t.channels} ch`;
+  return t.phases === t.channels ? w : `${w} · ${t.channels} ch`;
+}
+
 /** One slot per channel, kept when channels change. */
 function fit(t: Terminal): Terminal {
   const slots = [...t.slots];
@@ -1192,7 +1200,7 @@ function FindBox({ ws, onPick }: { ws: WS; onPick: (kind: 'terminal' | 'instance
     ? [
         ...ws.terminals
           .filter((t) => t.id.toLowerCase().includes(needle) || t.name.toLowerCase().includes(needle))
-          .map((t) => ({ kind: 'terminal' as const, id: t.id, text: t.name === t.id ? t.id : `${t.id} · ${t.name}`, note: `${t.side} · ${t.channels} ch` })),
+          .map((t) => ({ kind: 'terminal' as const, id: t.id, text: t.name === t.id ? t.id : `${t.id} · ${t.name}`, note: `${t.side} · ${termNote(t)}` })),
         ...ws.instances.filter((i) => label(i).toLowerCase().includes(needle)).map((i) => ({ kind: 'instance' as const, id: i.id, text: label(i), note: 'line', color: i.color })),
       ]
         // Exact names first, then shorter ones (CB-3 before CB-30).
@@ -1530,7 +1538,7 @@ function TerminalNode({
           </button>
         ) : (
           <span className="ml-auto shrink-0 text-[11px] text-gray-500">
-            {t.channels} ch
+            {termNote(t)}
           </span>
         )}
       </div>
@@ -1767,6 +1775,23 @@ function TerminalEditor({
               onClick={() => onChange({ channels: n })}
             >
               {n}
+            </button>
+          ))}
+        </span>
+      </div>
+      {/* Its phases: from the source its first slot is wired to (Auto), or set by hand (a single-phase
+          tap off a 3-phase line = 1). The app installs by it; the server's own count may differ. */}
+      <div className="flex items-center gap-2 text-xs">
+        Phases
+        <span className="inline-flex overflow-hidden rounded-lg border border-gray-300 dark:border-gray-700">
+          {([undefined, 1, 2, 3] as const).map((n) => (
+            <button
+              key={n ?? 'auto'}
+              type="button"
+              className={['px-3 py-1', t.phases_override === n ? 'bg-brand-500 text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800'].join(' ')}
+              onClick={() => onChange({ phases_override: n })}
+            >
+              {n ?? `Auto${!t.phases_override && t.phases ? ` (${t.phases})` : ''}`}
             </button>
           ))}
         </span>

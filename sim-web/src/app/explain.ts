@@ -180,15 +180,15 @@ export function readingReason(reason: string | null | undefined, minAmps?: numbe
 }
 
 /**
- * No head (or tail) with the same number of channels: the run compares only ends of the same count,
+ * No head (or tail) with the same number of phases: the run compares only ends of the same count,
  * so none was compared (the engine's "no end with the same channel count", lines audit P7).
  */
-export function noSameCount(other: 'head' | 'tail', channels?: number): Explained {
-  const n = channels ? ` (this one has ${channels} channel${channels === 1 ? '' : 's'})` : '';
+export function noSameCount(other: 'head' | 'tail', phases?: number): Explained {
+  const w = phasesWord(phases);
   return {
-    title: `No ${other} with the same number of channels${n}`,
-    why: `A run compares only ends with the same number of channels, so none was compared.`,
-    next: `Check the channels set for it and for its ${other} on the install page, ${RUN_AGAIN}`,
+    title: `No ${other} with the same number of phases${w ? ` (this one is ${w.toLowerCase()})` : ''}`,
+    why: `A run compares only ends with the same number of phases, so none was compared.`,
+    next: `Check that its ${other} is installed with a CT on each phase, ${RUN_AGAIN}`,
   };
 }
 
@@ -373,6 +373,74 @@ export function sizeMismatchOf(v: unknown): SizeMismatch | null {
   }
   if (!heads.length) return null;
   return { heads, more: Math.max(0, Math.round(num(d.more) ?? 0)), ratioMax: num(d.ratio_max) ?? 1.5, softAbove: num(d.soft_above) ?? 4 };
+}
+
+/**
+ * Cable-end phases (2026-12-08): every cable end has 1, 2 (North American split-phase) or 3 phases,
+ * and a CT on each. Unknown (null: an old end never bound nor run) shows nothing.
+ */
+export type Phases = 1 | 2 | 3;
+
+export const isPhases = (n: unknown): n is Phases => n === 1 || n === 2 || n === 3;
+
+/** "1-phase", "Split-phase", "3-phase"; null when not known. */
+export function phasesWord(n: number | null | undefined): string | null {
+  return n === 1 ? '1-phase' : n === 2 ? 'Split-phase' : n === 3 ? '3-phase' : null;
+}
+
+/** The slots a cable end's CTs go on: L1, L1–L2 (split-phase), L1–L3. */
+export function phaseSlots(n: Phases): string[] {
+  return ['L1', 'L2', 'L3'].slice(0, n);
+}
+
+/** How far the CTs are: "T-19 is 3-phase: you clamped 1 of 3. Clamp a CT on L2 and L3."; null when done. */
+export function clampedWords(name: string, phases: Phases, clamped: number): string | null {
+  if (clamped >= phases) return null;
+  const left = phaseSlots(phases).slice(clamped);
+  return `${name} is ${phasesWord(phases)!.toLowerCase()}: you clamped ${clamped} of ${phases}. Clamp a CT on ${list(left)}.`;
+}
+
+/** The one cable end a device clamps, as the install edits it: its device ports (channels) with a CT, in order L1…. */
+export interface InstallDraft {
+  name: string;
+  /** The partner's record (the sim terminal) first, else the server's; null: not known (the user picks). */
+  phases: Phases | null;
+  ports: number[];
+  /** The CT model, the same for every port. */
+  ct: string;
+}
+
+export interface DraftView {
+  canSave: boolean;
+  /** Why not, in words; null when it can be saved. */
+  words: string | null;
+  /** Its slots: L1… each with its port, or null (needs a CT). */
+  slots: { label: string; port: number | null }[];
+}
+
+/** Whether an install can be saved: a CT model, and a CT on each of the end's phases (no more, no less). */
+export function draftView(d: InstallDraft): DraftView {
+  const slots = d.phases ? phaseSlots(d.phases).map((label, i) => ({ label, port: d.ports[i] ?? null })) : [];
+  const no = (words: string): DraftView => ({ canSave: false, words, slots });
+  if (!d.phases) return no(`Choose how many phases ${d.name} has.`);
+  if (!d.ct) return no('Choose the CT model first.');
+  const left = clampedWords(d.name, d.phases, d.ports.length);
+  if (left) return no(left);
+  if (d.ports.length > d.phases) return no(`${d.name} is ${phasesWord(d.phases)!.toLowerCase()}: take the extra CT off.`);
+  return { canSave: true, words: null, slots };
+}
+
+/** A port tapped: off if it was on; on while a phase is left without a CT. */
+export function tapPort(d: InstallDraft, port: number): InstallDraft {
+  if (d.ports.includes(port)) return { ...d, ports: d.ports.filter((p) => p !== port) };
+  if (d.phases && d.ports.length >= d.phases) return d;
+  return { ...d, ports: [...d.ports, port] };
+}
+
+/** Whether two drafts would save the same (phases, ports, CT model). */
+export function sameDraft(a: InstallDraft, b: InstallDraft): boolean {
+  const key = (d: InstallDraft) => JSON.stringify([d.phases, [...d.ports].sort(), d.ct]);
+  return key(a) === key(b);
 }
 
 /**
@@ -578,7 +646,7 @@ export function shortReason(o: {
       if (o.rejected) return 'Marked not right: check the clamps, run again';
       // The chip names the head and the times (S-1); the line, the step.
       if (o.size) return o.size.soft ? 'May be a different cable: check the CT first, then measure again' : 'Check the CT model and clamp, then measure again';
-      return o.sameCount === false ? 'No head with the same number of channels' : 'No head carries the same current';
+      return o.sameCount === false ? 'No head with the same number of phases' : 'No head carries the same current';
     default:
       return null;
   }

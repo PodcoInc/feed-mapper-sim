@@ -3,7 +3,7 @@
 
 import { csrfHeaders, wsUrl } from './client';
 import { notReadySentences } from '../app/startCheck';
-import { errorSentence } from '../app/errorWords';
+import { errorSentence, problemSentence } from '../app/errorWords';
 
 export interface UserRef {
   id: string;
@@ -54,6 +54,8 @@ export interface CableEnd {
   external_id: string;
   name: string;
   channels: { channel: number; ct: string }[];
+  /** 1, 2 (split-phase) or 3; null: not known (an old end never bound nor run). */
+  phases?: number | null;
 }
 
 export interface QueuedRun {
@@ -102,7 +104,8 @@ export interface CtType {
 export interface AssignmentBody {
   domain: { external_id: string; name: string };
   side: 'head' | 'tail';
-  cable_ends: { external_id: string; name: string; channels: { channel: number; ct: string }[] }[];
+  /** Every cable end on the device (a PUT replaces them all), each with its phases and a CT on each. */
+  cable_ends: { external_id: string; name: string; phases: 1 | 2 | 3; channels: { channel: number; ct: string }[] }[];
 }
 
 /** GET/PUT /devices/{id}/assignment: the domain, its config version and the device's assignment there. */
@@ -113,7 +116,7 @@ export interface Assignment {
     device_id: string;
     side: 'head' | 'tail';
     user?: UserRef | null;
-    cable_ends: { cable_end_id?: string; external_id: string; name: string; channels: { channel: number; ct: string }[] }[];
+    cable_ends: { cable_end_id?: string; external_id: string; name: string; phases?: number | null; channels: { channel: number; ct: string }[] }[];
   } | null;
   /** PUT only: whether anything changed. */
   changed?: boolean;
@@ -144,6 +147,8 @@ export interface EndInfo {
   external_id: string;
   name: string;
   user?: UserRef;
+  /** 1, 2 (split-phase) or 3; in a run, as the run recorded it; null: not known. */
+  phases?: number | null;
 }
 
 export interface Candidate {
@@ -489,6 +494,11 @@ export function appErrorText(e: unknown): string {
   const b = e.body;
   // A refused start says why in plain words, as the Map does before the tap.
   if (b.code === 'not_ready' && b.readiness) return notReadySentences(b.readiness, null).join(' ');
+  // A refused request: the first of its problems we have words for.
+  if (b.code === 'validation_failed') {
+    const w = problemSentence(b.problems);
+    if (w) return w;
+  }
   return errorSentence(e.status, b.code, b.message ?? '');
 }
 

@@ -1,3 +1,5 @@
+import { phasesWord } from './explain';
+
 /**
  * What the app says for a refused call: one plain sentence with what to do next, by the server's
  * error code (app-api.html). The code and the server's own message stay for Details.
@@ -28,6 +30,11 @@ const BY_CODE: Record<string, string> = {
   replaces_empty: 'Say which result this replaces.',
   admin_cannot_settle: 'Only the person who ran this test can settle it.',
   run_active: 'Your run is still going: wait for it to end.',
+  // Cable-end phases: a CT on every phase of the one cable end a device clamps.
+  cable_end_phases_mismatch: 'Not saved: every phase needs a CT. Clamp a CT on each phase, then save again.',
+  cable_end_phases_required: 'The site has no phase count for this cable end: choose how many phases it has, then save.',
+  cable_end_phases_invalid: 'The site has no phase count for this cable end: choose how many phases it has, then save.',
+  one_cable_end_per_device: 'One device clamps one cable: use another device for the other cable end.',
 };
 
 /** Not found, by what was not found (the server's message names it). */
@@ -37,6 +44,21 @@ function notFound(message: string): string {
   if (/cable end/i.test(message)) return 'This cable end is not on this site any more: go back to the map.';
   if (/domain/i.test(message)) return 'This site has no devices yet: install the first one.';
   return 'Not found here any more: go back and open it again.';
+}
+
+/**
+ * A refused request's first problem we have words for (422 validation_failed lists them), e.g. a
+ * cable end with a phase but no CT; null when none.
+ */
+export function problemSentence(problems: { code: string; [k: string]: unknown }[] | undefined): string | null {
+  for (const p of problems ?? []) {
+    if (p.code === 'cable_end_phases_mismatch' && typeof p.cable_end === 'string' && typeof p.channels === 'number') {
+      const w = phasesWord(typeof p.phases === 'number' ? p.phases : null);
+      return `Not saved: ${p.cable_end} is ${w ? w.toLowerCase() : 'more phases'} but has ${p.channels} CT${p.channels === 1 ? '' : 's'}. Clamp a CT on every phase, then save again.`;
+    }
+    if (BY_CODE[p.code]) return BY_CODE[p.code];
+  }
+  return null;
 }
 
 /** The sentence for a refused call (status, code and the server's message). */
