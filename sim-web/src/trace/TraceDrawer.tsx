@@ -81,8 +81,8 @@ export function TraceDrawer({ inset = '' }: { inset?: string }) {
 
   const name = (mac?: string) => {
     if (!mac) return '';
-    const label = devices.get(mac)?.label;
-    return label ? `${label} (${mac.slice(-5)})` : mac;
+    const name = devices.get(mac)?.name;
+    return name ? `${name} (${mac.slice(-5)})` : mac;
   };
 
   return (

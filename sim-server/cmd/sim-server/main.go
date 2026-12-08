@@ -21,6 +21,7 @@ import (
 	"feed-mapper-sim/internal/config"
 	"feed-mapper-sim/internal/devices"
 	"feed-mapper-sim/internal/mapper"
+	"feed-mapper-sim/internal/names"
 	"feed-mapper-sim/internal/proxy"
 	"feed-mapper-sim/internal/simdevice"
 	"feed-mapper-sim/internal/sites"
@@ -81,11 +82,23 @@ func main() {
 		CTMaxCurrent:   client.MaxCurrent,
 		StatusOnChange: true,
 	}, st, srcs, siteStore, hub, log)
+	// The devices' names are the portal's (given when approved): read from mapper-server.
+	deviceNames := names.New()
+	deviceNames.OnChange = mgr.NamesChanged
+	mgr.Names = deviceNames
+	go deviceNames.Run(context.Background(), 5*time.Second, func(ctx context.Context) ([]names.Device, error) {
+		list, err := client.Devices(ctx)
+		out := make([]names.Device, len(list))
+		for i, d := range list {
+			out[i] = names.Device{DeviceID: d.DeviceID, Name: d.Name}
+		}
+		return out, err
+	})
 	answers, err := verdict.OpenLog(st)
 	if err != nil {
 		log.Fatal().Err(err).Msg("runs.jsonl")
 	}
-	resolver := verdict.Resolver{At: siteStore.At, Twins: siteStore.Twins}
+	resolver := verdict.Resolver{At: siteStore.At, Twins: siteStore.Twins, Name: deviceNames.Name}
 	// Whether mapper-server answers, for the pages to say so when it does not.
 	probe := api.NewProbe(cfg.Target)
 	go probe.Run(context.Background())

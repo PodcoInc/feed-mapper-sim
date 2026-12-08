@@ -25,9 +25,10 @@ func TestAChangeDuringTheCaptureIsRecorded(t *testing.T) {
 			return sites.Slot{}, &sites.Line{Key: "S/i1/1", Name: "Feeder #1", On: on, Source: src("Feeder")}, true
 		},
 		Twins: func(string, *sites.Line, float64) []string { return nil },
+		Name:  func(mac string) string { return map[string]string{t1: "XT1"}[mac] },
 	}
 	clamp := &simdevice.Clamp{Site: "S", Terminal: "DB-1", Slot: 1}
-	cfg := simdevice.Config{MAC: t1, Label: "XT1"}
+	cfg := simdevice.Config{MAC: t1}
 	cfg.Clamps[0], cfg.Assigned[0] = clamp, clamp
 	if err := log.Capture("r1", cfg, 5000, res); err != nil {
 		t.Fatal(err)
@@ -38,6 +39,10 @@ func TestAChangeDuringTheCaptureIsRecorded(t *testing.T) {
 	}
 	if ch := log.Run("r1")[t1].Changed; len(ch) != 0 {
 		t.Fatalf("nothing changed, got %v", ch)
+	}
+	// The record names the device as mapper-server does.
+	if n := log.Run("r1")[t1].Name; n != "XT1" {
+		t.Fatalf("name %q, want the server's XT1", n)
 	}
 	// The line was switched off meanwhile.
 	on = false
@@ -62,7 +67,7 @@ func TestAChangeDuringTheCaptureIsRecorded(t *testing.T) {
 func TestAChangedCaptureIsNotJudged(t *testing.T) {
 	heads := []Record{rec(h1, on("A")), rec(h2, on("B"))}
 	tail := rec(t1, on("A"))
-	tail.Label = "XT1"
+	tail.Name = "XT1"
 	tail.Changed = []string{"ch1: Feeder #1 was switched off"}
 	v := judgeOne(t, runJSON(t, 1, "matched", "CB-2", [][2]int{{1, 1}}), append(heads, tail)...)
 	if v.Verdict != Unknown || v.Note != "changed during the capture: XT1 ch1: Feeder #1 was switched off" {

@@ -291,6 +291,20 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &h) && h.Status == http.StatusNotFound
 }
 
+// Device is a device as GET /devices lists it: every device that is not
+// retired, approved ones only (a device waiting to join is not listed).
+type Device struct {
+	DeviceID string  `json:"device_id"`
+	Name     *string `json:"name"`
+}
+
+// Devices lists the devices mapper-server knows, with their names.
+func (c *Client) Devices(ctx context.Context) ([]Device, error) {
+	var out []Device
+	err := c.getJSON(ctx, "/devices", &out)
+	return out, err
+}
+
 // getJSON reads path into v; any status but 200 is an *HTTPError.
 func (c *Client) getJSON(ctx context.Context, path string, v any) error {
 	resp, err := c.get(ctx, path)

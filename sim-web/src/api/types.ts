@@ -39,7 +39,8 @@ export type Three<T> = [T, T, T];
 /** A simulated device (devices.View). */
 export interface SimDevice {
   mac: string;
-  label?: string;
+  /** Its name on mapper-server, given in the portal when it is approved (and renamed there); absent until then. */
+  name?: string;
   power: boolean;
   /** What each CT is actually on (null: nothing). */
   clamps: Three<Clamp | null>;

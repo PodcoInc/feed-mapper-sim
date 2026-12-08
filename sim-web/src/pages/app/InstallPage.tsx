@@ -414,7 +414,7 @@ function InstallSteps() {
               </div>
               <div className="min-w-0">
                 <div className="flex items-baseline gap-2">
-                  <b className="truncate text-base">{all?.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}</b>
+                  <b className="truncate text-base">{all?.find((x) => x.device_id === mac)?.name ?? simDev?.name ?? mac}</b>
                   <span className="truncate font-mono text-[11px] text-gray-500 dark:text-gray-400">{mac}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1.5">
@@ -506,7 +506,7 @@ function InstallSteps() {
                   <CtBinding
                     term={term}
                     site={siteRec}
-                    name={all?.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac}
+                    name={all?.find((x) => x.device_id === mac)?.name ?? simDev?.name ?? mac}
                     dev={simDev}
                     watch={watching ? <WatchTag state={watchState === 'paused' ? 'paused' : 'watching'} small /> : null}
                     ports={used}
@@ -626,7 +626,7 @@ function InstallSteps() {
                       onClick={() =>
                         void confirm({
                           // The device by its name, as the page shows it (its MAC only when it has none).
-                          title: `Take ${all?.find((x) => x.device_id === mac)?.name ?? simDev?.label ?? mac} off ${term.name || term.id}?`,
+                          title: `Take ${all?.find((x) => x.device_id === mac)?.name ?? simDev?.name ?? mac} off ${term.name || term.id}?`,
                           message: 'Its assignment is deleted; its results stay.',
                           confirm: 'Take off',
                           danger: true,
@@ -730,7 +730,7 @@ function DevicePicker({
       sims
         .map((s): Avail => {
           const item = list.find((x) => x.device_id === s.mac);
-          const name = item?.name ?? s.label ?? s.mac;
+          const name = item?.name ?? s.name ?? s.mac;
           if (s.state === 'rejected') return { sim: s, name, why: 'rejected in the portal', group: 'waiting' };
           if (s.state === 'refused') return { sim: s, name, why: 'refused: too many waiting', group: 'waiting' };
           if (!s.has_token || s.state === 'awaiting_approval' || s.state === 'joining') return { sim: s, name, why: 'waiting for approval', group: 'waiting' };

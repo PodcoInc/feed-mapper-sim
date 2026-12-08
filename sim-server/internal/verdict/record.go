@@ -70,6 +70,8 @@ func (c *ChannelRecord) upgrade() {
 type Resolver struct {
 	At    func(site, terminal string, n int) (sites.Slot, *sites.Line, bool)
 	Twins func(site string, l *sites.Line, lagUs float64) []string
+	// Name is a device's name on mapper-server ("" when it has none); nil: none.
+	Name func(mac string) string
 }
 
 // Record is one simulated device of one run.
@@ -77,7 +79,7 @@ type Record struct {
 	RunID    string           `json:"run_id"`
 	MAC      string           `json:"mac"`
 	At       time.Time        `json:"at"`
-	Label    string           `json:"label,omitempty"`
+	Name     string           `json:"name,omitempty"` // on mapper-server when the capture started
 	Channels [3]ChannelRecord `json:"channels"`
 	Errors   simdevice.Errors `json:"errors"`
 	// DurationMs: how long the capture recorded.
@@ -124,7 +126,10 @@ func (l *Log) put(r Record) {
 // clamps, the slots and lines as they are now, and which lines' loads stay
 // level until it ends.
 func (l *Log) Capture(runID string, cfg simdevice.Config, durationMs uint32, res Resolver) error {
-	r := Record{RunID: runID, MAC: cfg.MAC, At: time.Now().UTC(), Label: cfg.Label, Errors: cfg.Errors, DurationMs: durationMs}
+	r := Record{RunID: runID, MAC: cfg.MAC, At: time.Now().UTC(), Errors: cfg.Errors, DurationMs: durationMs}
+	if res.Name != nil {
+		r.Name = res.Name(cfg.MAC)
+	}
 	for i, c := range cfg.Clamps {
 		cr := ChannelRecord{Clamp: c, Assigned: cfg.Assigned[i]}
 		if c != nil {
