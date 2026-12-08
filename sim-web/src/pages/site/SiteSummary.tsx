@@ -75,6 +75,41 @@ export function SiteSummary({
   }, [site.external_id]);
 
   const mine = devices.filter((d) => d.assigned.some((a) => a?.site === site.external_id));
+  // The installed devices' filter: text (name, MAC with or without its dashes, cable end name) and
+  // chips. Within a group the chips are OR (none on: all), across groups and with the text AND.
+  const [q, setQ] = useState('');
+  const [chips, setChips] = useState<Set<Chip>>(new Set());
+  const toggle = (c: Chip) =>
+    setChips((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(c)) next.add(c);
+      return next;
+    });
+  const clearFilter = () => {
+    setQ('');
+    setChips(new Set());
+  };
+  const filtering = q.trim() !== '' || chips.size > 0;
+  /** The cable ends of this site a device is on: their ids and terminals (null: not in the site any more). */
+  const onSite = (d: SimDevice) =>
+    d.assigned.flatMap((a) => (a && a.site === site.external_id ? [{ id: a.terminal, t: site.terminals.find((t) => t.id === a.terminal) ?? null }] : []));
+  const shownMine = useMemo(() => {
+    const k = q.trim().toLowerCase();
+    const bare = k.replace(/[-:]/g, '');
+    return mine.filter((d) => {
+      const here = onSite(d);
+      const on = here.map((x) => x.t);
+      if (k) {
+        const ends = here.map((x) => x.t?.name || x.id);
+        const text = [names?.[d.mac] ?? '', d.name ?? '', d.mac, ...ends].join(' ').toLowerCase();
+        if (!text.includes(k) && !(bare.length > 0 && d.mac.replace(/-/g, '').toLowerCase().includes(bare))) return false;
+      }
+      return CHIP_GROUPS.every((g) => {
+        const set = g.chips.filter((c) => chips.has(c.k));
+        return set.length === 0 || set.some((c) => c.has(d, on));
+      });
+    });
+  }, [mine, q, chips, names, site]);
   const online = mine.filter((d) => d.power && d.state === 'online').length;
   const heads = site.terminals.filter((t) => t.side === 'head').length;
   const tails = site.terminals.length - heads;
@@ -172,9 +207,88 @@ export function SiteSummary({
         </Panel>
       )}
 
-      <Panel title="Devices installed here">
+      <Panel
+        title="Devices installed here"
+        right={
+          mine.length > 0 && (
+            <span className="ml-auto flex items-center gap-2">
+              <span className="text-xs whitespace-nowrap text-gray-500 dark:text-gray-400">{filtering ? `${shownMine.length} of ${mine.length}` : `${mine.length} device${mine.length === 1 ? '' : 's'}`}</span>
+              <span className="relative">
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Escape' && clearFilter()}
+                  placeholder="Filter: name, MAC, cable end"
+                  aria-label="Filter the installed devices"
+                  className="w-56 rounded-md border border-gray-300 bg-white py-1 pr-7 pl-2 text-xs text-gray-900 placeholder:text-gray-400 focus:border-brand-500 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder:text-gray-500"
+                />
+                {filtering && (
+                  <button
+                    type="button"
+                    onClick={clearFilter}
+                    aria-label="Clear the filter"
+                    title="Clear"
+                    className="absolute inset-y-0 right-0 cursor-pointer px-2 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            </span>
+          )
+        }
+        below={
+          mine.length > 0 && (
+            // Toggle chips, a group at a time; they wrap under the title on a narrow page.
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              {CHIP_GROUPS.map((g) => (
+                <span key={g.title} className="flex items-center gap-1" role="group" aria-label={g.title}>
+                  {g.chips.map((c) => {
+                    const sel = chips.has(c.k);
+                    return (
+                      <button
+                        key={c.k}
+                        type="button"
+                        aria-pressed={sel}
+                        onClick={() => toggle(c.k)}
+                        className={[
+                          'inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-2.5 text-xs font-semibold',
+                          sel ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800',
+                        ].join(' ')}
+                      >
+                        {c.dot && !sel && <span className={`size-2 rounded-full ${c.dot}`} />}
+                        {c.label}
+                        <b className={sel ? 'text-white' : 'text-gray-900 dark:text-white'}>
+                          {mine.filter((d) => c.has(d, onSite(d).map((x) => x.t))).length}
+                        </b>
+                      </button>
+                    );
+                  })}
+                </span>
+              ))}
+              {/* Quiet, so it does not look like another filter: resets the text and the chips. */}
+              {filtering && (
+                <button
+                  type="button"
+                  onClick={clearFilter}
+                  className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 text-xs font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
+                >
+                  <span aria-hidden>×</span> Clear filter
+                </button>
+              )}
+            </div>
+          )
+        }
+      >
         {mine.length === 0 ? (
           <Empty>None: a device comes here when a user installs it in the app.</Empty>
+        ) : shownMine.length === 0 ? (
+          <Empty>
+            No device matches{q.trim() ? ` “${q.trim()}”` : ''}{chips.size ? `${q.trim() ? ' with' : ':'} ${[...chips].map((c) => CHIP_LABEL[c]).join(', ')}` : ''}.{' '}
+            <button type="button" onClick={clearFilter} className="cursor-pointer text-brand-600 hover:underline dark:text-brand-400">
+              Clear the filter
+            </button>
+          </Empty>
         ) : (
           <table className="w-full text-sm">
             <thead>
@@ -186,7 +300,7 @@ export function SiteSummary({
               </tr>
             </thead>
             <tbody>
-              {mine.map((d) => {
+              {shownMine.map((d) => {
                 const where = [...new Set(d.assigned.flatMap((a) => (a ? [a.terminal] : [])))];
                 // By name, as the app and the portal call it, shaped as head or tail.
                 const named = where.map((id) => site.terminals.find((t) => t.id === id) ?? { id, name: id, side: 'head' as const });
@@ -236,13 +350,41 @@ function Tile({ label, value, note, alert }: { label: string; value: string | nu
   );
 }
 
-function Panel({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+type Chip = 'head' | 'tail' | 'online' | 'offline' | 'low';
+type Terminal = Site['terminals'][number];
+/** The installed devices' filter chips, by group: OR within a group, AND across. */
+const CHIP_GROUPS: { title: string; chips: { k: Chip; label: string; dot?: string; has: (d: SimDevice, on: (Terminal | null)[]) => boolean }[] }[] = [
+  {
+    title: 'Side',
+    chips: [
+      { k: 'head', label: 'Head', has: (_d, on) => on.some((t) => t?.side === 'head') },
+      { k: 'tail', label: 'Tail', has: (_d, on) => on.some((t) => t?.side === 'tail') },
+    ],
+  },
+  {
+    title: 'Connection',
+    chips: [
+      { k: 'online', label: 'Online', dot: 'bg-success-500', has: (d) => d.power && d.state === 'online' },
+      { k: 'offline', label: 'Offline', dot: 'bg-error-500', has: (d) => !(d.power && d.state === 'online') },
+    ],
+  },
+  { title: 'Battery', chips: [{ k: 'low', label: 'Low battery', dot: 'bg-warning-500', has: (d) => d.battery < 20 }] },
+];
+const CHIP_LABEL = Object.fromEntries(CHIP_GROUPS.flatMap((g) => g.chips.map((c) => [c.k, c.label]))) as Record<Chip, string>;
+
+/**
+ * A card with a title; `right`: something of its own at the right of the title (a filter), `below`:
+ * under the title, above the content (filter chips).
+ */
+function Panel({ title, note, right, below, children }: { title: string; note?: string; right?: React.ReactNode; below?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
-      <div className="mb-2.5 flex items-baseline gap-2">
+      <div className={['mb-2.5 flex gap-2', right ? 'flex-wrap items-center' : 'items-baseline'].join(' ')}>
         <span className="text-sm font-semibold">{title}</span>
         {note && <span className="text-xs text-gray-500 dark:text-gray-400">{note}</span>}
+        {right}
       </div>
+      {below && <div className="mb-2.5">{below}</div>}
       {children}
     </div>
   );
