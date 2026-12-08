@@ -88,7 +88,7 @@ func TestReadingAppliesTheDeviceError(t *testing.T) {
 		t.Fatalf("scale × gain error × invert: %v", g)
 	}
 	e = Errors{}
-	e.PhaseErrDeg[0] = 18 // a twentieth of a cycle: 1 ms at 50 Hz
+	e.PhaseErrDeg[0] = 21.6 // 1 ms at the default 60 Hz (360° = 16.67 ms)
 	if d := newReading(&Line{Source: src}, e, 0).value(tUs); math.Abs(d-src.Amps(tUs-1000)) > 1e-9 {
 		t.Fatal("the phase error is not a delay")
 	}

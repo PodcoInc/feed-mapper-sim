@@ -214,7 +214,7 @@ func (l *Log) Has(runID string) bool {
 const FlatPct = 2.0
 
 // levelFor tells whether src's load stays level for minUs or more somewhere
-// in [fromUs, fromUs+durUs): looked at every 20 ms, a mains cycle.
+// in [fromUs, fromUs+durUs): looked at every 20 ms (about a mains cycle; the load changes far slower).
 func levelFor(src *sources.Source, fromUs, durUs, minUs float64) bool {
 	if src == nil || durUs <= 0 {
 		return false
@@ -274,7 +274,7 @@ func scaleOf(sl *sites.Slot) float64 {
 }
 
 // rmsOver is a line's RMS over [fromUs, fromUs+durUs): its base current times
-// the root mean square of its load, looked at every 20 ms.
+// the root mean square of its load, looked at every 20 ms (the load changes far slower than a cycle).
 func rmsOver(src *sources.Source, fromUs, durUs float64) float64 {
 	if src == nil || durUs <= 0 {
 		return 0

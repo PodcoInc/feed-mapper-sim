@@ -70,21 +70,21 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     label: 'General feeder',
     name: 'Feeder',
     why: 'The load rises and falls at random: instances of it can be told apart. The usual choice.',
-    src: { phases: 1, freq_hz: 50, rms_a: 25, phase_deg: 0, harmonics: [], load: { kind: 'random', slot_ms: 200, min_pct: 30, max_pct: 170 } },
+    src: { phases: 1, freq_hz: 60, rms_a: 25, phase_deg: 0, harmonics: [], load: { kind: 'random', slot_ms: 200, min_pct: 30, max_pct: 170 } },
   },
   {
     key: 'lights',
     label: 'Lighting',
     name: 'Lights',
     why: 'A steady load: every instance has the same current, so they cannot be told apart. For testing "cannot tell".',
-    src: { phases: 1, freq_hz: 50, rms_a: 10, phase_deg: 0, harmonics: [], load: { kind: 'constant' } },
+    src: { phases: 1, freq_hz: 60, rms_a: 10, phase_deg: 0, harmonics: [], load: { kind: 'constant' } },
   },
   {
     key: 'motor',
     label: 'Motor start/stop',
     name: 'Motor',
     why: 'On for 4 s, nearly off for 6 s, again and again: big, regular swings.',
-    src: { phases: 1, freq_hz: 50, rms_a: 15, phase_deg: 0, harmonics: [], load: { kind: 'steps', period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 5 }] } },
+    src: { phases: 1, freq_hz: 60, rms_a: 15, phase_deg: 0, harmonics: [], load: { kind: 'steps', period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 5 }] } },
   },
   {
     key: 'vfd',
@@ -94,7 +94,7 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     src: {
       phases: 3,
       imbalance_pct: 5,
-      freq_hz: 50,
+      freq_hz: 60,
       rms_a: 40,
       phase_deg: 0,
       harmonics: VFD_H,
@@ -108,7 +108,7 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     why: 'Strong 3rd, 5th and 7th harmonics, as a rectifier with a capacitor draws: a narrow peak each half-cycle; slow, small load swings.',
     src: {
       phases: 1,
-      freq_hz: 50,
+      freq_hz: 60,
       rms_a: 6,
       phase_deg: 0,
       harmonics: LED_H,
@@ -120,7 +120,7 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     label: 'Three-phase feeder',
     name: 'Feeder-3P',
     why: 'L1–L3 at 0°, 120°, 240°: a shared load, and each phase wandering ±20% on its own, as a real feeder’s phases carry different loads.',
-    src: { phases: 3, imbalance_pct: 20, freq_hz: 50, rms_a: 30, phase_deg: 0, harmonics: [], load: { kind: 'random', slot_ms: 400, min_pct: 50, max_pct: 150 } },
+    src: { phases: 3, imbalance_pct: 20, freq_hz: 60, rms_a: 30, phase_deg: 0, harmonics: [], load: { kind: 'random', slot_ms: 400, min_pct: 50, max_pct: 150 } },
   },
   {
     key: 'mixed',
@@ -129,7 +129,7 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     why: 'Each phase its own loads: L1 lighting (LED, steady), L2 computers (pointed, varying), L3 an air conditioner (a clean sine, its compressor switching on and off).',
     src: {
       phases: 3,
-      freq_hz: 50,
+      freq_hz: 60,
       rms_a: 20,
       phase_deg: 0,
       harmonics: [],

@@ -210,7 +210,7 @@ export function WaveScope({
 
 /**
  * The RMS over the last `seconds`, moving left in real time: one value per `cycles` mains cycles,
- * as a watch's readings are (1: every cycle; 50 at 50 Hz: one a second, which evens out the faster
+ * as a watch's readings are (1: every cycle; 60 at 60 Hz: one a second, which evens out the faster
  * swings). Blocks of cycles are counted from a fixed moment, so they stay put as the chart moves.
  */
 export function RmsScope({

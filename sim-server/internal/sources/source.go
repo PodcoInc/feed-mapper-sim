@@ -77,13 +77,16 @@ type Source struct {
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
+// DefaultFreqHz is a source's mains frequency when none is given (Canada: 60 Hz).
+const DefaultFreqHz = 60
+
 // Defaults fills what is left out.
 func (s *Source) Defaults() {
 	if s.Phases == 0 {
 		s.Phases = 1
 	}
 	if s.FreqHz == 0 {
-		s.FreqHz = 50
+		s.FreqHz = DefaultFreqHz
 	}
 	if s.RmsA == 0 {
 		s.RmsA = 20
