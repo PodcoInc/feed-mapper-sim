@@ -207,7 +207,9 @@ function InstallSteps() {
     const m = mac;
     const model = ct;
     // Each port its own CT model (step 1's unless it has another).
-    const channels = draft.ports.map((n) => ({ channel: n, ct: models[n - 1] || model }));
+    // Each channel its CT model and its phase (L1…): the ports→L map the drawing shows (in order
+    // unless dragged), so the server knows which phase each channel reads (cable-end-persist 2).
+    const channels = draft.ports.map((n, i) => ({ channel: n, ct: models[n - 1] || model, phase: slots[n - 1] || i + 1 }));
     setBusy(true);
     setError(null);
     setSaved(false);
