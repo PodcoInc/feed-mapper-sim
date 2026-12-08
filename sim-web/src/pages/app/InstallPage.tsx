@@ -58,8 +58,9 @@ const PORT_OFF = 'border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900
  * scan a QR code), then its CT model, then tap the CT ports that have a CT on the cable: the first
  * tap assigns it, each later change updates the assignment. Watching its current shows whether each
  * CT reads a current; the watch is the device's (app-api.html "Live current"): whoever started it,
- * it shows here and anyone may stop it; leaving the page does not stop it. Done keeps the device
- * (and stops the watch); Take off removes it again.
+ * it shows here and anyone may stop it. Leaving the page by any way (✕, Back, another page) stops a
+ * watch this page started, never one that was already on. Done keeps the device (and stops the
+ * watch); Take off removes it again.
  */
 /**
  * The install page, afresh for each cable end or device in its address: "install next" opens the
@@ -294,6 +295,8 @@ function InstallSteps() {
     try {
       if (assigned) {
         await d.api.unassign(mac);
+        // Its watch stopped with it (released): nothing left to stop on leaving.
+        startedHere.current = '';
         // Off the site: Map and the device list show it free again at once.
         void d.reload();
       }
@@ -312,6 +315,7 @@ function InstallSteps() {
    */
   const done = () => {
     if (watching) d.watch(mac, false);
+    startedHere.current = '';
     const ring = term ? `installed=${encodeURIComponent(term.id)}` : '';
     if (onList && nextEnd) navigate(`${back}?end=${encodeURIComponent(nextEnd.id)}${ring ? `&${ring}` : ''}`, { replace: true });
     else navigate(ring ? `${back}?${ring}` : back);
@@ -319,6 +323,24 @@ function InstallSteps() {
 
   // Its watch, whoever started it: on (also while a run pauses it) as the device says.
   const watching = !!d.state?.devices.find((x) => x.device_id === mac)?.watched;
+  // The device whose watch this page started (none: not started here). Leaving the page, or going
+  // to another device in it, stops that watch if it is still on; a watch already on when the page
+  // opened (someone else's) is left on: a watch is the device's.
+  const startedHere = useRef('');
+  const stateRef = useRef(d.state);
+  stateRef.current = d.state;
+  const watchRef = useRef(d.watch);
+  watchRef.current = d.watch;
+  // A layout effect: leaving the site altogether, its cleanup runs before the site's socket closes,
+  // so the message still goes. A closed tab sends nothing: the server's watch_max ends it.
+  useLayoutEffect(() => {
+    const m = mac;
+    return () => {
+      if (!m || startedHere.current !== m) return;
+      startedHere.current = '';
+      if (stateRef.current?.devices.find((x) => x.device_id === m)?.watched) watchRef.current(m, false);
+    };
+  }, [mac]);
   // A watch refused for a run says so only while a run is going.
   const watchState = ((s) => (s === 'refused' && !d.state?.active_run ? undefined : s))(d.watches.get(mac)?.state);
   const sets = d.live.get(mac) ?? [];
@@ -601,7 +623,10 @@ function InstallSteps() {
                   amps={last}
                   models={models}
                   cts={cts}
-                  onWatch={(on) => d.watch(mac, on)}
+                  onWatch={(on) => {
+                    startedHere.current = on ? mac : '';
+                    d.watch(mac, on);
+                  }}
                 />
               </Step>
 
@@ -648,6 +673,7 @@ function InstallSteps() {
                       className="text-sm text-brand-600 hover:underline disabled:text-gray-400 dark:text-brand-400"
                       onClick={() => {
                         if (watching) d.watch(mac, false);
+                        startedHere.current = '';
                         navigate(`${back}?end=${encodeURIComponent(nextEnd.id)}`, { replace: true });
                       }}
                     >
