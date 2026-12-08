@@ -195,14 +195,9 @@ export function SiteSummary({
                   <tr key={d.mac} className="border-t border-gray-100 dark:border-gray-800">
                     <td className="py-2.5">
                       <Link className="text-brand-600 hover:underline dark:text-brand-400" to={`/devices?d=${encodeURIComponent(d.mac)}`}>
-                        {names?.[d.mac] || d.label || d.mac}
+                        {names?.[d.mac] || d.name || d.mac}
                       </Link>
                       <span className="ml-2 font-mono text-xs text-gray-500 dark:text-gray-400">{d.mac}</span>
-                      {names?.[d.mac] && d.label && d.label !== names[d.mac] && (
-                        <span className="ml-2 text-xs text-gray-500 dark:text-gray-400" title="Its label in the simulator">
-                          sim: {d.label}
-                        </span>
-                      )}
                     </td>
                     <td className="py-2.5">
                       <span className="inline-flex flex-wrap items-center gap-1.5">

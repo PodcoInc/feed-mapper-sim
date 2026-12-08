@@ -383,7 +383,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     for (const d of devices) {
       const chs = d.assigned.flatMap((a, i) => (a && a.site === site.external_id ? [{ t: a.terminal, ch: i + 1 }] : []));
       for (const t of new Set(chs.map((c) => c.t))) {
-        m.set(t, [...(m.get(t) ?? []), { name: d.label || d.mac, online: d.power && d.state === 'online', chs: chs.filter((c) => c.t === t).map((c) => c.ch) }]);
+        m.set(t, [...(m.get(t) ?? []), { name: d.name || d.mac, online: d.power && d.state === 'online', chs: chs.filter((c) => c.t === t).map((c) => c.ch) }]);
       }
     }
     return m;

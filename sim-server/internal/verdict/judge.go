@@ -151,7 +151,7 @@ func changedDuring(rc runChannels, tail string, v *EndVerdict, recs map[string]R
 		}
 		seen[d] = true
 		r := recs[d]
-		name := r.Label
+		name := r.Name
 		if name == "" {
 			name = d
 		}

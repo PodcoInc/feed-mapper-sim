@@ -111,7 +111,11 @@ const FAULTS: { stage: string; note?: string; list: [string, string, boolean?, s
 
 /** The site a device is installed at ('' if none). */
 const siteOf = (d: SimDevice) => d.assigned.find(Boolean)?.site ?? '';
-const nameOf = (d: SimDevice) => d.label || d.mac;
+/** Its name is the portal's (given when approved): the MAC until then. */
+const nameOf = (d: SimDevice) => d.name || d.mac;
+/** Not approved yet: no token, or asking to join. */
+const unapproved = (d: SimDevice) => !d.has_token || ['joining', 'awaiting_approval', 'rejected', 'refused'].includes(d.state);
+const NAME_IT = 'Waiting for approval · name it in the portal';
 /** The side of the cable end a device is installed on, or null when it is on none. */
 const sideOf = (d: SimDevice, sites: Site[]) => {
   const a = d.assigned.find(Boolean);
@@ -179,7 +183,7 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
   // The list's own scroll box (from lg), to bring the chosen row into view inside it.
   const listRef = useRef<HTMLDivElement>(null);
   const [closed, setClosed] = useState<Set<string>>(new Set());
-  const shown = list.filter((d) => !q.trim() || `${d.label ?? ''} ${d.mac}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = list.filter((d) => !q.trim() || `${d.name ?? ''} ${d.mac}`.toLowerCase().includes(q.trim().toLowerCase()));
   // Waiting for an admin, and those an admin rejected (they ask again by themselves), apart.
   const waiting = (d: SimDevice) => d.power && d.state === 'awaiting_approval';
   const rejected = (d: SimDevice) => d.power && d.state === 'rejected';
@@ -283,7 +287,11 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
                     <Battery pct={d.battery} />
                     {d.phase !== 'idle' && d.power ? <Badge tone="brand">{PHASE[d.phase].toLowerCase()}</Badge> : <span>{!d.power ? 'off' : cts ? `${cts} CT` : 'no CT'}</span>}
                   </span>
-                  <span className="truncate font-mono text-[11px] text-gray-500 dark:text-gray-400">{d.label ? d.mac : ''}</span>
+                  {d.name ? (
+                    <span className="truncate font-mono text-[11px] text-gray-500 dark:text-gray-400">{d.mac}</span>
+                  ) : (
+                    <span className="truncate text-[11px] text-warning-700 dark:text-warning-400">{unapproved(d) ? NAME_IT : ''}</span>
+                  )}
                 </button>
               );
             })}
@@ -308,13 +316,12 @@ function Battery({ pct }: { pct: number }) {
 function NewDevice({ taken, onCancel, onCreated, onError }: { taken: Set<string>; onCancel: () => void; onCreated: (mac: string) => void; onError: (e: string | null) => void }) {
   const { putDevice } = useSim();
   const [mac, setMac] = useState('');
-  const [label, setLabel] = useState('');
   const [busy, setBusy] = useState(false);
   const create = async () => {
     setBusy(true);
     onError(null);
     try {
-      const d = await sim.createDevice({ mac: mac.trim() || newMac(taken), label: label.trim() || undefined });
+      const d = await sim.createDevice({ mac: mac.trim() || newMac(taken) });
       putDevice(d);
       onCreated(d.mac);
     } catch (e) {
@@ -326,7 +333,7 @@ function NewDevice({ taken, onCancel, onCreated, onError }: { taken: Set<string>
   return (
     <Card header={<span className="font-medium">New device</span>}>
       <p className="mb-3 text-sm text-gray-500 dark:text-gray-400">
-        It connects to mapper-server at once and asks to join; approve it in the portal, then install it in the app. Its CTs read nothing until then.
+        Like a device from the factory, it has only its MAC. It connects to mapper-server at once and asks to join: approve it in the portal, where it gets its name, then install it in the app. Its CTs read nothing until then.
       </p>
       <form
         className="flex flex-wrap items-end gap-3"
@@ -338,10 +345,6 @@ function NewDevice({ taken, onCancel, onCreated, onError }: { taken: Set<string>
         <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
           MAC
           <input className={`${inputClass} w-52 font-mono`} placeholder="A new one if left empty" value={mac} onChange={(e) => setMac(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-          Name (only here)
-          <input className={`${inputClass} w-52`} placeholder="e.g. MDB feeder 1" value={label} onChange={(e) => setLabel(e.target.value)} />
         </label>
         <Button type="submit" loading={busy}>
           Create
@@ -379,12 +382,17 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
       header={
         <div className="flex flex-wrap items-center gap-2">
           <span className={`h-2.5 w-2.5 rounded-full ${st.dot}`} />
-          <LabelInput d={d} onSave={(label) => act('label', () => sim.updateDevice(d.mac, { label }))} />
+          {/* Its name is the portal's: given when it is approved, renamed there. */}
+          <b className="px-1.5 text-base font-semibold text-gray-900 dark:text-white" title={d.name ? 'Its name in the portal' : undefined}>
+            {d.name ?? <span className="font-mono">{d.mac}</span>}
+          </b>
           <span className="flex items-center gap-1 font-mono text-xs text-gray-500 dark:text-gray-400">
-            {d.mac}
+            {d.name && d.mac}
             {/* To paste it in the portal, as the portal's ids have. */}
             <CopyButton text={d.mac} label="Copy MAC" />
           </span>
+          {/* The tag beside it says it waits for approval. */}
+          {!d.name && unapproved(d) && <span className="text-xs font-medium text-warning-700 dark:text-warning-400">Name it in the portal</span>}
           {/* Rule 5: online or offline as ● Online / ● Offline; the simulator's other states (off,
               joining, waiting for approval…) stay as a tag, they say what the device is doing. */}
           {d.power && (d.state === 'online' || d.state === 'offline') ? (
@@ -891,27 +899,6 @@ function useDraft<T>(value: T) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   return [draft, setDraft] as const;
-}
-
-/** The device's name, edited in place (only the simulator's: mapper-server knows it by MAC). */
-function LabelInput({ d, onSave }: { d: SimDevice; onSave: (label: string) => Promise<void> }) {
-  const [draft, setDraft] = useDraft(d.label ?? '');
-  const save = () => {
-    if (draft.trim() !== (d.label ?? '')) void onSave(draft.trim());
-  };
-  return (
-    <input
-      size={Math.max(10, draft.length + 1)}
-      className="rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-base font-semibold text-gray-900 hover:border-gray-300 focus:border-brand-500 focus:outline-none dark:text-white dark:hover:border-gray-700"
-      placeholder="Name (only here)"
-      title="Name, only in the simulator: click to change"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => e.key === 'Enter' && save()}
-      aria-label="Name"
-    />
-  );
 }
 
 function NumberInput({ label, value, min, max, step, onSave }: { label: string; value: number; min: number; max: number; step: number; onSave: (v: number) => Promise<void> }) {

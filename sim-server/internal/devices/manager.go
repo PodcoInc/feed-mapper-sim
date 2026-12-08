@@ -17,6 +17,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"feed-mapper-sim/internal/names"
 	"feed-mapper-sim/internal/simdevice"
 	"feed-mapper-sim/internal/sites"
 	"feed-mapper-sim/internal/sources"
@@ -45,6 +46,9 @@ type Manager struct {
 	mu      sync.Mutex
 	devices map[string]*simdevice.Device
 	saveMu  sync.Mutex
+
+	// Names are the devices' names on mapper-server (set before Load).
+	Names *names.Store
 
 	// OnCapture is called when a device starts a capture, with its config
 	// at that moment (set before Load).
@@ -191,11 +195,28 @@ func (m *Manager) get(mac string) (*simdevice.Device, error) {
 // View is a device as shown: its snapshot and what to look at.
 type View struct {
 	simdevice.Snapshot
+	// Name: the device's name on mapper-server, given in the portal when it is
+	// approved; "" until then.
+	Name     string   `json:"name,omitempty"`
 	Warnings []string `json:"warnings"`
 }
 
 func (m *Manager) view(s simdevice.Snapshot) View {
-	return View{Snapshot: s, Warnings: m.warnings(s.Config)}
+	v := View{Snapshot: s, Warnings: m.warnings(s.Config)}
+	if m.Names != nil {
+		v.Name = m.Names.Name(s.MAC)
+	}
+	return v
+}
+
+// NamesChanged: these devices were named or renamed on mapper-server; the
+// pages are told at once.
+func (m *Manager) NamesChanged(macs []string) {
+	for _, mac := range macs {
+		if d, err := m.get(mac); err == nil {
+			m.hub.Publish(trace.Entry{Source: "sim", Kind: "device", Device: mac, State: m.view(d.Snapshot())})
+		}
+	}
 }
 
 // warnings: what is likely not meant (design §10).
@@ -264,7 +285,6 @@ func checkErrors(e simdevice.Errors) error {
 type NewDevice struct {
 	MAC     string            `json:"mac"`
 	Token   string            `json:"token"`
-	Label   string            `json:"label"`
 	Errors  *simdevice.Errors `json:"errors"`
 	Battery *uint8            `json:"battery"`
 }
@@ -280,7 +300,7 @@ func (m *Manager) Create(n NewDevice) (View, error) {
 		return View{}, ErrExists
 	}
 	cfg := simdevice.Config{
-		MAC: mac, Token: n.Token, Label: n.Label, Power: true,
+		MAC: mac, Token: n.Token, Power: true,
 		Errors:  simdevice.DefaultErrors(mac),
 		Battery: 85,
 	}
@@ -302,7 +322,6 @@ func (m *Manager) Create(n NewDevice) (View, error) {
 // is {"ideal": true} (all 0), {"default": true} (the device's own again), or
 // the fields to change.
 type Patch struct {
-	Label   *string         `json:"label"`
 	Errors  json.RawMessage `json:"errors"`
 	Battery *uint8          `json:"battery"`
 }
@@ -341,7 +360,7 @@ func (m *Manager) Update(mac string, p Patch) (View, error) {
 		b := min(*p.Battery, 100)
 		p.Battery = &b
 	}
-	d.Update(p.Label, errs, p.Battery)
+	d.Update(errs, p.Battery)
 	m.save()
 	return m.view(d.Snapshot()), nil
 }

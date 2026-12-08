@@ -21,7 +21,6 @@ import (
 type Config struct {
 	MAC   string `json:"mac"`
 	Token string `json:"token,omitempty"`
-	Label string `json:"label,omitempty"`
 	// Power off: disconnected and not reconnecting; token, unsent captures and
 	// settings are kept.
 	Power bool `json:"power"`
@@ -394,13 +393,10 @@ func (d *Device) held() (wait time.Duration, ok bool) {
 	return w, w > 0
 }
 
-// Update changes the device: the measurement error, the battery, the label.
-// A nil field is left as is.
-func (d *Device) Update(label *string, errs *Errors, battery *uint8) {
+// Update changes the device: the measurement error, the battery. A nil field
+// is left as is.
+func (d *Device) Update(errs *Errors, battery *uint8) {
 	d.mu.Lock()
-	if label != nil {
-		d.cfg.Label = *label
-	}
 	if errs != nil {
 		d.cfg.Errors = *errs
 	}

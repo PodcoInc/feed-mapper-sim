@@ -78,11 +78,11 @@ export const sim = {
   siteResults: (id: string) => call<ResultList>('GET', `${site(id)}/results`),
   faults: () => call<string[]>('GET', '/sim/v1/faults'),
   devices: () => call<SimDevice[]>('GET', '/sim/v1/devices'),
-  createDevice: (body: { mac: string; label?: string }) =>
+  createDevice: (body: { mac: string }) =>
     call<SimDevice>('POST', '/sim/v1/devices', body),
   updateDevice: (
     mac: string,
-    patch: { label?: string; battery?: number; errors?: Partial<SimErrors> | { ideal: true } | { default: true } },
+    patch: { battery?: number; errors?: Partial<SimErrors> | { ideal: true } | { default: true } },
   ) => call<SimDevice>('PATCH', dev(mac), patch),
   /** Installation mistakes: what each CT is actually on; auto: back to as assigned. */
   setClamps: (mac: string, body: { clamps: Three<Pick<Clamp, 'terminal' | 'slot'> | null> } | { auto: true }) =>

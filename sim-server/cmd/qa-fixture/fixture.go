@@ -160,7 +160,7 @@ func (f *fixture) devices() error {
 		var d simDevice
 		err := f.call("GET", f.sim+"/sim/v1/devices/"+e.mac, nil, nil, &d)
 		if isStatus(err, 404) {
-			err = f.call("POST", f.sim+"/sim/v1/devices", nil, map[string]any{"mac": e.mac, "label": "FX " + e.id}, &d)
+			err = f.call("POST", f.sim+"/sim/v1/devices", nil, map[string]any{"mac": e.mac}, &d)
 			made++
 		}
 		if err != nil {

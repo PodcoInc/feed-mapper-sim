@@ -70,7 +70,7 @@ func InstalledWrong(recs map[string]Record) []Misplaced {
 				on = c.Clamp.Terminal
 			}
 			if on != c.Assigned.Terminal {
-				out = append(out, Misplaced{DeviceID: m, Name: r.Label, CableEnd: c.Assigned.Terminal, ClampedOn: on})
+				out = append(out, Misplaced{DeviceID: m, Name: r.Name, CableEnd: c.Assigned.Terminal, ClampedOn: on})
 				break
 			}
 		}
