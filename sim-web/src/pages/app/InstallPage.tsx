@@ -400,7 +400,6 @@ function InstallSteps() {
           busy={busy}
           portal={me?.portal_url}
           onPick={pick}
-          onError={setError}
         />
       ) : (
         <>
@@ -715,7 +714,6 @@ function DevicePicker({
   busy,
   portal,
   onPick,
-  onError,
 }: {
   site: string;
   term: Terminal;
@@ -725,10 +723,8 @@ function DevicePicker({
   busy: boolean;
   portal?: string;
   onPick: (mac: string) => void;
-  onError: (e: string) => void;
 }) {
   const [q, setQ] = useState('');
-  const [adding, setAdding] = useState(false);
   const cards: Avail[] = useMemo(
     () =>
       sims
@@ -748,21 +744,6 @@ function DevicePicker({
     [sims, list, site, cableEnds, q],
   );
   const group = (g: Avail['group']) => cards.filter((c) => c.group === g);
-  const newDevice = async () => {
-    setAdding(true);
-    try {
-      // The next free address in 02-53-49-00-09-xx.
-      const used = new Set(sims.map((s) => s.mac));
-      let n = 1;
-      while (used.has(`02-53-49-00-09-${String(n).padStart(2, '0')}`)) n++;
-      const nn = String(n).padStart(2, '0');
-      await sim.createDevice({ mac: `02-53-49-00-09-${nn}`, label: `Device ${nn}` });
-    } catch (e) {
-      onError(errorText(e));
-    } finally {
-      setAdding(false);
-    }
-  };
   const card = (c: Avail) => {
     const off = c.group !== 'free' || busy;
     const low = c.sim.battery < 20;
@@ -807,7 +788,18 @@ function DevicePicker({
         The one you are putting on {term.name || term.id}. In the field the app scans its QR code.
       </p>
       <input className={`${inputClass} mb-1 w-full`} placeholder="Search name or MAC" value={q} onChange={(e) => setQ(e.target.value)} />
-      <Group title={`Free · ${free.length}`}>{free.length ? free.map(card) : <p className="col-span-2 text-sm text-gray-500">No free device: make one below.</p>}</Group>
+      <Group title={`Free · ${free.length}`}>{free.length ? (
+          free.map(card)
+        ) : (
+          // Devices are made in the simulator, not in the app: the app only chooses one.
+          <p className="col-span-2 text-sm text-gray-500 dark:text-gray-400">
+            No free device: add one in{' '}
+            <a href="/devices" target="_blank" rel="noreferrer" className="font-medium text-brand-600 hover:underline dark:text-brand-400">
+              Simulator → Devices ↗
+            </a>
+            , or approve one waiting.
+          </p>
+        )}</Group>
       {waiting.length > 0 && (
         <Group
           title="Waiting for approval"
@@ -838,15 +830,6 @@ function DevicePicker({
           )
         );
       })}
-      <button
-        type="button"
-        disabled={adding}
-        onClick={() => void newDevice()}
-        className="mt-3 w-full cursor-pointer rounded-xl border-[1.5px] border-dashed border-gray-300 py-3 text-sm font-medium text-brand-600 hover:bg-brand-50 dark:border-gray-700 dark:text-brand-400 dark:hover:bg-brand-500/10"
-      >
-        {adding ? 'Making it…' : '+ New simulated device'}
-      </button>
-      <p className="mt-1 text-center text-[11px] text-gray-500">A new device waits for approval in the portal before it can be used.</p>
     </Card>
   );
 }
