@@ -5,7 +5,7 @@ import { misplacedText, type Site, type SimDevice, type VerdictKind, type Verdic
 import { deviceStateLabel, runStateLabel } from '../../app/results';
 import { VERDICT } from '../../app/Verdicts';
 import { SIM_COLOR, SIM_COLOR_SOFT } from './SimScore';
-import { failureName } from '../../app/explain';
+import { failureName, noDeviceShort } from '../../app/explain';
 import { ConnLabel, ErrorBanner, runName, SideBadge, Spinner } from '../../components/ui';
 import type { ResultList } from '../../api/app';
 import { EXPECTED, EXPECTED_ORDER, ExpectedChip, expectedColor, expectedKey, type ExpectedKey } from '../../app/expected';
@@ -701,7 +701,9 @@ function compareTails(site: Site, r: ResultList): { total: number; same: number;
                   : st === 'untested'
                     ? 'not tested yet'
                     : 'differs from what the simulator expects';
-    differ.push({ tail: a.terminal, expected: expectedKey(a.expected), portal: row ? statusOfEnd(row.status, row.how, row.reason) : null, why });
+    // Known but with no device now (taken off): its result is still the portal's, and it says so.
+    const off = row?.cable_end.installed === false ? ` · ${noDeviceShort(row.status !== 'untested')}` : '';
+    differ.push({ tail: a.terminal, expected: expectedKey(a.expected), portal: row ? statusOfEnd(row.status, row.how, row.reason) : null, why: why + off });
   }
   differ.sort((x, y) => x.tail.localeCompare(y.tail, undefined, { numeric: true }));
   return { total: answers.length, same: answers.length - differ.length, differ };

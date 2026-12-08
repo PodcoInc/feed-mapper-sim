@@ -75,11 +75,26 @@ export interface Issue {
   channels?: number[];
 }
 
+/** A known cable end with no device on it now (cable_ends_without_device). */
+export interface EndWithoutDevice {
+  id: string;
+  side: 'head' | 'tail';
+  external_id: string;
+  name: string;
+  phases?: number | null;
+  user?: UserRef;
+  last_device_id: string;
+  device_left_at: string | null;
+}
+
 export interface DomainState {
   domain: DomainRef;
   config_version: number;
   devices: DeviceView[];
+  /** The cable ends with a device on them now. */
   cable_ends: CableEnd[];
+  /** Known cable ends whose device was taken off: they and their results stay (heads first). */
+  cable_ends_without_device?: EndWithoutDevice[];
   queue: QueuedRun[];
   active_run: ActiveRun | null;
   warnings: Issue[];
@@ -149,6 +164,10 @@ export interface EndInfo {
   user?: UserRef;
   /** 1, 2 (split-phase) or 3; in a run, as the run recorded it; null: not known. */
   phases?: number | null;
+  /** False: no device on it now (device_id is the last one); its result stays. */
+  installed?: boolean;
+  /** When its device was taken off (installed false). */
+  device_left_at?: string | null;
 }
 
 export interface Candidate {
