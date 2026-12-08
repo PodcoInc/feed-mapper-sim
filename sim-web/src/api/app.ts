@@ -157,12 +157,20 @@ export interface Candidate {
 
 export type Standing = 'waiting' | 'confirmed' | 'decided' | 'rejected' | 'outdated' | 'replaced' | 'cleared';
 
+/** Why a run left an end as it did, in more detail (the server's reason_detail). */
+export interface ReasonDetail {
+  candidates?: Candidate[];
+  /** A no head tail (S-1): heads with its shape on every phase, off only on size; read with sizeMismatchOf. */
+  size_mismatch?: unknown;
+}
+
 export interface EndResult {
   cable_end: EndInfo;
   outcome: 'matched' | 'no_match' | 'inconclusive';
   matched_end: EndInfo | null;
   reason: string | null;
-  reason_detail: { candidates: Candidate[] } | null;
+  /** ambiguous / channel_ambiguous: the candidates; no head (S-1): a head off only on size. */
+  reason_detail: ReasonDetail | null;
   margin: number | null;
   standing: Standing | null;
   /** Matched: which head channel goes with which tail channel; null otherwise. */
@@ -240,6 +248,8 @@ export interface ResultRow {
   reason: string | null;
   /** When inconclusive: the heads that run could not tell apart, best first. */
   candidates: EndInfo[];
+  /** No head (S-1): heads off only on size, as the newest run found; null otherwise. Read with sizeMismatchOf. */
+  size_mismatch?: unknown;
   matched_end: EndInfo | null;
   channel_pairs: number[][] | null;
   /** The pair's channel map in full: each channel pair's currents and scores, from its run. */

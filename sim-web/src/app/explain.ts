@@ -247,6 +247,135 @@ export function explainReason(
 }
 
 /**
+ * S-1 (2026-12-08): no head, but a head whose every phase has the tail's shape failed only on size
+ * (head ÷ tail current past the run's `rms_ratio_max`). Up to `soft_above` times apart the words say
+ * so firmly and point at the CT model (the common mistake); above it they only say it may be a
+ * different cable or a wrong CT setting. Shown only for a no head; a run without the field reads as
+ * before.
+ */
+export interface SizeChannel {
+  head_ch: number;
+  tail_ch: number;
+  head_a: number;
+  tail_a: number;
+  /** Head ÷ tail current. */
+  ratio: number;
+}
+export interface SizeHead {
+  name: string;
+  score?: number | null;
+  /** The channels that failed on size only. */
+  channels: SizeChannel[];
+}
+export interface SizeMismatch {
+  /** Best first, as the run lists them: one, or two too close to tell apart. */
+  heads: SizeHead[];
+  /** Other heads off only on size, not named ("+N more"). */
+  more: number;
+  /** The run's rms_ratio_max. */
+  ratioMax: number;
+  /** The run's soft_above (size_soft_above): further apart than this, the soft words. */
+  softAbove: number;
+}
+export interface SizeWords {
+  soft: boolean;
+  /** How many times apart, as said (2.0, 13). */
+  times: string;
+  /** After a status, e.g. "HS-02 same shape, 2.0× the current". */
+  short: string;
+  /** "HS-02 has the same shape, but 2.0× the current" (no tail name). */
+  headline: string;
+  /** "TS-02: " + headline. */
+  title: string;
+  /** The currents, e.g. "HS-02 26.0 A, TS-02 13.0 A; at most 1.5× counts as one cable". */
+  amps: string;
+  why: string;
+  next: string;
+}
+
+/** Times apart as said: one decimal under 10, whole above (2.0×, 13×). */
+export function timesApart(ratio: number): string {
+  const x = ratio >= 1 ? ratio : 1 / ratio;
+  return x < 10 ? x.toFixed(1) : String(Math.round(x));
+}
+const amp = (a: number) => `${a < 10 ? a.toFixed(2) : a.toFixed(1)} A`;
+const apart = (r: number) => (r >= 1 ? r : 1 / r);
+
+export function sizeWords(tail: string, phases: number, m: SizeMismatch): SizeWords | null {
+  const heads = m.heads.filter((h) => h.channels.length);
+  if (!heads.length) return null;
+  const first = heads[0];
+  const worst = Math.max(...heads.flatMap((h) => h.channels.map((c) => apart(c.ratio))));
+  const soft = worst > m.softAbove;
+  const times = timesApart(worst);
+  const shown = heads.slice(0, 2).map((h) => h.name);
+  const extra = (m.more || 0) + Math.max(0, heads.length - 2);
+  const more = extra > 0 ? ` (+${extra} more)` : '';
+  const orNames = `${shown.join(' or ')}${more}`;
+  const andNames = `${shown.join(' and ')}${more}`;
+  const many = shown.length > 1;
+  // On a tail of more than one phase, the phases that failed (all of them: not named).
+  const chs = phases > 1 && first.channels.length < phases ? first.channels.map((c) => `ch${c.tail_ch}`) : [];
+  const chText = chs.length ? `${list(chs)} ` : '';
+  const c = first.channels.reduce((a, b) => (apart(b.ratio) > apart(a.ratio) ? b : a));
+  const r = typeof first.score === 'number' ? ` (r ${first.score.toFixed(3)})` : '';
+  const max = `${m.ratioMax}×`;
+  const short = `${orNames} ${soft ? 'similar' : 'same'} shape, ${chText}${times}× the current${soft ? ': check the CT' : ''}`;
+  let headline: string;
+  if (soft) headline = `${andNames} ${many ? 'have' : 'has'} a similar shape, but ${chText}${times}× the current`;
+  else if (phases > 1)
+    headline = `${andNames} ${many ? 'fit' : 'fits'} on every phase, but ${chs.length ? `${list(chs)} ${chs.length > 1 ? 'read' : 'reads'} ` : ''}${times}× the current`;
+  else headline = `${andNames} ${many ? 'have' : 'has'} the same shape, but ${times}× the current`;
+  const who = many ? 'they read' : `${first.name} reads`;
+  const on = chs.length ? ` on ch${c.tail_ch}` : '';
+  const why = soft
+    ? `This may be a different cable, or a CT setting may be wrong. The shapes match${r}, but the currents are far apart (${amp(c.head_a)} against ${amp(c.tail_a)}); one cable stays within ${max}.`
+    : `${phases > 1 ? `Each phase has the same shape as ${many ? 'theirs' : `${first.name}'s`}` : `${many ? `${list(shown)}'s current rises and falls` : `${first.name}'s current rises and falls`} just like ${tail}'s${r}`}, but${on} ${who} ${amp(c.head_a)} and ${tail} ${amp(c.tail_a)}. A head and its tail carry the same current, so the run takes them as one cable only within ${max}.`;
+  const next = soft
+    ? `Check the CT first: the model set for ${tail} and how it is clamped. Then measure again.`
+    : chs.length
+      ? `Check the CT on ${tail} ${list(chs)} (its model and how it is clamped), then measure again.`
+      : `Check the CT model set for ${tail} and how its CT is clamped, then measure again. If ${tail} looks right, check ${many ? 'their' : `${first.name}'s`} CT too.`;
+  const amps = soft
+    ? `${amp(c.head_a)} vs ${amp(c.tail_a)}`
+    : `${many ? 'heads' : first.name} ${amp(c.head_a)}, ${tail} ${amp(c.tail_a)}; at most ${max} counts as one cable`;
+  return { soft, times, short, headline, title: `${tail}: ${headline}`, amps, why, next };
+}
+
+/** A compared pair that failed on size only, as its row in a run's pairs reads. */
+export function sizePairLine(ratio: number, ratioMax: number, softAbove: number): { tag: string; soft: boolean; text: string; tail: string } {
+  const soft = apart(ratio) > softAbove;
+  return {
+    tag: 'Closest · size only',
+    soft,
+    text: `${soft ? 'Similar' : 'Same'} shape, current ${timesApart(ratio)}× apart`,
+    tail: `(h/t ${ratio.toFixed(2)}, max ${ratioMax})${soft ? '' : ': CT model or clamp?'}`,
+  };
+}
+
+/**
+ * A no head's size mismatch as the server sends it (S-1): the run's end
+ * `reason_detail.size_mismatch`, or a /results row's `size_mismatch`; null when there is none (older
+ * results, or no head off only on size), so the page reads as before.
+ */
+export function sizeMismatchOf(v: unknown): SizeMismatch | null {
+  const d = v as { heads?: unknown; more?: unknown; ratio_max?: unknown; soft_above?: unknown } | null | undefined;
+  if (!d || typeof d !== 'object' || !Array.isArray(d.heads)) return null;
+  const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+  const heads: SizeHead[] = [];
+  for (const h of d.heads as Record<string, unknown>[]) {
+    const end = h?.cable_end as { name?: unknown } | undefined;
+    const name = typeof end?.name === 'string' ? end.name : null;
+    const channels = (Array.isArray(h?.channels) ? (h.channels as Record<string, unknown>[]) : [])
+      .map((c) => ({ head_ch: num(c.head_ch), tail_ch: num(c.tail_ch), head_a: num(c.head_a), tail_a: num(c.tail_a), ratio: num(c.ratio) }))
+      .filter((c): c is SizeChannel => Object.values(c).every((x) => x !== null) && (c.ratio as number) > 0);
+    if (name && channels.length) heads.push({ name, score: num(h.score), channels });
+  }
+  if (!heads.length) return null;
+  return { heads, more: Math.max(0, Math.round(num(d.more) ?? 0)), ratioMax: num(d.ratio_max) ?? 1.5, softAbove: num(d.soft_above) ?? 4 };
+}
+
+/**
  * Why one channel pair of a run is not the same line (✕ in the tail sheet), in a word or two: no
  * current or over range on either side (the run's own reading of the channel), else the size (head
  * RMS ÷ tail RMS past the run's `rms_ratio_max`), else the shape. Not a score: a pair's agreement
@@ -263,7 +392,7 @@ export function phaseWhy(
   if (read.head?.clipped) return "Above the head CT's range";
   if (read.tail?.clipped) return "Above the tail CT's range";
   const ratio = p.rms_ratio ?? (p.rms_tail > 0 ? p.rms_head / p.rms_tail : NaN);
-  if (Number.isFinite(ratio) && (ratio > ratioMax || ratio < 1 / ratioMax)) return 'Different size';
+  if (Number.isFinite(ratio) && (ratio > ratioMax || ratio < 1 / ratioMax)) return `${timesApart(ratio)}× (max ${ratioMax}×)`;
   return 'Different shape';
 }
 
@@ -279,7 +408,16 @@ export type SheetCase =
   | { k: 'phases_unclear'; heads: string[]; takenBy?: string | null }
   | { k: 'cannot_tell'; heads: { name: string; matchedTo?: string | null }[]; rival?: string | null }
   | { k: 'no_reading'; reason: string; device?: string | null; minAmps?: number | null }
-  | { k: 'no_head'; tail: string; phases: number; sameCount: boolean; notCompared: { name: string; why: string }[]; deadPhases: { name: string; channel: number; why: string }[] }
+  | {
+      k: 'no_head';
+      tail: string;
+      phases: number;
+      sameCount: boolean;
+      notCompared: { name: string; why: string }[];
+      deadPhases: { name: string; channel: number; why: string }[];
+      /** S-1: a head failed on size only. */
+      size?: SizeWords | null;
+    }
   | { k: 'not_right'; tail: string; head: string | null; by: string }
   | { k: 'not_tested'; notRecorded: boolean };
 
@@ -364,6 +502,7 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
       return x ? { title: x.title, why: x.why, next: x.next } : { title: 'No reading', next: `Check the CTs on site, ${RUN_AGAIN}` };
     }
     case 'no_head': {
+      if (c.size) return { title: c.size.title, why: c.size.why, next: c.size.next };
       if (!c.sameCount)
         return {
           title: `No head has the same number of phases as ${c.tail}`,
@@ -405,6 +544,8 @@ export function shortReason(o: {
   sameCount?: boolean;
   /** The run's thresholds.min_amps, for no current. */
   minAmps?: number | null;
+  /** No head, a head failed on size only (S-1). */
+  size?: SizeWords | null;
 }): string | null {
   const c = o.candidates ?? [];
   switch (o.gone) {
@@ -435,6 +576,8 @@ export function shortReason(o: {
       return "Its head is in someone else's confirmed result";
     case 'no_head':
       if (o.rejected) return 'Marked not right: check the clamps, run again';
+      // The chip names the head and the times (S-1); the line, the step.
+      if (o.size) return o.size.soft ? 'May be a different cable: check the CT first, then measure again' : 'Check the CT model and clamp, then measure again';
       return o.sameCount === false ? 'No head with the same number of channels' : 'No head carries the same current';
     default:
       return null;

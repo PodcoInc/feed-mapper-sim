@@ -15,7 +15,7 @@ import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
 import { reasonDetail, statusOfEnd, type Status } from '../../app/StatusChip';
-import { readingReason } from '../../app/explain';
+import { readingReason, sizeMismatchOf, sizeWords } from '../../app/explain';
 import { LivePill } from '../../app/LivePill';
 import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
 import { issueSentence } from '../../app/startCheck';
@@ -366,8 +366,12 @@ function lookOf(e: BoardEnd, r: ResultRow | undefined): Look {
       return cands.length
         ? { status, detail: reasonDetail(r.reason, cands.length), gone: null, draw: { kind: 'cands', heads: cands, k: 'cannot_tell' }, note: `${names} ?`, grey: false }
         : { status, detail: reasonDetail(r.reason), gone: null, draw: null, note: readingReason(r.reason)?.short, grey: false };
-    case 'no_head':
-      return { status, gone: null, draw: { kind: 'edge', k: 'no_head', stub: false }, grey: false };
+    case 'no_head': {
+      // S-1: a head with its shape was off only on size: named on the chip; still no line.
+      const sm = sizeMismatchOf(r.size_mismatch);
+      const size = sm ? sizeWords(r.cable_end.name, e.channels || 1, sm) : null;
+      return { status, detail: size?.short, gone: null, draw: { kind: 'edge', k: 'no_head', stub: false }, grey: false };
+    }
     case 'not_connected':
       return { status, gone: null, draw: null, grey: true };
     default:

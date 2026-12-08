@@ -3,7 +3,7 @@ import type { EndResult, ResultRow } from '../api/app';
 import { chColor } from './channels';
 import { GoneChip, goneKey, type LineKey } from './lineStates';
 import { boxHeight, EndBox, PORT_GAP, Wires, type WireLabel, type WireLine } from './Wires';
-import { shortReason } from './explain';
+import { shortReason, sizeMismatchOf, sizeWords } from './explain';
 import { reasonDetail, STATUS, StatusChip, statusOfEnd, statusOfOutcome, type Status } from './StatusChip';
 
 const NO_READING: Record<string, string> = {
@@ -32,6 +32,7 @@ export function MiniRow({
   actions,
   sameCount,
   minAmps,
+  phases,
 }: {
   row: ResultRow;
   end?: EndResult;
@@ -44,6 +45,8 @@ export function MiniRow({
   sameCount?: boolean;
   /** The run's thresholds.min_amps: said in the step for no current (P3). */
   minAmps?: number | null;
+  /** The tail's number of phases: a head off on size on some of them names those (S-1). */
+  phases?: number;
 }) {
   const [rejecting, setRejecting] = useState(false);
   const gone = end ? goneKey(end.standing) : null;
@@ -61,6 +64,9 @@ export function MiniRow({
   const cands: { name: string; to?: string }[] = end
     ? (end.reason_detail?.candidates ?? []).map((c) => ({ name: c.cable_end.name, to: c.matched_to?.name }))
     : row.candidates.map((c) => ({ name: c.name }));
+  // S-1: no head, but a head with its shape was off only on size.
+  const sm = sizeMismatchOf(end && !settledHere ? end.reason_detail?.size_mismatch : row.size_mismatch);
+  const size = sm ? sizeWords(row.cable_end.name, phases ?? 1, sm) : null;
   // An answer that no longer counts says only that (its tag): the group's title says why.
   const why =
     (status === 'to_confirm' && !gone) || gone
@@ -73,10 +79,12 @@ export function MiniRow({
           rejected: row.rejected && !row.how,
           sameCount,
           minAmps,
+          size: status === 'no_head' ? size : null,
         });
   // After the status, why (P3): "no current", "recording missing", "2 heads look the same".
   const reasonCode = end ? end.reason : row.reason;
-  const detail = status === 'cannot_tell' || status === 'not_tested' ? reasonDetail(reasonCode, cands.length) : undefined;
+  const detail =
+    status === 'cannot_tell' || status === 'not_tested' ? reasonDetail(reasonCode, cands.length) : status === 'no_head' && !gone && size ? size.short : undefined;
   const fork = !head && (status === 'cannot_tell' || status === 'phases_unclear') && !reading && cands.length > 0;
 
   return (
