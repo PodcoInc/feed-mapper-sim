@@ -58,7 +58,7 @@ func (r *reading) rms(t0, durUs int64) float64 {
 	if r == nil || durUs <= 0 {
 		return 0
 	}
-	// A point every 2.5 ms: an eighth of a 50 Hz cycle.
+	// A point every 2.5 ms: an eighth of a 50 Hz cycle, a sixth and a bit of a 60 Hz one.
 	points := max(durUs/2500, 8)
 	var sq float64
 	for k := int64(0); k < points; k++ {

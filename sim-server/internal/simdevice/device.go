@@ -1210,7 +1210,7 @@ func (d *Device) aPerCountOf(s *session, ch uint8) float64 {
 
 func (s *session) mains() uint32 {
 	if s.cts == nil || s.cts.MainsHz == 0 {
-		return 50
+		return 60 // the server's default
 	}
 	return s.cts.MainsHz
 }
