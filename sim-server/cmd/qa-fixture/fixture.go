@@ -212,7 +212,7 @@ func (f *fixture) install() error {
 		body := map[string]any{
 			"domain":     map[string]any{"external_id": f.site, "name": "QA Fixture"},
 			"side":       e.side,
-			"cable_ends": []map[string]any{{"external_id": e.id, "name": e.id, "channels": ch}},
+			"cable_ends": []map[string]any{{"external_id": e.id, "name": e.id, "phases": e.phases, "channels": ch}},
 		}
 		if err := f.call("PUT", f.app(who, "devices/"+e.mac+"/assignment"), nil, body, nil); err != nil {
 			return fmt.Errorf("install %s on %s: %w", e.mac, e.id, err)

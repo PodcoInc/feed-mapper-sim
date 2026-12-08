@@ -203,3 +203,61 @@ func TestTrendPerInstance(t *testing.T) {
 		t.Fatalf("unknown site: %v", err)
 	}
 }
+
+// A terminal's phases follow the line it is wired to; an override wins; a
+// terminal on nothing has as many phases as channels. Never taken from a
+// request, never kept.
+func TestTerminalPhases(t *testing.T) {
+	s, st := open(t)
+	site := Site{ExternalID: "PH",
+		Instances: []Instance{{ID: "L1", Source: "F"}, {ID: "L3", Source: "P"}},
+		Terminals: []Terminal{
+			{ID: "T-1", Side: "tail", Channels: 1, Slots: []Slot{{Instance: "L1"}}},
+			// A 3-phase line clamped with 1 CT (E2E-30 T-19): still 3-phase.
+			{ID: "T-19", Side: "tail", Channels: 1, Slots: []Slot{{Instance: "L3", Conductor: 1}}, Phases: 1},
+			{ID: "TAP", Side: "tail", Channels: 1, Slots: []Slot{{Instance: "L3", Conductor: 2}}, PhasesOverride: 1},
+			{ID: "SPLIT", Side: "tail", Channels: 2, Slots: []Slot{{Instance: "L1"}, {Instance: "L1"}}, PhasesOverride: 2},
+			{ID: "OFF", Side: "tail", Channels: 2},
+		}}
+	got, err := s.Create(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"T-1": 1, "T-19": 3, "TAP": 1, "SPLIT": 2, "OFF": 2}
+	check := func(what string, x Site) {
+		t.Helper()
+		for _, tm := range x.Terminals {
+			if tm.Phases != want[tm.ID] {
+				t.Fatalf("%s: %s has %d phases, want %d", what, tm.ID, tm.Phases, want[tm.ID])
+			}
+		}
+	}
+	check("create", got)
+	g, _ := s.Get("PH")
+	check("get", g)
+	check("list", s.List()[0])
+	// A whole site sent back (phases included) does not freeze them as overrides.
+	ts := g.Terminals
+	ts[0].Phases = 3
+	up, err := s.Update("PH", Patch{Terminals: &ts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("update", up)
+	if up.Terminals[0].PhasesOverride != 0 {
+		t.Fatalf("phases taken as an override: %+v", up.Terminals[0])
+	}
+	// The override is kept.
+	again, err := Open(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Source = s.Source
+	r, _ := again.Get("PH")
+	check("reload", r)
+	// Only 1, 2 or 3 (or none).
+	ts[0].PhasesOverride = 4
+	if _, err := s.Update("PH", Patch{Terminals: &ts}); err == nil {
+		t.Fatal("override 4 taken")
+	}
+}
