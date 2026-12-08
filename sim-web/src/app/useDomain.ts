@@ -56,8 +56,14 @@ export function useDomain(user: string, site: string) {
   const runRef = useRef<RunSummary | null>(null);
   runRef.current = run?.run ?? null;
 
+  // reload, for a message that changes the site's cable ends (defined below).
+  const reloadRef = useRef<() => void>(() => undefined);
   const apply = useCallback((m: ServerMessage) => {
     switch (m.type) {
+      case 'cable_end':
+        // A cable end was removed: the site again, as after a config change.
+        reloadRef.current();
+        break;
       case 'device':
         setState((s) => s && { ...s, devices: s.devices.map((d) => (d.device_id === m.device.device_id ? m.device : d)) });
         break;
@@ -107,6 +113,7 @@ export function useDomain(user: string, site: string) {
       return null;
     }
   }, [api, site]);
+  reloadRef.current = () => void reload();
 
   useEffect(() => {
     let closed = false;

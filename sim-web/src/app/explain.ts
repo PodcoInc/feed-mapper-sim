@@ -467,6 +467,28 @@ export function takenOffText(at: string | null): string {
 }
 
 /**
+ * One channel pair in words, with the phases when they help: "L1 ch1 → L1 ch2" on an end of more
+ * than one phase whose pair the server gives in `phase_pairs` ([head L, tail L], beside
+ * channel_pairs); else "ch1 → ch2" as before. The phases are the server's, never worked out here.
+ */
+export function pairLabel(pair: number[], phasePair: number[] | null | undefined, phases: number | null | undefined): string {
+  const [h, t] = pair;
+  if (!phasePair || phasePair.length < 2 || !phases || phases < 2) return `ch${h} → ch${t}`;
+  return `L${phasePair[0]} ch${h} → L${phasePair[1]} ch${t}`;
+}
+
+/** The phase pair at the same place as a channel pair (phase_pairs follows channel_pairs' order). */
+export function phasePairAt(channelPairs: number[][] | null | undefined, phasePairs: number[][] | null | undefined, pair: number[]): number[] | null {
+  const i = (channelPairs ?? []).findIndex((p) => p[0] === pair[0] && p[1] === pair[1]);
+  return i >= 0 ? (phasePairs?.[i] ?? null) : null;
+}
+
+/** A channel's phase on a card of a 2- or 3-phase end ("L1"), from the server's channels[].phase; null otherwise. */
+export function phaseTag(phase: number | null | undefined, phases: number | null | undefined): string | null {
+  return phase && phases && phases > 1 ? `L${phase}` : null;
+}
+
+/**
  * Why one channel pair of a run is not the same line (✕ in the tail sheet), in a word or two: no
  * current or over range on either side (the run's own reading of the channel), else the size (head
  * RMS ÷ tail RMS past the run's `rms_ratio_max`), else the shape. Not a score: a pair's agreement

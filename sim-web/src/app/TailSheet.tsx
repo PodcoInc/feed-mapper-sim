@@ -4,7 +4,7 @@ import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
-import { explainSheet, noDeviceWords, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
+import { explainSheet, noDeviceWords, pairLabel, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
 import { reasonDetail, StatusChip, type Status } from './StatusChip';
@@ -321,7 +321,8 @@ function sheetView(
                 <tr key={`${p.head.channel}-${p.tail.channel}`} className="border-t border-gray-100 dark:border-gray-800">
                   <td className="py-1">
                     <span className="mr-1 inline-block size-2 rounded-full" style={{ background: chColor(p.head.channel) }} />
-                    ch{p.head.channel} → ch{p.tail.channel}
+                    {/* With the phases when the server gives them (L1 ch1 → L1 ch2), on an end of more than one. */}
+                    {pairLabel([p.head.channel, p.tail.channel], phasePairAt(d.channel_pairs, d.phase_pairs, [p.head.channel, p.tail.channel]), d.cable_end.phases)}
                   </td>
                   <td className="py-1 text-right tabular-nums">{amps(p.rms_head)}</td>
                   <td className="py-1 text-right tabular-nums">{amps(p.rms_tail)}</td>

@@ -53,7 +53,8 @@ export interface CableEnd {
   user?: UserRef;
   external_id: string;
   name: string;
-  channels: { channel: number; ct: string }[];
+  /** Each channel's CT and the phase it reads (L1…, the server's). */
+  channels: { channel: number; ct: string; phase?: number }[];
   /** 1, 2 (split-phase) or 3; null: not known (an old end never bound nor run). */
   phases?: number | null;
 }
@@ -120,7 +121,7 @@ export interface AssignmentBody {
   domain: { external_id: string; name: string };
   side: 'head' | 'tail';
   /** Every cable end on the device (a PUT replaces them all), each with its phases and a CT on each. */
-  cable_ends: { external_id: string; name: string; phases: 1 | 2 | 3; channels: { channel: number; ct: string }[] }[];
+  cable_ends: { external_id: string; name: string; phases: 1 | 2 | 3; channels: { channel: number; ct: string; phase?: number }[] }[];
 }
 
 /** GET/PUT /devices/{id}/assignment: the domain, its config version and the device's assignment there. */
@@ -131,7 +132,7 @@ export interface Assignment {
     device_id: string;
     side: 'head' | 'tail';
     user?: UserRef | null;
-    cable_ends: { cable_end_id?: string; external_id: string; name: string; phases?: number | null; channels: { channel: number; ct: string }[] }[];
+    cable_ends: { cable_end_id?: string; external_id: string; name: string; phases?: number | null; channels: { channel: number; ct: string; phase?: number }[] }[];
   } | null;
   /** PUT only: whether anything changed. */
   changed?: boolean;
@@ -276,6 +277,8 @@ export interface ResultRow {
   size_mismatch?: unknown;
   matched_end: EndInfo | null;
   channel_pairs: number[][] | null;
+  /** The same pairs as phases, [head L, tail L], in channel_pairs' order (cable-end-persist 2). */
+  phase_pairs?: number[][] | null;
   /** The pair's channel map in full: each channel pair's currents and scores, from its run. */
   channel_map: ChannelPair[] | null;
   /** The run those numbers come from: the one a confirmed result was taken from, or that suggests it. */
@@ -407,7 +410,9 @@ export type ServerMessage =
   | { type: 'device'; change: 'online' | 'offline'; device: DeviceView }
   | { type: 'warnings'; warnings: Issue[] }
   | { type: 'watch_status'; device_id: string; state: WatchState; reason?: string; run_id?: string }
-  | { type: 'live'; device_id: string; start: string; window_ms: number; channels: number[]; count: number; samples: number[][] };
+  | { type: 'live'; device_id: string; start: string; window_ms: number; channels: number[]; count: number; samples: number[][] }
+  /** A known cable end was removed (cable-end-persist step 2): the site is read again. */
+  | { type: 'cable_end'; change: 'removed'; config_version: number; cable_end: EndInfo & { removed_at?: string } };
 
 /** mapper-server's error, whole: code, message and the extra fields some codes carry. */
 export interface AppErrorBody {

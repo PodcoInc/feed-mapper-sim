@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { phaseTag } from '../../app/explain';
 import { PhaseChip } from '../../app/PhaseChip';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { DeviceView, DomainState } from '../../api/app';
@@ -46,6 +47,8 @@ const rank = (d: DeviceView) => (!d.online ? 0 : low(d) ? 1 : 2);
 interface Chan {
   ch: number;
   a: number | null;
+  /** Its phase on a 2- or 3-phase end ("L1"), from the server. */
+  l?: string | null;
 }
 
 /** One device as the page shows it: its cable ends (each with its channels), whose tail, its watch. */
@@ -70,7 +73,12 @@ function itemsOf(state: DomainState, user: string, watches: ReturnType<typeof us
     const chans = used.map((c, i) => ({ ch: c.channel, a: last?.[i] ?? c.rms_a, end: c.binding?.cable_end_id }));
     const ends = state.cable_ends
       .filter((c) => c.device_id === dev.device_id)
-      .map((c) => ({ id: c.id, name: c.name, phases: c.phases, chans: chans.filter((x) => x.end === c.id) }))
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        phases: c.phases,
+        chans: chans.filter((x) => x.end === c.id).map((x) => ({ ...x, l: phaseTag(c.channels.find((k) => k.channel === x.ch)?.phase, c.phases) })),
+      }))
       .sort((a, b) => byName(a.name, b.name));
     const w = watches.get(dev.device_id)?.state;
     const name = dev.name ?? dev.device_id;
@@ -80,7 +88,8 @@ function itemsOf(state: DomainState, user: string, watches: ReturnType<typeof us
       name,
       label: ends.length ? ends.map((e) => e.name).join(' / ') : name,
       owner: dev.side === 'tail' && dev.user && dev.user.id !== user ? who(dev.user) : null,
-      chans,
+      // One cable end: its channels with their phases (L1…); else the device's.
+      chans: ends.length === 1 ? ends[0].chans : chans,
       watch: dev.watched ? (w === 'paused' ? 'paused' : 'watching') : null,
     };
   });
@@ -238,6 +247,7 @@ function Amps({ chans, end }: { chans: Chan[]; end?: string }) {
       {chans.map((c, i) => (
         <span key={c.ch}>
           {i > 0 && <span className="text-gray-400"> · </span>}
+          {c.l && <span className="font-normal text-gray-500 dark:text-gray-400">{c.l} </span>}
           <span style={{ color: chColor(c.ch) }}>ch{c.ch}</span> {c.a == null ? '—' : c.a.toFixed(1)}
         </span>
       ))}

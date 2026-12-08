@@ -1,5 +1,5 @@
 import { ColTitle } from '../components/ui/rules';
-import { noDeviceWords } from './explain';
+import { noDeviceWords, phaseTag } from './explain';
 import { PhaseChip } from './PhaseChip';
 import type { CableEnd, DeviceView, Issue } from '../api/app';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
@@ -174,7 +174,7 @@ export function CableEndCard({
           id={id}
           side={side}
           linked={linked}
-          chans={end.channels.map((c) => ({ ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))}
+          chans={end.channels.map((c) => ({ ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null, l: phaseTag(c.phase, end.phases) }))}
         />
       </div>
     </Tag>
@@ -232,7 +232,8 @@ function Amps({
   id: string;
   side: 'head' | 'tail';
   linked: number[];
-  chans: { ch: number; a: number | null }[];
+  /** `l`: its phase on a 2- or 3-phase end ("L1"), from the server; none otherwise. */
+  chans: { ch: number; a: number | null; l?: string | null }[];
 }) {
   // Out past the padding (10px) and the border (1.5px), centred on the card's edge.
   const edge = 'calc(-0.625rem - 1.5px - 6px)';
@@ -247,6 +248,7 @@ function Amps({
               className="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-[2.5px] bg-white dark:bg-gray-900"
               style={{ borderColor: chColor(c.ch), [side === 'head' ? 'right' : 'left']: edge, ...(on ? { background: chColor(c.ch) } : {}) }}
             />
+            {c.l && <span className="text-gray-500 dark:text-gray-400">{c.l}</span>}
             <span className="font-semibold" style={{ color: chColor(c.ch) }}>
               ch{c.ch}
             </span>
@@ -386,6 +388,27 @@ export function CableLines({
   // A conflict of several channels (lines audit P4): one grey line between brackets, not a line a
   // channel; what matters is that the head is taken, not which phase goes where.
   const conflictBracket = k === 'conflict' && rows.length > 1;
+  // The tail has no device now (no ports; cable-end-persist), the head has: one line, as the portal's
+  // Map draws it, from the head's middle channel's port (its colour) all the way to the tail card's
+  // left edge at its middle, the badge at its middle. (Not the short grey stub between the cards: it
+  // read as a broken line.)
+  const tailHasPorts = [...at.keys()].some((key) => key.startsWith(`${tail}|`));
+  if (rows.length && !conflictBracket && !tailHasPorts && rows.every((r) => r.a && !r.b)) {
+    const mid = [...rows].sort((x, y) => x.hc - y.hc)[Math.floor((rows.length - 1) / 2)];
+    const x1 = mid.a!.left + mid.a!.width / 2;
+    const y1 = mid.a!.top + mid.a!.height / 2;
+    const ty = t.top + t.height / 2;
+    return (
+      <>
+        <path d={path(y1, ty, x1, t.left)} fill="none" stroke={strokeOf(k, mid.hc)} strokeWidth={2.2} strokeDasharray={dash} />
+        {k && (
+          <g {...tap}>
+            <LineBadge k={k} cx={(x1 + t.left) / 2} cy={(y1 + ty) / 2} r={8} />
+          </g>
+        )}
+      </>
+    );
+  }
   if (!rows.length || rows.some((r) => !r.a || !r.b) || conflictBracket) {
     // One line for the cable: from the middle of each card's channel column (not a channel's port,
     // which would read as that channel's pair), else the card's middle.
