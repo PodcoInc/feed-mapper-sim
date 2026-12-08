@@ -444,6 +444,29 @@ export function sameDraft(a: InstallDraft, b: InstallDraft): boolean {
 }
 
 /**
+ * A cable end with no device on it now (its device was taken off), whose result stays: the map
+ * records the cable, not the device (cable-end-persist, 2026-12-08). `at`: when the device left,
+ * already in the page's words (e.g. "12-08 14:27"); null when not known.
+ */
+export function noDeviceWords(name: string, at: string | null): { short: string; why: string; next: string } {
+  return {
+    short: 'no device now · result kept',
+    why: `No device on it now: its device was taken off${at ? ` (${at})` : ''}. The result stays: it is the cable's, not the device's.`,
+    next: `Nothing to do. To check it again, install a device on ${name} and measure.`,
+  };
+}
+
+/** The short words for an end with no device now: "result kept" only when it has a result to keep. */
+export function noDeviceShort(hasResult: boolean): string {
+  return hasResult ? 'no device now · result kept' : 'no device now';
+}
+
+/** A device cell for an end with no device now: "— (taken off 12-08 14:27)". */
+export function takenOffText(at: string | null): string {
+  return at ? `— (taken off ${at})` : '— (taken off)';
+}
+
+/**
  * Why one channel pair of a run is not the same line (✕ in the tail sheet), in a word or two: no
  * current or over range on either side (the run's own reading of the channel), else the size (head
  * RMS ÷ tail RMS past the run's `rms_ratio_max`), else the shape. Not a score: a pair's agreement

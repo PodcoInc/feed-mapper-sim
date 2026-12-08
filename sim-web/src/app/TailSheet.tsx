@@ -4,7 +4,7 @@ import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
-import { explainSheet, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
+import { explainSheet, noDeviceWords, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
 import { reasonDetail, StatusChip, type Status } from './StatusChip';
@@ -160,6 +160,19 @@ export function TailSheet({
                 <Words c={view.c} />
                 {view.table}
               </>
+            )}
+            {/* Its device was taken off: no device now, the result stays (cable-end-persist). */}
+            {d.cable_end.installed === false && (
+              <div className="rounded-lg border-[1.5px] border-dashed border-gray-300 px-2.5 py-1.5 text-[13px] text-gray-700 dark:border-gray-600 dark:text-gray-200">
+                {noDeviceWords(d.cable_end.name, d.cable_end.device_left_at ? dayTime(d.cable_end.device_left_at) : null).why}
+                <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{noDeviceWords(d.cable_end.name, null).next}</div>
+                <Link
+                  to={`${base}?end=${encodeURIComponent(d.cable_end.external_id)}`}
+                  className="mt-1.5 inline-block rounded-lg border-[1.5px] border-brand-500 px-2.5 py-1 text-xs font-semibold text-brand-600 dark:text-brand-400"
+                >
+                  + Install a device
+                </Link>
+              </div>
             )}
             {view.notes.map((n, i) => (
               <p key={i} className="rounded-lg bg-warning-50 px-2.5 py-1.5 text-xs text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">

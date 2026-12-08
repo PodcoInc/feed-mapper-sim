@@ -636,7 +636,14 @@ function InstallSteps() {
                   {/* Not saved, or changed since: Save (grey until a CT is on each phase); else Done. */}
                   {!assigned || dirty ? (
                     <Button className="flex-1 py-2.5 text-base" disabled={busy || !view.canSave} loading={busy} onClick={() => void save()}>
-                      {view.canSave || !phases ? 'Save' : `Save · ${draft.ports.length} of ${phases} phases`}
+                      {/* Grey, it says why: the phases, the CT model, or how many CTs are on. */}
+                      {view.canSave
+                        ? 'Save'
+                        : !phases
+                          ? 'Choose the phases first'
+                          : !ct
+                            ? 'Choose the CT model first'
+                            : `Save · ${draft.ports.length} of ${phases} phases`}
                     </Button>
                   ) : (
                     <Button className="flex-1 py-2.5 text-base" disabled={busy} onClick={done}>

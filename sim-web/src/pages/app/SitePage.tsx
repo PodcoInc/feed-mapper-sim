@@ -1,7 +1,7 @@
 import { SettleWords, settleRowClass } from '../../components/ui/rules';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import type { CableEnd, DeviceView, Issue, ResultRow } from '../../api/app';
+import type { CableEnd, DeviceView, EndWithoutDevice, Issue, ResultRow } from '../../api/app';
 import { ApiError, errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
 import { appBase, replacedLive, runStateLabel, settleRows, who } from '../../app/results';
@@ -23,7 +23,7 @@ import { BlockedBox } from '../../app/Blocked';
 import { CableEndCard, CableLines, CandidateLines, ColumnTitle, EdgeBadge, fillPairs, linkedChannels, measureBoard } from '../../app/CableEndCard';
 import { goneKeyOfRow, LegendLink, type LineKey } from '../../app/lineStates';
 import { TailSheet } from '../../app/TailSheet';
-import { BackLink } from '../../components/ui/rules';
+import { BackLink, dayTime } from '../../components/ui/rules';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
@@ -134,7 +134,7 @@ export default function SitePage() {
       ? `${who(othersQueued[0].user)}'s run waits to start${othersQueued.length > 1 ? `, ${othersQueued.length - 1} more after it` : ''}`
       : null;
   const mine = useMemo(() => (state?.devices ?? []).filter((x) => x.side === 'tail' && x.user?.id === user), [state, user]);
-  const ends = useMemo(() => board(siteRec, state?.cable_ends ?? []), [siteRec, state]);
+  const ends = useMemo(() => board(siteRec, state?.cable_ends ?? [], state?.cable_ends_without_device ?? []), [siteRec, state]);
   // No state to draw (signed out, no server, not read yet): the page shows a box, not the board.
   const boxed = siteRec !== null && (!!d.blocked || (!state && d.conn.kind !== 'not_found'));
   // Each tail's look on the board (its status, what is drawn, a note), and each head's reading.
@@ -145,7 +145,8 @@ export default function SitePage() {
   const tailEnds = ends.filter((e) => e.side === 'tail');
   const kindOf = (e: BoardEnd): Show => {
     const l = looks.get(e.id);
-    return !e.end ? 'uninstalled' : l?.gone ? 'gone' : (l?.status ?? 'not_tested');
+    // No device now but a result kept (cable-end-persist): counted by its result, not as uninstalled.
+    return !e.end && !l?.noDevice ? 'uninstalled' : l?.gone ? 'gone' : (l?.status ?? 'not_tested');
   };
   const counts = new Map<Show, number>();
   for (const e of tailEnds) counts.set(kindOf(e), (counts.get(kindOf(e)) ?? 0) + 1);
@@ -297,13 +298,24 @@ interface BoardEnd {
   side: 'head' | 'tail';
   channels: number;
   end: CableEnd | null;
+  /** No device on it now, but known (its device was taken off): its result stays. */
+  kept?: EndWithoutDevice | null;
 }
 
-/** The site's terminals, each with its cable end if a device is on it; cable ends typed in the app (no terminal) too. */
-function board(site: Site | null, cableEnds: CableEnd[]): BoardEnd[] {
+/**
+ * The site's terminals, each with its cable end if a device is on it, or the known end whose device
+ * was taken off (`kept`: it and its result stay, cable-end-persist); cable ends typed in the app (no
+ * terminal) too.
+ */
+function board(site: Site | null, cableEnds: CableEnd[], withoutDevice: EndWithoutDevice[]): BoardEnd[] {
   const byExt = new Map(cableEnds.map((c) => [c.external_id, c]));
-  const out: BoardEnd[] = (site?.terminals ?? []).map((t) => ({ id: t.id, name: t.name || t.id, side: t.side, channels: t.channels, end: byExt.get(t.id) ?? null }));
+  const keptByExt = new Map(withoutDevice.map((c) => [c.external_id, c]));
+  const out: BoardEnd[] = (site?.terminals ?? []).map((t) => {
+    const end = byExt.get(t.id) ?? null;
+    return { id: t.id, name: t.name || t.id, side: t.side, channels: t.channels, end, kept: end ? null : (keptByExt.get(t.id) ?? null) };
+  });
   for (const c of cableEnds) if (!out.some((e) => e.id === c.external_id)) out.push({ id: c.external_id, name: c.name, side: c.side, channels: c.channels.length, end: c });
+  for (const c of withoutDevice) if (!out.some((e) => e.id === c.external_id)) out.push({ id: c.external_id, name: c.name, side: c.side, channels: c.phases ?? 1, end: null, kept: c });
   return out.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 }
 
@@ -330,6 +342,8 @@ interface Look {
   draw: Draw | null;
   note?: ReactNode;
   grey: boolean;
+  /** Its device was taken off; its result stays (the card's dashed "no device now" slot). */
+  noDevice?: boolean;
 }
 
 /**
@@ -340,7 +354,14 @@ interface Look {
  * the card; not connected and not tested grey cards.
  */
 function lookOf(e: BoardEnd, r: ResultRow | undefined): Look {
-  if (!e.end) return { status: null, gone: null, draw: null, grey: false };
+  // No device on it now: a known end with a result is drawn by it (line and chip), the dashed slot
+  // saying so; with none, as an end never installed.
+  if (!e.end && !(e.kept && r && r.status !== 'untested')) return { status: null, gone: null, draw: null, grey: false };
+  if (!e.end) return { ...lookOfRow(e, r), noDevice: true, grey: false };
+  return lookOfRow(e, r);
+}
+
+function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
   if (!r || r.status === 'untested') return { status: 'not_tested', gone: null, draw: null, grey: true };
   const gone = goneKeyOfRow(r);
   if (gone) return { status: null, gone, draw: null, grey: false };
@@ -453,7 +474,7 @@ function SiteBoard({
     const d = looks.get(t.id)?.draw;
     if (d?.kind !== 'cable' || !headIds.has(d.head)) return [];
     const h = heads.find((x) => x.id === d.head);
-    return [{ head: d.head, tail: t.id, tailId: t.end?.id ?? null, status: d.status, pairs: d.status === 'phases_unclear' ? null : fillPairs(d.pairs, h?.end?.channels, t.end?.channels) }];
+    return [{ head: d.head, tail: t.id, tailId: t.end?.id ?? t.kept?.id ?? null, status: d.status, pairs: d.status === 'phases_unclear' ? null : fillPairs(d.pairs, h?.end?.channels, t.end?.channels) }];
   });
   const linked = linkedChannels(cables);
   const sel = tails.find((t) => t.end && t.end.id === selected);
@@ -489,7 +510,8 @@ function SiteBoard({
     const l = e.side === 'tail' ? looks.get(e.id) : undefined;
     const hr = e.side === 'head' ? rowOf.get(e.id) : undefined;
     // A tail a run tested opens its sheet; a head, or a tail not tested, its device (install page).
-    const tested = !!e.end && !!l && l.status !== 'not_tested';
+    const tested = (!!e.end || !!e.kept) && !!l && l.status !== 'not_tested';
+    const endId = e.end?.id ?? e.kept?.id ?? null;
     return (
       <CableEndCard
         key={e.id}
@@ -514,7 +536,8 @@ function SiteBoard({
         action={
           <span className="rounded-full border-[1.5px] border-brand-500 px-2 text-[11px] font-semibold text-brand-600 dark:text-brand-400">+ Install</span>
         }
-        onClick={() => (tested ? onTail(e.end!.id) : onOpen(e))}
+        kept={l?.noDevice ? { at: e.kept?.device_left_at ? dayTime(e.kept.device_left_at) : null } : undefined}
+        onClick={() => (tested && endId ? onTail(endId) : onOpen(e))}
       />
     );
   };
