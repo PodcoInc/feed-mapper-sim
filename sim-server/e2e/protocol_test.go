@@ -226,7 +226,7 @@ func (a *app) assign(t *testing.T, mac, side, end, ct string) {
 		"domain": map[string]any{"external_id": a.domain, "name": "Site " + a.domain},
 		"side":   side,
 		"cable_ends": []any{map[string]any{
-			"external_id": end, "name": "Cable " + end,
+			"external_id": end, "name": "Cable " + end, "phases": 1,
 			"channels": []any{map[string]any{"channel": 1, "ct": ct}},
 		}},
 	}, 200, 201)

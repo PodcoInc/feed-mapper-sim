@@ -39,6 +39,14 @@ type Terminal struct {
 	Slots    []Slot  `json:"slots"`    // one per channel: L1, L2, L3
 	X        float64 `json:"x"`
 	Y        float64 `json:"y"`
+
+	// PhasesOverride: how many phases the cable has, when not as wired (e.g.
+	// a single-phase tap of a three-phase line: 1). 0: as wired.
+	PhasesOverride int `json:"phases_override,omitempty"`
+	// Phases is derived, never stored or taken from a request: the override,
+	// else the phases of the line its first wired slot carries, else Channels.
+	// The app sends it as the cable end's phases.
+	Phases int `json:"phases"`
 }
 
 // Slot is a conductor of a terminal: the line it carries (an instance, and
@@ -159,7 +167,7 @@ func (s *Store) save() error {
 func (s *Store) listLocked() []Site {
 	out := []Site{}
 	for _, site := range s.sites {
-		out = append(out, clone(site))
+		out = append(out, s.withPhases(clone(site)))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ExternalID < out[j].ExternalID })
 	return out
@@ -196,7 +204,34 @@ func (s *Store) Get(id string) (Site, error) {
 	if !ok {
 		return Site{}, fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
-	return clone(site), nil
+	return s.withPhases(clone(site)), nil
+}
+
+// withPhases fills each terminal's derived Phases (see Terminal.Phases).
+func (s *Store) withPhases(site Site) Site {
+	srcOf := map[string]string{}
+	for _, in := range site.Instances {
+		srcOf[in.ID] = in.Source
+	}
+	for i := range site.Terminals {
+		t := &site.Terminals[i]
+		t.Phases = t.Channels
+		for _, sl := range t.Slots {
+			if sl.Instance == "" {
+				continue
+			}
+			if name, ok := srcOf[sl.Instance]; ok && s.Source != nil {
+				if src := s.Source(name); src != nil && src.Phases > 0 {
+					t.Phases = src.Phases
+				}
+			}
+			break
+		}
+		if t.PhasesOverride != 0 {
+			t.Phases = t.PhasesOverride
+		}
+	}
+	return site
 }
 
 // Domains is the external ids of every site: the domains an app user's token
@@ -230,7 +265,7 @@ func (s *Store) Create(site Site) (Site, error) {
 		delete(s.sites, site.ExternalID)
 		return Site{}, err
 	}
-	return clone(&site), nil
+	return s.withPhases(clone(&site)), nil
 }
 
 // Update changes a site.
@@ -262,7 +297,7 @@ func (s *Store) Update(id string, p Patch) (Site, error) {
 	if s.OnChange != nil {
 		go s.OnChange()
 	}
-	return clone(&next), nil
+	return s.withPhases(clone(&next)), nil
 }
 
 // RenameSource makes every instance of a source on every site name it by its
@@ -355,6 +390,9 @@ func (s *Store) validate(site *Site) error {
 		if t.Side != "head" && t.Side != "tail" {
 			problems = append(problems, fmt.Sprintf("terminals: side of %s is head or tail", t.ID))
 		}
+		if t.PhasesOverride < 0 || t.PhasesOverride > 3 {
+			problems = append(problems, fmt.Sprintf("terminals: phases_override of %s is 1, 2 or 3 (or none)", t.ID))
+		}
 		if t.Channels < 1 || t.Channels > 3 {
 			problems = append(problems, fmt.Sprintf("terminals: %s has 1–3 channels", t.ID))
 			continue
@@ -427,6 +465,7 @@ func tidy(site *Site) {
 		t := &site.Terminals[i]
 		t.ID = strings.TrimSpace(t.ID)
 		t.Name = strings.TrimSpace(t.Name)
+		t.Phases = 0 // derived on the way out, never kept
 		if t.Name == "" {
 			t.Name = t.ID
 		}
