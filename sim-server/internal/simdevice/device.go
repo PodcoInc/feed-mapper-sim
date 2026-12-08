@@ -33,6 +33,19 @@ type Config struct {
 	// The device's own measurement error, applied as it samples.
 	Errors  Errors `json:"errors"`
 	Battery uint8  `json:"battery"`
+
+	// Wiring: which slot of a terminal each port reads, set by the tester
+	// (simulator only) and applied by the next assignment of that terminal;
+	// nil: in the order the app lists the channels.
+	Wiring *Wiring `json:"wiring,omitempty"`
+}
+
+// Wiring is a tester's choice of which slot (L1–L3) of a terminal each port
+// is clamped on. Slots[i] is port i+1's slot; 0: the port is not used.
+type Wiring struct {
+	Site     string `json:"site"`
+	Terminal string `json:"terminal"`
+	Slots    [3]int `json:"slots"`
 }
 
 // Clamp is where a CT is: slot 1–3 (L1–L3) of a terminal on a site.
@@ -407,6 +420,14 @@ func (d *Device) SetClamps(clamps, assigned [3]*Clamp) {
 	d.cfg.Clamps, d.cfg.Assigned = clamps, assigned
 	d.mu.Unlock()
 	d.SourcesChanged()
+	d.env.OnChange()
+}
+
+// SetWiring keeps the tester's wiring (nil: none); it moves no CT.
+func (d *Device) SetWiring(w *Wiring) {
+	d.mu.Lock()
+	d.cfg.Wiring = w
+	d.mu.Unlock()
 	d.env.OnChange()
 }
 

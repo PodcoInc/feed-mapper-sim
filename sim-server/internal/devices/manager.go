@@ -134,7 +134,7 @@ func (m *Manager) start(cfg simdevice.Config) *simdevice.Device {
 			return
 		}
 		s := d.Snapshot()
-		clamps, _ := json.Marshal([2]any{s.Clamps, s.Assigned})
+		clamps, _ := json.Marshal([3]any{s.Clamps, s.Assigned, s.Wiring})
 		key := fmt.Sprintf("%s/%s/%t/%d/%v/%v/%v/%s", s.State, s.Phase, s.Watched, s.PendingUploads, s.Faults, s.CtConfigOK, s.Power, clamps)
 		lastMu.Lock()
 		changed := key != last
@@ -451,19 +451,33 @@ type AssignedEnd struct {
 
 // AutoClamp clamps a device's CTs as the app assigned them, on the terminal
 // with the cable end's external id: the first channel listed for a cable end
-// on its L1, the second on L2, the third on L3. With no such terminal (a cable
-// end typed in the app) the CT is on nothing until the tester says where it
-// is. Mistakes made before are gone.
+// on its L1, the second on L2, the third on L3; or, on the terminal of the
+// tester's wiring, each port on the slot the wiring gives it (not a mistake:
+// Assigned says so too). A wiring for another terminal is dropped. With no
+// such terminal (a cable end typed in the app) the CT is on nothing until the
+// tester says where it is. Mistakes made before are gone.
+//
+// It runs only after the mapper accepted the assignment: when the assignment
+// is refused (e.g. 422 cable_end_phases_mismatch) nothing is clamped and a
+// wiring stays pending for the next accepted one.
 func (m *Manager) AutoClamp(mac, site string, ends []AssignedEnd) {
 	d, err := m.get(mac)
 	if err != nil {
 		return // not a simulated device
 	}
+	w := d.Config().Wiring
+	used := false
 	var a, on [3]*simdevice.Clamp
 	for _, e := range ends {
+		wired := w != nil && w.Site == site && w.Terminal == e.ExternalID
+		used = used || wired
 		for k, c := range e.Channels {
 			if c.Channel >= 1 && c.Channel <= 3 {
-				cl := simdevice.Clamp{Site: site, Terminal: e.ExternalID, Slot: k + 1}
+				slot := k + 1
+				if wired && w.Slots[c.Channel-1] > 0 {
+					slot = w.Slots[c.Channel-1]
+				}
+				cl := simdevice.Clamp{Site: site, Terminal: e.ExternalID, Slot: slot}
 				a[c.Channel-1] = &cl
 				if _, _, ok := m.sites.At(site, cl.Terminal, cl.Slot); ok {
 					x := cl
@@ -472,18 +486,83 @@ func (m *Manager) AutoClamp(mac, site string, ends []AssignedEnd) {
 			}
 		}
 	}
+	if w != nil && !used {
+		d.SetWiring(nil)
+	}
 	d.SetClamps(on, a)
 	m.save()
 }
 
-// ClearClamps: the device was taken off; its CTs are on nothing.
+// ClearClamps: the device was taken off; its CTs are on nothing and its
+// wiring is gone.
 func (m *Manager) ClearClamps(mac string) {
 	d, err := m.get(mac)
 	if err != nil {
 		return
 	}
+	d.SetWiring(nil)
 	d.SetClamps([3]*simdevice.Clamp{}, [3]*simdevice.Clamp{})
 	m.save()
+}
+
+// SetWiring keeps the tester's wiring for the device's next assignment of
+// that terminal (nil: none, back to the order); it moves no CT. slots has one
+// entry per port: the slot it reads, 0 for none. The used ports must be as
+// many as the terminal's phases, each on its own slot of the terminal.
+func (m *Manager) SetWiring(mac, site, terminal string, slots []int, clear bool) (View, error) {
+	d, err := m.get(mac)
+	if err != nil {
+		return View{}, err
+	}
+	if clear {
+		d.SetWiring(nil)
+		m.save()
+		return m.view(d.Snapshot()), nil
+	}
+	if len(slots) != 3 {
+		return View{}, fmt.Errorf("slots: one per port, 3 (got %d)", len(slots))
+	}
+	for _, a := range d.Config().Assigned {
+		if a != nil && a.Site != site {
+			return View{}, fmt.Errorf("the device is installed on %s: take it off first", a.Site)
+		}
+	}
+	s, err := m.sites.Get(site)
+	if err != nil {
+		return View{}, err
+	}
+	var t *sites.Terminal
+	for i := range s.Terminals {
+		if s.Terminals[i].ID == terminal {
+			t = &s.Terminals[i]
+		}
+	}
+	if t == nil {
+		return View{}, fmt.Errorf("site %s has no cable end %s", site, terminal)
+	}
+	var w simdevice.Wiring
+	w.Site, w.Terminal = site, terminal
+	seen := map[int]bool{}
+	n := 0
+	for i, sl := range slots {
+		switch {
+		case sl == 0:
+			continue
+		case sl < 1 || sl > t.Channels:
+			return View{}, fmt.Errorf("slots: port %d on L%d, but %s has L1–L%d", i+1, sl, terminal, t.Channels)
+		case seen[sl]:
+			return View{}, fmt.Errorf("slots: two ports on L%d", sl)
+		}
+		seen[sl] = true
+		w.Slots[i] = sl
+		n++
+	}
+	if n != t.Phases {
+		return View{}, fmt.Errorf("slots: %d port(s) used, but %s is %d-phase", n, terminal, t.Phases)
+	}
+	d.SetWiring(&w)
+	m.save()
+	return m.view(d.Snapshot()), nil
 }
 
 // Readings is the RMS each CT reads (its line's, with the slot's scale and

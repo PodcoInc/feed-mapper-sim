@@ -105,6 +105,8 @@ func (s *Server) Router() *gin.Engine {
 	}))
 	v1.DELETE("/devices/:mac", s.deleteDevice)
 	v1.PUT("/devices/:mac/clamps", s.putClamps)
+	v1.PUT("/devices/:mac/wiring", s.putWiring)
+	v1.DELETE("/devices/:mac/wiring", s.deleteWiring)
 	v1.GET("/devices/:mac/readings", s.readings)
 	v1.GET("/sites/:id/trend", s.siteTrend)
 	v1.GET("/sources", func(c *gin.Context) { c.JSON(http.StatusOK, s.Sources.List()) })
@@ -483,6 +485,35 @@ func (s *Server) putClamps(c *gin.Context) {
 		return
 	}
 	v, err := s.Devices.SetClamps(c.Param("mac"), body.Clamps, body.Auto)
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, v)
+}
+
+// putWiring: the tester's wiring for the next assignment (simulator only),
+// {"site", "terminal", "slots": [slot of port 1, 2, 3; 0: unused]}.
+func (s *Server) putWiring(c *gin.Context) {
+	var body struct {
+		Site     string `json:"site"`
+		Terminal string `json:"terminal"`
+		Slots    []int  `json:"slots"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	v, err := s.Devices.SetWiring(c.Param("mac"), body.Site, body.Terminal, body.Slots, body.Slots == nil)
+	if err != nil {
+		failFor(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, v)
+}
+
+// deleteWiring: back to the order the app lists the channels in.
+func (s *Server) deleteWiring(c *gin.Context) {
+	v, err := s.Devices.SetWiring(c.Param("mac"), "", "", nil, true)
 	if err != nil {
 		failFor(c, err)
 		return
