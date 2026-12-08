@@ -94,7 +94,7 @@ export function TailSheet({
   const view = d ? sheetView(site, d, run, end, cableEnds, user, !!runId || settle, picked, settle) : null;
 
   return (
-    <div className="flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-gray-200 bg-white shadow-[0_-8px_24px_rgba(16,24,40,0.14)] dark:border-gray-700 dark:bg-gray-900">
+    <div className="flex max-h-[calc(var(--app-h,100dvh)*0.85)] flex-col rounded-t-2xl border-t border-gray-200 bg-white shadow-[0_-8px_24px_rgba(16,24,40,0.14)] dark:border-gray-700 dark:bg-gray-900">
       {/* Fixed at the top, as every sheet: the grip, the tail and its state, the run (link), ×. */}
       <div className="shrink-0 border-b border-gray-100 px-4 pt-2 pb-2 dark:border-gray-800">
         <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden />

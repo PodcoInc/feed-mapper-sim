@@ -1,5 +1,5 @@
 import type { VerdictKind } from '../../api/types';
-import { VERDICT, VERDICTS } from '../../app/Verdicts';
+import { VERDICT, VERDICTS } from './Verdicts';
 
 /**
  * The simulator's own score on a run (rule 8, docs/design/app/ui-rules): Correct, Not decided, Wrong

@@ -221,7 +221,7 @@ const TTLS: [number, string][] = [
 ];
 
 /** How long a token lasts: mapper-server allows 300–43200 s (5 minutes to see one run out). */
-function TtlSelect({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+export function TtlSelect({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   const list = TTLS.some(([s]) => s === value) ? TTLS : [...TTLS, [value, `${value} s`] as [number, string]];
   return (
     <select className={inputClass} value={value} onChange={(e) => onChange(Number(e.target.value))}>

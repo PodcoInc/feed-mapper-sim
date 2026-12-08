@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import type { Expected } from '../api/types';
-import { STATUS, StatusIcon, type Status } from './StatusChip';
+import type { Expected } from '../../api/types';
+import { STATUS, StatusIcon, type Status } from '../../app/StatusChip';
 
 /**
  * What the simulator expects a run to conclude for a tail, in the platform's words and in the

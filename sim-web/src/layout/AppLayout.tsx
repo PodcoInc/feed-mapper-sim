@@ -1,62 +1,81 @@
 import { useEffect, useState } from 'react';
-import { Link, Outlet, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Outlet, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { UserMenu } from '../app/UserBar';
+import { SimHintsProvider } from '../app/simHints';
 import { useSim } from '../context/SimContext';
 import { LoginPage } from '../pages/LoginPage';
-import { AppMessages } from '../app/AppMessages';
+import { SimPanel } from './SimPanel';
 import { ThemeButton } from './ThemeButton';
 
 /**
- * The app's area, like the portal's Feed Operation: a top bar and one column, from signing in on.
- * Its pages show only what the app sees; the simulator's own parts (where the CTs are, the
- * verdicts) are in violet "Simulator" boxes.
+ * The app's area. On a wide screen (lg up) the app is in a phone frame, centred in the room left of
+ * the violet SIMULATOR panel: what is inside the frame is what a real partner app shows, everything
+ * of the simulator (who the app acts as, the token, the portal, the messages) is in the panel. The
+ * frame's `transform` makes the app's fixed sheets and bottom bars sit on the frame's bottom, and
+ * `--app-h` gives them its height for theirs. On a phone there is no frame: a violet SIMULATOR bar
+ * on top opens the same panel as a sheet.
  */
 export function AppLayout() {
   const { me, reloadMe } = useSim();
-  // The messages dock on the right: the app moves left to stay in view.
-  const [dock, setDock] = useState(false);
-  // The pages' bottom bars (.app-bar) make the same room, so they stay under the page they belong to.
-  useEffect(() => {
-    document.body.classList.toggle('app-dock-open', dock);
-    return () => document.body.classList.remove('app-dock-open');
-  }, [dock]);
   const signedOut = me?.auth === 'on' && !me.name;
   const { user, site, runId } = useParams();
   const [params] = useSearchParams();
-  // On a run's page or a tail's page opened from a run: that run in the portal, to check the
-  // server's mapping (waveforms, scores). A simulator tool: on this bar, not in the app's pages.
+  const { pathname } = useLocation();
+  // On a run's page or a tail's page opened from a run: that run in the portal (the panel's).
   const run = runId ?? params.get('run');
+  const [sheet, setSheet] = useState(false);
+  useEffect(() => setSheet(false), [pathname]);
+  // The simulator's own sign-in (auth on) is not the app's: full page, no frame.
+  if (signedOut)
+    return (
+      <div className="min-h-screen bg-gray-100 p-6 dark:bg-gray-950">
+        <LoginPage onDone={reloadMe} />
+      </div>
+    );
+  const panel = <SimPanel user={user} site={site} run={run} portal={me?.portal_url} />;
   return (
-    <div className="min-h-screen bg-gray-100 dark:bg-gray-950">
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-2 sm:gap-3 border-b border-gray-200 bg-white/90 px-4 backdrop-blur dark:border-gray-800 dark:bg-gray-900/90">
-        {/* Rule 1: "‹ X", blue and bold ("‹ Sim" on a phone). */}
-        <Link to="/sites" className="text-sm font-semibold whitespace-nowrap text-brand-600 hover:underline dark:text-brand-400" title="Back to the simulator">
-          ‹ Sim<span className="hidden sm:inline">ulator</span>
-        </Link>
-        <Link to={user ? `/app/u/${encodeURIComponent(user)}/sites` : '/app'} className="font-semibold whitespace-nowrap text-gray-900 dark:text-white/90">
-          Feed Mapper
-        </Link>
-        <span className="hidden text-xs text-gray-500 sm:inline dark:text-gray-400">the app, as a field user sees it</span>
-        {run && me?.portal_url && (
-          // On a phone it is in the user menu instead: the bar keeps the user's name on one line.
-          <a
-            href={`${me.portal_url}/runs/${run}`}
-            target="_blank"
-            rel="noreferrer"
-            title="This run in the Feed Portal: its waveforms, scores and match graph (simulator only; the real app has no portal)"
-            className="hidden rounded-full border border-violet-300 px-2 py-0.5 text-xs whitespace-nowrap text-violet-700 hover:bg-violet-50 sm:inline dark:border-violet-500/50 dark:text-violet-300 dark:hover:bg-violet-500/10"
+    <SimHintsProvider>
+      <div className="min-h-screen bg-gray-100 lg:flex lg:h-[100dvh] lg:min-h-0 lg:gap-6 lg:overflow-hidden lg:bg-gray-200 lg:p-6 dark:bg-gray-950 lg:dark:bg-black">
+        {/* A phone: the simulator as one violet bar on top, its panel as a sheet. */}
+        <button
+          type="button"
+          onClick={() => setSheet(true)}
+          className="sticky top-0 z-40 flex h-8 w-full cursor-pointer items-center gap-2 bg-violet-600 px-4 text-xs font-semibold tracking-wider text-white lg:hidden"
+        >
+          SIMULATOR <span className="font-normal tracking-normal text-violet-100">· acting as {user ?? 'nobody yet'}</span>
+          <span className="ml-auto">▾</span>
+        </button>
+        <div className="lg:flex lg:min-w-0 lg:flex-1 lg:items-center lg:justify-center">
+          <div
+            data-app-frame
+            className="[--app-h:calc(100dvh-2rem)] lg:relative lg:h-[min(844px,calc(100dvh-3rem))] lg:w-[390px] lg:shrink-0 lg:overflow-hidden lg:rounded-[2.25rem] lg:border-[10px] lg:border-gray-900 lg:bg-gray-100 lg:shadow-2xl lg:[--app-h:min(824px,calc(100dvh-4.25rem))] lg:[transform:translateZ(0)] dark:lg:border-gray-700 dark:lg:bg-gray-950"
           >
-            Run in portal ↗
-          </a>
-        )}
-        <div className="ml-auto flex items-center gap-2">
-          {user && <UserMenu user={user} portal={run && me?.portal_url ? `${me.portal_url}/runs/${run}` : undefined} />}
-          <ThemeButton />
+            <div className="lg:h-full lg:overflow-y-auto" data-app-scroll>
+              <header className="sticky top-8 z-20 flex h-14 items-center gap-2 border-b border-gray-200 bg-white/90 px-4 backdrop-blur lg:top-0 dark:border-gray-800 dark:bg-gray-900/90">
+                <Link to={user ? `/app/u/${encodeURIComponent(user)}/sites` : '/app'} className="flex items-center gap-2 font-semibold whitespace-nowrap text-gray-900 dark:text-white/90">
+                  <span className="grid size-7 place-items-center rounded-lg bg-brand-600 text-xs font-bold text-white">FM</span>
+                  Feed Mapper
+                </Link>
+                <div className="ml-auto flex items-center gap-2">
+                  {user && <UserMenu user={user} />}
+                  <ThemeButton />
+                </div>
+              </header>
+              <main className="mx-auto max-w-xl p-4 pb-24">
+                <Outlet />
+              </main>
+            </div>
+          </div>
         </div>
-      </header>
-      <main className={['mx-auto max-w-5xl p-4 pb-24 md:p-6 md:pb-24', dock ? 'lg:max-w-none lg:pr-[460px]' : ''].join(' ')}>{signedOut ? <LoginPage onDone={reloadMe} /> : <Outlet />}</main>
-      {!signedOut && user && <AppMessages user={user} site={site} open={dock} setOpen={setDock} />}
-    </div>
+        <aside className="hidden lg:block lg:h-full lg:w-[400px] lg:shrink-0">{panel}</aside>
+      </div>
+      {sheet && (
+        <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/40 lg:hidden" onClick={() => setSheet(false)}>
+          <div className="h-[85dvh] p-2" onClick={(e) => e.stopPropagation()}>
+            <SimPanel user={user} site={site} run={run} portal={me?.portal_url} onClose={() => setSheet(false)} />
+          </div>
+        </div>
+      )}
+    </SimHintsProvider>
   );
 }
-
