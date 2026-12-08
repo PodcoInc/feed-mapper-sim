@@ -118,7 +118,7 @@ export function useDomain(user: string, site: string) {
     ws.current = sock;
     sock.onopen = () => {
       setConn({ kind: 'open' });
-      socketLog.add({ dir: 'conn', kind: 'ws_open', path: `/domains/${site}/events` });
+      socketLog.add({ dir: 'conn', kind: 'ws_open', path: `/domains/${site}/events`, conn: { url: sock.url } });
       void reload().then((s) => {
         loaded = true;
         for (const m of pending) apply(m);
@@ -144,18 +144,25 @@ export function useDomain(user: string, site: string) {
       });
     };
     sock.onmessage = (ev) => {
+      const raw = typeof ev.data === 'string' ? ev.data : String(ev.data);
       let m: ServerMessage;
       try {
-        m = JSON.parse(ev.data as string) as ServerMessage;
+        m = JSON.parse(raw) as ServerMessage;
       } catch {
+        socketLog.add({ dir: 'in', kind: 'not_json', raw });
         return;
       }
-      socketLog.add({ dir: 'in', kind: m.type, msg: m as unknown as Record<string, unknown> });
+      socketLog.add({ dir: 'in', kind: m.type, msg: m as unknown as Record<string, unknown>, raw });
       if (loaded) apply(m);
       else pending.push(m);
     };
     sock.onclose = (ev) => {
-      socketLog.add({ dir: 'conn', kind: 'ws_closed', note: `${ev.code}${ev.reason ? ` ${ev.reason}` : ''}` });
+      socketLog.add({
+        dir: 'conn',
+        kind: 'ws_closed',
+        note: `${ev.code}${ev.reason ? ` ${ev.reason}` : ''}`,
+        conn: { url: sock.url, code: ev.code, reason: ev.reason, wasClean: ev.wasClean },
+      });
       if (closed) return;
       const code = ev.code;
       const reason = ev.reason;
@@ -250,6 +257,7 @@ export function useDomain(user: string, site: string) {
 
 /** Sends a message on the site's socket, and logs it for the messages dock. */
 function send(sock: WebSocket, m: Record<string, unknown>) {
-  sock.send(JSON.stringify(m));
-  socketLog.add({ dir: 'out', kind: String(m.type), msg: m });
+  const raw = JSON.stringify(m);
+  sock.send(raw);
+  socketLog.add({ dir: 'out', kind: String(m.type), msg: m, raw });
 }

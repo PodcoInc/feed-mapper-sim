@@ -3,7 +3,7 @@ import type { DeviceProgress, RunProgress, RunSummary } from '../api/app';
 import { PHASE_COLOR } from './phases';
 import { runShort } from './results';
 import { useNow } from './UserBar';
-import { type SocketEntry, useSocketLog } from './socketLog';
+import { RAW_KEEP, type SocketEntry, useSocketLog } from './socketLog';
 import { time } from '../trace/TraceDrawer';
 import { SideBadge } from '../components/ui/rules';
 
@@ -169,6 +169,78 @@ function gist(e: SocketEntry, name: (mac: string) => string): string {
 }
 
 /**
+ * JSON pretty-printed, with arrays of plain values on one line (a live reading's samples would
+ * otherwise take a line per number). JSON.stringify puts newlines only between values, never inside
+ * a string, so joining those lines changes no value.
+ */
+function prettyJson(v: unknown): string {
+  return JSON.stringify(v, null, 2).replace(/\[\n\s*([^[\]{}]*?)\n\s*\]/g, (_, inner: string) => `[${inner.replace(/,\n\s*/g, ', ')}]`);
+}
+
+/** A message's text pretty-printed, worked out once per entry (the raw view may show hundreds). */
+const pretty = new WeakMap<SocketEntry, { text: string; copy: string; note?: string }>();
+
+/**
+ * What the raw view shows for an entry: the text as it went over the socket, pretty-printed (Copy
+ * gives it exactly as it went); for the socket opening or closing, which carry no message, the URL
+ * and how it closed; for an entry older than the newest RAW_KEEP, the message as the app read it.
+ */
+function rawOf(e: SocketEntry): { text: string; copy: string; note?: string } {
+  const hit = pretty.get(e);
+  if (hit) return hit;
+  let out: { text: string; copy: string; note?: string };
+  if (e.conn) {
+    const text = JSON.stringify(e.conn, null, 2);
+    out = { text, copy: text, note: 'No message: the browser opening or closing the socket.' };
+  } else if (e.raw !== undefined) {
+    let text = e.raw;
+    try {
+      text = prettyJson(JSON.parse(e.raw));
+    } catch {
+      // Not JSON: shown as it came.
+    }
+    out = { text, copy: e.raw };
+  } else {
+    const text = prettyJson(e.msg ?? null);
+    out = { text, copy: text, note: `The text as it came is kept for the newest ${RAW_KEEP} messages only: this is the message as the app read it.` };
+  }
+  pretty.set(e, out);
+  return out;
+}
+
+/** An entry's raw text, pretty-printed, with a Copy button. */
+function RawView({ e }: { e: SocketEntry }) {
+  const r = rawOf(e);
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(r.copy).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1200);
+    });
+  };
+  return (
+    <div className="mt-1 rounded border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-white/5">
+      <div className="flex items-center gap-2 border-b border-gray-200 px-2 py-1 font-sans text-[10.5px] text-gray-500 dark:border-gray-700 dark:text-gray-400">
+        <span className="min-w-0 flex-1">{r.note ?? (e.dir === 'in' ? 'As received from the server' : 'As sent by the app')}</span>
+        <button
+          type="button"
+          onClick={copy}
+          className={[
+            'shrink-0 cursor-pointer rounded border px-1.5 py-0.5 font-semibold',
+            copied
+              ? 'border-success-300 bg-success-50 text-success-700 dark:border-success-500/40 dark:bg-success-500/15 dark:text-success-400'
+              : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700',
+          ].join(' ')}
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-2 text-[11px] whitespace-pre-wrap break-words text-gray-800 dark:text-gray-100">{r.text}</pre>
+    </div>
+  );
+}
+
+/**
  * The app's WebSocket messages with the server, for checking what the app was told and when (a run's
  * states, devices, the queue): a small round button at the bottom right of the app, opening a dock
  * on the right, the newest run's progress on top. The simulator's own pages keep the whole message
@@ -187,7 +259,15 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
     const t = window.setInterval(measure, 500);
     return () => window.clearInterval(t);
   }, []);
-  const [openSeq, setOpenSeq] = useState<number | null>(null);
+  // Raw: every message shown as its text; a tapped row flips from how the rest are shown.
+  const [raw, setRaw] = useState(false);
+  const [flipped, setFlipped] = useState<Set<number>>(new Set());
+  const flip = (seq: number) =>
+    setFlipped((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(seq)) next.add(seq);
+      return next;
+    });
   const ws = entries;
   const shown = useMemo(() => ws.filter((e) => frequent || !FREQUENT.has(e.kind)).slice(-SHOWN), [ws, frequent]);
   // The devices sending their current now: each one's latest watch status is watching.
@@ -255,7 +335,24 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
             <span className="truncate text-xs text-gray-500 dark:text-gray-400">app ↔ server · WebSocket · this tab · {user}</span>
             <button
               type="button"
-              className="ml-auto cursor-pointer px-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+              aria-pressed={raw}
+              title="Show every message as its raw JSON"
+              onClick={() => {
+                setRaw(!raw);
+                setFlipped(new Set());
+              }}
+              className={[
+                'ml-auto shrink-0 cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-semibold',
+                raw
+                  ? 'border-violet-600 bg-violet-600 text-white'
+                  : 'border-violet-300 bg-white text-violet-700 hover:bg-violet-50 dark:border-violet-500/50 dark:bg-gray-900 dark:text-violet-300 dark:hover:bg-violet-500/10',
+              ].join(' ')}
+            >
+              {'{ }'} Raw
+            </button>
+            <button
+              type="button"
+              className="cursor-pointer px-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
               onClick={() => setOpen(false)}
               aria-label="Close"
             >
@@ -280,7 +377,7 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
           </div>
           <div className="flex items-center gap-2 px-4 pt-2 text-xs text-gray-500 dark:text-gray-400">
             <span>
-              {shown.length} messages · newest first · ↓ from the server · ↑ from the app
+              {shown.length} messages · newest first · ↓ from the server · ↑ from the app · tap one for its raw JSON
             </span>
             <label className="ml-auto flex cursor-pointer items-center gap-1">
               <input type="checkbox" checked={frequent} onChange={(e) => setFrequent(e.target.checked)} />
@@ -292,7 +389,12 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
             {/* Newest first: what just happened is on top. */}
             {[...shown].reverse().map((e) => (
               <div key={e.seq} className="border-b border-gray-100 py-1.5 dark:border-gray-800">
-                <button type="button" className="w-full cursor-pointer text-left" onClick={() => setOpenSeq(openSeq === e.seq ? null : e.seq)}>
+                <button
+                  type="button"
+                  className="w-full cursor-pointer text-left"
+                  aria-expanded={raw !== flipped.has(e.seq)}
+                  onClick={() => flip(e.seq)}
+                >
                   <div className="flex items-baseline gap-2">
                     <span className="shrink-0 text-gray-400">{time(e.t)}</span>
                     <span
@@ -306,11 +408,7 @@ export function AppMessages({ user, site, open, setOpen }: { user: string; site?
                   </div>
                   <div className="break-words text-gray-700 dark:text-gray-200">{gist(e, name)}</div>
                 </button>
-                {openSeq === e.seq && e.msg && (
-                  <pre className="mt-1 overflow-x-auto rounded bg-gray-50 p-2 text-[11px] whitespace-pre-wrap text-gray-700 dark:bg-white/5 dark:text-gray-200">
-                    {JSON.stringify(e.msg, null, 2)}
-                  </pre>
-                )}
+                {raw !== flipped.has(e.seq) && <RawView e={e} />}
               </div>
             ))}
           </div>
