@@ -6,6 +6,7 @@ import { useSim } from '../context/SimContext';
 import { LoginPage } from '../pages/LoginPage';
 import { TraceDrawer } from '../trace/TraceDrawer';
 import { ThemeButton } from './ThemeButton';
+import { simVersion } from '../version';
 
 /** 18 px line icons, drawn in the text colour. */
 const Icon = ({ children }: { children: ReactNode }) => (
@@ -84,6 +85,7 @@ export function Layout() {
   };
   // Folded: icons only, on a wide screen (the narrow-screen menu always shows the names).
   const short = folded ? 'lg:hidden' : '';
+  const build = simVersion();
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
       {open && <div className="fixed inset-0 z-30 bg-gray-900/40 lg:hidden" onClick={() => setOpen(false)} />}
@@ -139,6 +141,11 @@ export function Layout() {
             )}
           </div>
         )}
+        {/* Which build this is, small, at the very bottom (as the portal's). Folded: the version alone. */}
+        <div className={`px-6 pt-1 pb-3 font-mono text-[11px] text-gray-500 dark:text-gray-400 ${folded ? 'lg:px-0 lg:text-center' : ''}`} title="Version and commit of this build">
+          <span className={short}>{build.full}</span>
+          {folded && <span className="hidden lg:inline">{build.short}</span>}
+        </div>
       </aside>
       <div className={['transition-[padding]', folded ? 'lg:pl-[72px]' : 'lg:pl-60'].join(' ')}>
         <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-gray-200 bg-white/90 px-4 backdrop-blur dark:border-gray-800 dark:bg-gray-900/90">
