@@ -87,6 +87,10 @@ export const sim = {
   /** Installation mistakes: what each CT is actually on; auto: back to as assigned. */
   setClamps: (mac: string, body: { clamps: Three<Pick<Clamp, 'terminal' | 'slot'> | null> } | { auto: true }) =>
     call<SimDevice>('PUT', `${dev(mac)}/clamps`, body),
+  /** Install's wiring (simulator only): stored, applied by the next saved assignment on that terminal. */
+  setWiring: (mac: string, body: { site: string; terminal: string; slots: [number, number, number] }) =>
+    call<{ site: string; terminal: string; slots: [number, number, number] }>('PUT', `${dev(mac)}/wiring`, body),
+  clearWiring: (mac: string) => call<unknown>('DELETE', `${dev(mac)}/wiring`),
   power: (mac: string, on: boolean) => call<SimDevice>('POST', `${dev(mac)}/power`, { on }),
   /** Closes the connection; with for_s or until_reconnected it stays off the network that long first. */
   drop: (mac: string, body: { for_s?: number; until_reconnected?: boolean } = {}) => call<SimDevice>('POST', `${dev(mac)}/drop`, body),

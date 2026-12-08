@@ -45,6 +45,11 @@ export interface SimDevice {
   clamps: Three<Clamp | null>;
   /** What the app's assignment says each channel is on. */
   assigned: Three<Clamp | null>;
+  /**
+   * Install's wiring (simulator only): the slot each port reads on that terminal, 0 = not used; the
+   * next saved assignment there applies it. Absent: in order.
+   */
+  wiring?: { site: string; terminal: string; slots: [number, number, number] } | null;
   errors: SimErrors;
   battery: number;
   has_token: boolean;
