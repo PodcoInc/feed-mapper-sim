@@ -860,56 +860,67 @@ function Gallery({ taken, onCancel, onCreated }: { taken: string[]; onCancel: ()
     }
   };
   return (
-    <Card
-      header={
-        <div className="flex flex-wrap items-center gap-2">
+    // As a Card, with its header of its own: sticky under the top bar, so Name and Create stay in
+    // sight while the examples scroll (no need to scroll down after picking one).
+    <div className="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
+      <div className="sticky top-16 z-10 rounded-t-2xl border-b border-gray-100 bg-white/95 px-5 py-3 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            // Enter in Name creates.
+            e.preventDefault();
+            if (ex && name.trim() && !busy) void create();
+          }}
+        >
           <span className="text-base font-semibold text-gray-900 dark:text-white">New source</span>
-          <span className="text-xs text-gray-500">start from an example; every parameter can be changed after</span>
-          <Button size="sm" variant="secondary" className="ml-auto" onClick={onCancel}>
+          <span className="ml-auto" />
+          <input
+            aria-label="Name"
+            className={`${inputClass} w-48 py-1.5 font-mono text-sm`}
+            placeholder={ex ? 'Name' : 'pick an example first'}
+            disabled={!ex}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <Button type="submit" size="sm" loading={busy} disabled={!ex || !name.trim()}>
+            {ex ? `Create ${ex.label.toLowerCase()}` : 'Create'}
+          </Button>
+          <Button size="sm" variant="secondary" onClick={onCancel}>
             Cancel
           </Button>
-        </div>
-      }
-    >
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {EXAMPLES.map((e) => (
-          <button
-            key={e.key}
-            type="button"
-            onClick={() => {
-              setPick(e.key);
-              let n = e.name;
-              for (let k = 2; taken.includes(n); k++) n = `${e.name}-${k}`;
-              setName(n);
-            }}
-            className={['cursor-pointer rounded-xl border p-3 text-left', pick === e.key ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-gray-200 hover:border-brand-400 dark:border-gray-800'].join(' ')}
-          >
-            <div className="flex items-center gap-1.5">
-              <b className="text-sm">{e.label}</b>
-              {e.src.phases > 1 && <Badge tone="violet">3-phase</Badge>}
-            </div>
-            <Thumb src={e.src} />
-            <div className="text-xs text-gray-500 dark:text-gray-400">{e.why}</div>
-          </button>
-        ))}
+        </form>
+        <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">Start from an example; every parameter can be changed after.</div>
       </div>
-      {ex && (
-        <div className="mt-4 flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-            Name
-            <input className={`${inputClass} w-48 font-mono`} value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <Button loading={busy} disabled={!name.trim()} onClick={() => void create()}>
-            Create {ex.label.toLowerCase()}
-          </Button>
+      <div className="p-5">
+        {error && (
+          <div className="mb-3">
+            <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {EXAMPLES.map((e) => (
+            <button
+              key={e.key}
+              type="button"
+              onClick={() => {
+                setPick(e.key);
+                let n = e.name;
+                for (let k = 2; taken.includes(n); k++) n = `${e.name}-${k}`;
+                setName(n);
+              }}
+              className={['cursor-pointer rounded-xl border p-3 text-left', pick === e.key ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-gray-200 hover:border-brand-400 dark:border-gray-800'].join(' ')}
+            >
+              <div className="flex items-center gap-1.5">
+                <b className="text-sm">{e.label}</b>
+                {e.src.phases > 1 && <Badge tone="violet">3-phase</Badge>}
+              </div>
+              <Thumb src={e.src} />
+              <div className="text-xs text-gray-500 dark:text-gray-400">{e.why}</div>
+            </button>
+          ))}
         </div>
-      )}
-      {error && (
-        <div className="mt-3">
-          <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>
-        </div>
-      )}
-    </Card>
+      </div>
+    </div>
   );
 }
 
