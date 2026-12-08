@@ -295,6 +295,10 @@ export interface EndVerdict {
   verdict: VerdictKind;
   channel_ok?: boolean;
   note: string;
+  /** The server's reason_detail, as it is (a no head's size_mismatch, S-1). */
+  reason_detail?: unknown;
+  /** Missed: the simulator settings that change the current's size on the tail and its head. */
+  settings?: string[];
 }
 
 export interface RunVerdict {

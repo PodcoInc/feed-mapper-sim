@@ -6,7 +6,7 @@ import { appBase, runStateLabel } from '../../app/results';
 import { VERDICT } from '../../app/Verdicts';
 import { SIM_WARN, SimCounts, SimScore } from './SimScore';
 import { ExpectedChip, expectedDetail, expectedKey } from '../../app/expected';
-import { failureName } from '../../app/explain';
+import { failureName, sizeMismatchOf, sizeWords } from '../../app/explain';
 import { Badge, ErrorBanner, foundOf, RunRow, RunRowsHeader, Spinner, type RunTally } from '../../components/ui';
 import { useSim } from '../../context/SimContext';
 
@@ -238,13 +238,30 @@ function RunWhy({ domain, runId }: { domain: string; runId: string }) {
               <span>→ the run {foundText(e)}</span>
             </span>
             <span className="mt-0.5 block text-gray-700 dark:text-gray-200">
-              <b>Why:</b> {e.note || e.expected.why}
+              <b>Why:</b> {sizeWhy(e) ?? (e.note || e.expected.why)}
             </span>
+            {/* A head off only on size (S-1): the simulator's own settings that would explain it. */}
+            {sizeWhy(e) && !!e.settings?.length && (
+              <span className="mt-0.5 block text-[12px] text-gray-500 dark:text-gray-400">
+                Sim settings that explain it: <code className="font-mono">{e.settings.join(', ')}</code>
+              </span>
+            )}
           </span>
         </div>
       ))}
     </div>
   );
+}
+
+/**
+ * A no head the run explains as a head off only on size (S-1), in the app's words: "HS-02 has the same
+ * shape, but 2.0× the current (size check, max 1.5×)"; null otherwise (the simulator's note).
+ */
+function sizeWhy(e: EndVerdict): string | null {
+  if (e.outcome !== 'no_match') return null;
+  const sm = sizeMismatchOf((e.reason_detail as { size_mismatch?: unknown } | null | undefined)?.size_mismatch);
+  const w = sm ? sizeWords(e.cable_end.name, e.expected.pairs?.length || 1, sm) : null;
+  return w ? `${w.headline} (size check, max ${sm!.ratioMax}×)${w.soft ? ': may be a different cable, or a CT setting is wrong.' : '.'}` : null;
 }
 
 /** Queued to finished, as the portal's runs list says it; nothing while it has not ended. */

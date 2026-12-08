@@ -1,7 +1,9 @@
 package verdict
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 
 	"feed-mapper-sim/internal/mapper"
@@ -32,6 +34,12 @@ type EndVerdict struct {
 	Verdict   string   `json:"verdict"`
 	ChannelOK *bool    `json:"channel_ok,omitempty"`
 	Note      string   `json:"note"`
+	// ReasonDetail: the server's, as it is (a no head's size_mismatch, S-1).
+	ReasonDetail json.RawMessage `json:"reason_detail,omitempty"`
+	// Settings: for a missed tail, the simulator settings on its channels and
+	// its head's that change the current's size (a slot's scale, a gain error):
+	// what explains a head off only on size.
+	Settings []string `json:"settings,omitempty"`
 }
 
 // Judge compares a done run's conclusions with what its records expect.
@@ -54,6 +62,9 @@ func Judge(run *mapper.Run, recs map[string]Record) []EndVerdict {
 		for _, e := range run.Result.Ends {
 			if e.CableEnd.ID == id {
 				v.Outcome, v.Reason, v.MatchedEnd = e.Outcome, e.Reason, e.MatchedEnd
+				if len(e.ReasonDetail) > 0 && string(e.ReasonDetail) != "null" {
+					v.ReasonDetail = e.ReasonDetail
+				}
 				found = true
 			}
 		}
@@ -73,6 +84,9 @@ func Judge(run *mapper.Run, recs map[string]Record) []EndVerdict {
 			sortPairs(v.Pairs)
 		}
 		judge(&v)
+		if v.Verdict == Missed {
+			v.Settings = sizeSettings(rc, id, &v, recs)
+		}
 		// Something changed on the tail's device or a head it went with while it recorded: the
 		// answer key is the world at the start, the recording is not; nothing to judge by.
 		if ch := changedDuring(rc, id, &v, recs); len(ch) > 0 {
@@ -80,6 +94,38 @@ func Judge(run *mapper.Run, recs map[string]Record) []EndVerdict {
 			v.Note = "changed during the capture: " + strings.Join(ch, "; ")
 		}
 		out = append(out, v)
+	}
+	return out
+}
+
+// GainShown: a device's gain error (%) at or past this is named; smaller ones
+// are the simulator's own spread.
+const GainShown = 5.0
+
+// sizeSettings: the settings that change the current's size on the tail's
+// channels and on its expected head's (the pairs it should match), each said
+// with its end: "TS-02 ch1 slot.scale 0.5", "TS-01 ch1 gain_err_pct +60".
+func sizeSettings(rc runChannels, tail string, v *EndVerdict, recs map[string]Record) []string {
+	var out []string
+	say := func(name, mac string, ch int) {
+		r, ok := recs[mac]
+		if !ok || ch < 1 || ch > 3 {
+			return
+		}
+		if sl := r.Channels[ch-1].Slot; sl != nil && sl.Scale != 0 && sl.Scale != 1 {
+			out = append(out, fmt.Sprintf("%s ch%d slot.scale %g", name, ch, sl.Scale))
+		}
+		if g := r.Errors.GainErrPct[ch-1]; math.Abs(g) >= GainShown {
+			out = append(out, fmt.Sprintf("%s ch%d gain_err_pct %+g", name, ch, g))
+		}
+	}
+	for _, k := range rc.tails[tail] {
+		say(v.CableEnd.Name, k.mac, k.ch)
+	}
+	if h := v.Expected.Head; h != nil {
+		for _, p := range v.Expected.Pairs {
+			say(h.Name, h.DeviceID, p[0])
+		}
 	}
 	return out
 }

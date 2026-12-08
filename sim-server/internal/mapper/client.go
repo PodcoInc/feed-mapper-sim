@@ -347,6 +347,8 @@ type Run struct {
 			Outcome    string   `json:"outcome"`
 			MatchedEnd *EndInfo `json:"matched_end"`
 			Reason     *string  `json:"reason"`
+			// ReasonDetail: passed on as it is (a no head's size_mismatch, S-1).
+			ReasonDetail json.RawMessage `json:"reason_detail"`
 		} `json:"ends"`
 		Pairs []struct {
 			Head       EndInfo `json:"head"`

@@ -4,7 +4,7 @@ import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
-import { explainSheet, phaseWhy, readingWhy, type SheetCase } from './explain';
+import { explainSheet, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
 import { reasonDetail, StatusChip, type Status } from './StatusChip';
@@ -99,8 +99,14 @@ export function TailSheet({
       <div className="shrink-0 border-b border-gray-100 px-4 pt-2 pb-2 dark:border-gray-800">
         <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden />
         <div className="flex items-center gap-2">
-          <b className="min-w-0 truncate text-lg text-gray-900 dark:text-white">{d?.cable_end.name ?? end?.cable_end.name ?? ''}</b>
-          {view && (view.gone ? <GoneChip k={view.gone} /> : <StatusChip status={view.status} detail={reasonDetail(view.reason, view.heads)} />)}
+          {/* The name whole: a long chip (S-1's words) wraps instead. */}
+          <b className="shrink-0 text-lg text-gray-900 dark:text-white">{d?.cable_end.name ?? end?.cable_end.name ?? ''}</b>
+          {view &&
+            (view.gone ? (
+              <GoneChip k={view.gone} />
+            ) : (
+              <StatusChip status={view.status} detail={view.detail ?? reasonDetail(view.reason, view.heads)} className={view.detail ? 'min-w-0 !whitespace-normal' : undefined} />
+            ))}
           {view && !view.gone && later && <GoneChip k="replaced" />}
           <button type="button" onClick={onClose} aria-label="Close" className="ml-auto cursor-pointer px-1 text-2xl leading-none text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white">
             ×
@@ -161,8 +167,9 @@ export function TailSheet({
               </p>
             ))}
             {view.c.k !== 'matched' && view.c.k !== 'not_connected' && !view.gone && !conflictPicture && <Next text={explainSheet(view.c).next} />}
-            {/* No usable reading: its owner measures again (Measure, only this tail's device); others read the words only. */}
-            {view.c.k === 'no_reading' && !view.gone && d.cable_end.user?.id === user && (
+            {/* No usable reading, or a head off only on size (S-1): its owner measures again (Measure, only this
+                tail's device); others read the words only. */}
+            {(view.c.k === 'no_reading' || (view.c.k === 'no_head' && !!view.c.size)) && !view.gone && d.cable_end.user?.id === user && (
               <Link
                 to={`${base}?measure=1&dev=${encodeURIComponent(d.cable_end.device_id)}`}
                 className="block rounded-xl bg-brand-600 py-2.5 text-center text-[15px] font-semibold text-white hover:bg-brand-700"
@@ -247,6 +254,8 @@ type View = {
   /** Why the run could not tell, and how many heads it could not tell apart: the chip's words (P3). */
   reason: string | null;
   heads: number;
+  /** The chip's words when they come from the case itself (S-1: a head failed on size only). */
+  detail?: string;
 };
 
 /**
@@ -420,7 +429,7 @@ function sheetView(
     };
   };
 
-  const noHead = (): { c: SheetCase; status: Status; table: ReactNode } => {
+  const noHead = (): { c: SheetCase; status: Status; table: ReactNode; detail?: string } => {
     const t = ce(d.cable_end.id);
     const k = t?.channels.length ?? 0;
     const heads = cableEnds.filter((c) => c.side === 'head' && c.channels.length === k);
@@ -438,6 +447,18 @@ function sheetView(
           .map(({ c, r }) => ({ name: h.name, channel: c.channel, why: readingWhy(r) })),
       );
     const sameCount = heads.some((h) => inRun(h.id)) || !run;
+    // S-1: a head with the tail's shape on every phase failed on size only: named, with the CT to check.
+    const sm = sizeMismatchOf(end?.outcome === 'no_match' ? end.reason_detail?.size_mismatch : d.size_mismatch);
+    const size = sm ? sizeWords(tail, k || 1, sm) : null;
+    if (size && sm) {
+      const pair = (run?.result?.pairs ?? []).find((p) => p.tail.id === d.cable_end.id && p.head.name === sm.heads[0].name);
+      return {
+        c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases, size },
+        status: 'no_head',
+        detail: size.short,
+        table: pair ? phases(pair.channel_map, true) : tailOnly(),
+      };
+    }
     const listNode =
       sameCount && run ? (
         <div className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-[13px] dark:border-gray-700">
@@ -475,7 +496,7 @@ function sheetView(
     };
   };
 
-  let v: { c: SheetCase; status: Status; table: ReactNode };
+  let v: { c: SheetCase; status: Status; table: ReactNode; detail?: string };
   if (useRun) {
     if (end.outcome === 'matched') {
       const head = end.matched_end?.name ?? '';

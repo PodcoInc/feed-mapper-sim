@@ -140,6 +140,7 @@ export default function RunResultsPage() {
         onOpen={() => open(x.e.cable_end.id)}
         sameCount={run?.result?.pairs ? run.result.pairs.some((p) => p.tail.id === x.e.cable_end.id) : undefined}
         minAmps={run?.thresholds?.min_amps ?? null}
+        phases={run?.result?.pairs?.find((p) => p.tail.id === x.e.cable_end.id)?.channel_map.length}
         actions={actions && owner && x.e.standing === 'waiting' ? { busy: busy === x.e.cable_end.id, onConfirm: () => void confirm(x.e), onReject: () => void reject(x.e) } : undefined}
       />
     ) : null;
