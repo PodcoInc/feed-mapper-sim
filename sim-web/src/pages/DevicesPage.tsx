@@ -8,7 +8,7 @@ import { lineOf, sameClamp } from '../app/clamps';
 import { sideText } from '../app/cableEnd';
 import { chColor } from '../app/channels';
 import { useSim } from '../context/SimContext';
-import { Badge, Button, Card, ConnLabel, ErrorBanner, inputClass, Spinner, Toggle, type Tone } from '../components/ui';
+import { Badge, Button, Card, ConnLabel, ErrorBanner, inputClass, ScrollList, Spinner, Toggle, type Tone } from '../components/ui';
 import { useConfirm } from '../components/ui/Confirm';
 import { Section } from '../components/ui/Section';
 import { arrow, EntryDetail, isProblem, summary, time } from '../trace/TraceDrawer';
@@ -221,7 +221,7 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
       const box = listRef.current;
       if (!row) return;
       if (box && box.scrollHeight > box.clientHeight) {
-        const top = row.offsetTop - box.offsetTop;
+        const top = row.offsetTop;
         if (top < box.scrollTop || top + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top - box.clientHeight / 2;
         return;
       }
@@ -238,14 +238,15 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
     });
 
   return (
-    // From lg its own scroll column, kept in view beside the detail pane.
-    <div
-      ref={listRef}
-      className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white lg:sticky lg:top-20 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto dark:border-gray-800 dark:bg-gray-900"
+    // Its own scroll column (the search stays put), kept in view beside the detail pane.
+    <ScrollList
+      scrollRef={listRef}
+      head={
+        <div className="p-2.5">
+          <input className={`${inputClass} w-full`} placeholder="Search name or MAC" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+      }
     >
-      <div className="border-b border-gray-100 p-2.5 dark:border-gray-800">
-        <input className={`${inputClass} w-full`} placeholder="Search name or MAC" value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>
       {groups.length === 0 && <p className="p-4 text-sm text-gray-500 dark:text-gray-400">No devices{q ? ' match' : ''}.</p>}
       {groups.map((g) => (
         <div key={g.key} className="border-b border-gray-100 last:border-b-0 dark:border-gray-800">
@@ -297,7 +298,7 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
             })}
         </div>
       ))}
-    </div>
+    </ScrollList>
   );
 }
 
