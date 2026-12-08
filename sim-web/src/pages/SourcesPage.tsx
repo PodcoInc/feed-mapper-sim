@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { Harmonic, ListedSource, SignalSource, SourceLoad } from '../api/types';
-import { Badge, Button, Card, ErrorBanner, inputClass, Spinner } from '../components/ui';
+import { Badge, Button, Card, ErrorBanner, inputClass, ScrollList, Spinner } from '../components/ui';
 import { useSources } from '../context/useSources';
 import { Clock, useFeeds, type Fetch } from './sources/live';
 import { CaptureView } from './sources/CaptureView';
@@ -328,7 +328,7 @@ export default function SourcesPage() {
         <Spinner />
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
-          <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+          <ScrollList>
             {sources.length === 0 && <p className="p-4 text-sm text-gray-500">No sources yet: + New source.</p>}
             {sources.map((s) => {
               const t = trend?.sources.find((x) => x.name === s.name);
@@ -355,7 +355,7 @@ export default function SourcesPage() {
                 </button>
               );
             })}
-          </div>
+          </ScrollList>
           {adding ? (
             <Gallery
               taken={sources.map((s) => s.name)}

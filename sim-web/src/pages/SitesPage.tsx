@@ -5,7 +5,7 @@ import { failureName } from '../app/explain';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../api/client';
 import type { Site, SiteDomain, VerdictSummary } from '../api/types';
-import { Badge, Button, Card, ErrorBanner, inputClass, shortWhen, Spinner } from '../components/ui';
+import { Badge, Button, Card, ErrorBanner, inputClass, ScrollList, shortWhen, Spinner } from '../components/ui';
 import { SiteDetail, tabOf } from './SiteDetailPage';
 import { SimCounts } from './site/SimScore';
 
@@ -100,20 +100,23 @@ function SiteList({ sites, chosen, onChoose, onFold }: { sites: Site[]; chosen?:
     [sites, q],
   );
   return (
-    <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
-      <div className="flex gap-2 border-b border-gray-100 p-2.5 dark:border-gray-800">
-        <input className={`${inputClass} w-full`} placeholder="Search name or id" value={q} onChange={(e) => setQ(e.target.value)} />
-        {onFold && (
-          <Button variant="secondary" size="sm" title="Fold the list" onClick={onFold}>
-            ◂
-          </Button>
-        )}
-      </div>
+    <ScrollList
+      head={
+        <div className="flex gap-2 p-2.5">
+          <input className={`${inputClass} w-full`} placeholder="Search name or id" value={q} onChange={(e) => setQ(e.target.value)} />
+          {onFold && (
+            <Button variant="secondary" size="sm" title="Fold the list" onClick={onFold}>
+              ◂
+            </Button>
+          )}
+        </div>
+      }
+    >
       {shown.length === 0 && <p className="p-4 text-sm text-gray-500 dark:text-gray-400">No sites{q ? ' match' : ''}.</p>}
       {shown.map((s) => (
         <SiteRow key={s.external_id} site={s} on={s.external_id === chosen} onClick={() => onChoose(s.external_id)} />
       ))}
-    </div>
+    </ScrollList>
   );
 }
 

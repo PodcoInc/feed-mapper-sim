@@ -86,7 +86,7 @@ export function TraceDrawer({ inset = '' }: { inset?: string }) {
   };
 
   return (
-    <div className={`fixed inset-x-0 bottom-0 z-30 ${inset}`}>
+    <div data-sim-bottom-bar className={`fixed inset-x-0 bottom-0 z-30 ${inset}`}>
       <div className="border-t border-gray-200 bg-white shadow-[0_-4px_12px_rgba(0,0,0,0.06)] dark:border-gray-800 dark:bg-gray-900">
       <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm">
         <button

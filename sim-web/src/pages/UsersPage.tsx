@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { errorText, sim } from '../api/client';
 import type { AppUser, Site, SiteDomain, VerdictSummary } from '../api/types';
 import { left, useNow } from '../app/UserBar';
-import { Badge, Button, ErrorBanner, fullWhen, inputClass, RunId, runName, shortWhen, Spinner, Toggle } from '../components/ui';
+import { Badge, Button, ErrorBanner, fullWhen, inputClass, RunId, runName, ScrollList, shortWhen, Spinner, Toggle } from '../components/ui';
 import { useConfirm } from '../components/ui/Confirm';
 import { runStateLabel } from '../app/results';
 import { failureName } from '../app/explain';
@@ -164,10 +164,13 @@ function UserList({
   const [q, setQ] = useState('');
   const shown = users.filter((u) => !q.trim() || `${u.name} ${u.id}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
-    <Panel>
-      <div className="border-b border-gray-100 p-2.5 dark:border-gray-800">
-        <input className={`${inputClass} w-full`} placeholder="Search name or id" value={q} onChange={(e) => setQ(e.target.value)} />
-      </div>
+    <ScrollList
+      head={
+        <div className="p-2.5">
+          <input className={`${inputClass} w-full`} placeholder="Search name or id" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+      }
+    >
       {shown.length === 0 && <p className="p-4 text-sm text-gray-500 dark:text-gray-400">No app users{q ? ' match' : ''}.</p>}
       {shown.map((u) => {
         const on = u.id === chosen;
@@ -206,7 +209,7 @@ function UserList({
           </button>
         );
       })}
-    </Panel>
+    </ScrollList>
   );
 }
 
