@@ -25,6 +25,7 @@ import (
 	"feed-mapper-sim/internal/sources"
 	"feed-mapper-sim/internal/trace"
 	"feed-mapper-sim/internal/verdict"
+	"feed-mapper-sim/internal/version"
 )
 
 // Server holds what the handlers use.
@@ -47,6 +48,11 @@ type Server struct {
 	Log   zerolog.Logger
 }
 
+// versionOf answers GET /sim/v1/version: the version and commit it was built from (no sign-in).
+func versionOf(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"version": version.Version, "commit": version.Commit})
+}
+
 // Router builds the routes.
 func (s *Server) Router() *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
@@ -57,6 +63,7 @@ func (s *Server) Router() *gin.Engine {
 
 	open := r.Group("/sim/v1")
 	open.GET("/me", s.me)
+	open.GET("/version", versionOf)
 	open.POST("/login", s.login)
 	open.POST("/logout", s.logout)
 

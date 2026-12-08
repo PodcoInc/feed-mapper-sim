@@ -28,6 +28,7 @@ import (
 	"feed-mapper-sim/internal/state"
 	"feed-mapper-sim/internal/trace"
 	"feed-mapper-sim/internal/verdict"
+	"feed-mapper-sim/internal/version"
 )
 
 func main() {
@@ -46,6 +47,7 @@ func main() {
 	} else {
 		zerolog.SetGlobalLevel(zerolog.InfoLevel)
 	}
+	log.Info().Str("version", version.Version).Str("commit", version.Commit).Msg("sim-server")
 
 	cfg, err := config.Load()
 	if err != nil {
