@@ -529,6 +529,36 @@ export function phasesUnclearTitle(heads: string[]): string {
 }
 
 /**
+ * Why a cable end matched, in plain words (the app and the portal): `others`, what the candidates are;
+ * `rival`, whether another one fits on every phase (then the run's lead over it says how far ahead).
+ */
+export function matchedWhy(name: string, others: 'heads' | 'tails', phases: number, rival: boolean): string {
+  const clear = phases > 1 ? ', which phase goes with which is clear,' : '';
+  return rival
+    ? `${name} fits on every phase${clear} and it leads the next ${others.slice(0, -1)} that does.`
+    : `${name} fits on every phase${clear} and no other ${others.slice(0, -1)} comes near.`;
+}
+
+/**
+ * A match's last check in plain words: the run's lead over the next candidate that fits on every phase,
+ * or, with none (the stored margin is then only the match's own score, not a gap), the closest by score
+ * and why it does not match.
+ */
+export function nextCandidateLine(c: {
+  others: 'heads' | 'tails';
+  next?: { name: string; lead: number } | null;
+  closest?: { name: string; shapeDiff: number | null; failing: number; phases: number } | null;
+}): string {
+  const one = c.others.slice(0, -1);
+  if (c.next) return `It leads the next ${one} that fits on every phase, ${c.next.name}, by ${c.next.lead.toFixed(3)}.`;
+  if (!c.closest) return `No other ${one} was compared.`;
+  const k = c.closest;
+  const shape = k.failing === k.phases ? 'no phase has the same shape' : `${k.failing} of ${k.phases} phases do not have the same shape`;
+  const sd = k.shapeDiff === null ? '' : ` (shape difference ${k.shapeDiff < 0.001 ? k.shapeDiff.toFixed(4) : k.shapeDiff.toFixed(3)})`;
+  return `No other ${one} fits on every phase. The closest by score, ${k.name}, doesn't match: ${shape}${sd}.`;
+}
+
+/**
  * Why one channel pair of a run is not the same line (✕ in the tail sheet), in a word or two: no
  * current or over range on either side (the run's own reading of the channel), else the size (head
  * RMS ÷ tail RMS past the run's `rms_ratio_max`), else the shape. Not a score: a pair's agreement
