@@ -15,10 +15,10 @@ import { fullWhen, runName } from './rules';
 
 /** What the run found for a tail, in three groups. */
 export type Found = 'head' | 'unclear' | 'none';
-export const FOUND: Record<Found, { mark: string; color: string; word: string }> = {
-  head: { mark: '?', color: STATUS.to_confirm.color, word: 'found a head' },
-  unclear: { mark: '≈', color: STATUS.cannot_tell.color, word: 'could not tell' },
-  none: { mark: '✕', color: STATUS.no_head.color, word: 'no head' },
+export const FOUND: Record<Found, { mark: string; color: string; word: string; short: string }> = {
+  head: { mark: '?', color: STATUS.to_confirm.color, word: 'found a head', short: 'found' },
+  unclear: { mark: '≈', color: STATUS.cannot_tell.color, word: 'could not tell', short: 'cannot tell' },
+  none: { mark: '✕', color: STATUS.no_head.color, word: 'no head', short: 'no head' },
 };
 /** A tail's group from the run's outcome for it (matched, inconclusive, no_match). */
 export const foundOf = (outcome: string | null | undefined): Found => (outcome === 'matched' ? 'head' : outcome === 'inconclusive' ? 'unclear' : 'none');
@@ -61,7 +61,18 @@ export function RunTails({ tally, noResult }: { tally: RunTally | null; noResult
         ))}
       </span>
       <span className="shrink-0 whitespace-nowrap text-gray-700 dark:text-gray-200" title={parts.map((k) => `${n[k]} ${FOUND[k].word}`).join(', ')}>
-        {total} tail{total === 1 ? '' : 's'}: {parts.map((k) => `${FOUND[k].mark} ${n[k]}`).join(' · ')}
+        {total} tail{total === 1 ? '' : 's'}:{' '}
+        {/* Each count with its word (a mark alone had to be learned). */}
+        {parts.map((k, i) => (
+          <span key={k}>
+            {i > 0 && ' · '}
+            {/* The mark in its state's colour; the words in the text colour (coloured words read as links). */}
+            <span className="font-semibold" style={{ color: FOUND[k].color }}>
+              {FOUND[k].mark}
+            </span>{' '}
+            {FOUND[k].short} {n[k]}
+          </span>
+        ))}
       </span>
       {newer > 0 && (
         <LaterTag kind="newer" title={newer === total ? `All ${total} tails have a newer run` : `${newer} of ${total} tails have a newer run`}>
