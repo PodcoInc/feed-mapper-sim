@@ -565,6 +565,8 @@ export function nextCandidateLine(c: {
   others: 'heads' | 'tails';
   next?: { name: string; lead: number } | null;
   closest?: { name: string; shapeDiff: number | null; failing: number; phases: number } | null;
+  /** After a sentence that already says no other fits (matchedWhy without a rival): just the closest. */
+  bare?: boolean;
 }): string {
   const one = c.others.slice(0, -1);
   if (c.next) return `It leads the next ${one} that fits on every phase, ${c.next.name}, by ${c.next.lead.toFixed(3)}.`;
@@ -572,7 +574,7 @@ export function nextCandidateLine(c: {
   const k = c.closest;
   const shape = k.failing === k.phases ? 'no phase has the same shape' : `${k.failing} of ${k.phases} phases do not have the same shape`;
   const sd = k.shapeDiff === null ? '' : ` (shape difference ${k.shapeDiff < 0.001 ? k.shapeDiff.toFixed(4) : k.shapeDiff.toFixed(3)})`;
-  return `No other ${one} fits on every phase. The closest by score, ${k.name}, doesn't match: ${shape}${sd}.`;
+  return `${c.bare ? '' : `No other ${one} fits on every phase. `}The closest by score, ${k.name}, doesn't match: ${shape}${sd}.`;
 }
 
 /**
@@ -602,6 +604,30 @@ export function noMatchWhy(others: 'heads' | 'tails', closest: { name: string; s
   if (d === null || limit === null) return `No ${one} fits on every phase. The closest by score is ${name}.`;
   if (d <= limit) return `No ${one} fits on every phase. The closest by score, ${name}, has the shape but misses another check.`;
   return `No ${one} fits on every phase. The closest by score, ${name}, doesn't fit: shape difference ${f(d)} (the run allows up to ${f(limit)}).`;
+}
+
+/**
+ * Cannot tell, the case the run met (the portal, from its stored figures): (a) the best is matched to
+ * another end; (d) the best fit is unclear on its phases while a lower one passed; (c) the best two fit
+ * about the same (this end's margin under the limit); (b) the best goes to, or fits as well, another end.
+ */
+export function cannotTellCase(
+  c:
+    | { k: 'taken'; best: string; other: string }
+    | { k: 'unclear'; best: string }
+    | { k: 'close'; best: string; second: string; lead: number; marginMin: number }
+    | { k: 'elsewhere'; best: string; other: string; better: boolean },
+): string {
+  switch (c.k) {
+    case 'taken':
+      return `${c.best} fits, but it is matched to ${c.other}, which fits it better.`;
+    case 'unclear':
+      return `The best fit, ${c.best}, is not clear on which phase goes with which.`;
+    case 'close':
+      return `${c.best} and ${c.second} fit about the same (lead ${c.lead < 0.001 ? 'under 0.001' : c.lead.toFixed(3)}, needs ${c.marginMin}).`;
+    case 'elsewhere':
+      return c.better ? `${c.best} fits ${c.other} better.` : `${c.best} fits ${c.other} just as well.`;
+  }
 }
 
 /**
