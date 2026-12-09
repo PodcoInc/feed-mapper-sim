@@ -631,6 +631,44 @@ export function cannotTellCase(
 }
 
 /**
+ * A run's match against a confirmed result (the app and the portal): `other` is the tail the head is
+ * confirmed on (`on: 'head'`), or the head the tail is confirmed on (`on: 'tail'`); null: not known.
+ */
+/**
+ * `review`: the same Next for the portal (review only: the tail's owner settles it in the app).
+ * `on: 'nomatch'`: `other` (the head, or the tail) is confirmed as no match.
+ */
+export function conflictWords(tail: string, head: string, other: string | null, on: 'head' | 'tail' | 'nomatch' = 'head'): { title: string; sub: string; next: string; review: string } {
+  if (on === 'nomatch' && other)
+    return {
+      title: `This run says ${tail} is on ${head}, but ${other} is confirmed as no match`,
+      sub: `One of them is wrong: on site, see whether ${tail}'s cable comes from ${head}.`,
+      next: `If it does, replace ${other}'s result (say how you know). If not, tap Not right and run again.`,
+      review: `${tail}'s owner settles it in the app: replace ${other}'s result if ${tail} is on ${head}, or say this one is not right.`,
+    };
+  if (!other)
+    return {
+      title: `This run says ${tail} is on ${head}, but a confirmed result says otherwise`,
+      sub: 'One of them is wrong: check on site.',
+      next: 'If this run is right, replace that result (say how you know); if not, tap Not right and run again.',
+      review: `Its owner settles it in the app: replace that result if this run is right, or say this one is not right.`,
+    };
+  if (on === 'tail')
+    return {
+      title: `This run says ${tail} is on ${head}, but ${tail} is confirmed on ${other}`,
+      sub: `One of them is wrong: on site, see whether ${tail}'s cable comes from ${head} or ${other}.`,
+      next: `If it is ${head}, replace ${tail}'s result (say how you know). If it is ${other}, tap Not right and run again.`,
+      review: `${tail}'s owner settles it in the app: replace ${tail}'s result if it is on ${head}, or say this one is not right.`,
+    };
+  return {
+    title: `This run says ${tail} is on ${head}, but ${head} is confirmed on ${other}`,
+    sub: `One of them is wrong: on site, see which of ${tail} and ${other} comes from ${head}.`,
+    next: `If it is ${tail}, replace ${other}'s result (say how you know). If it is ${other}, tap Not right and run again; if the run points at ${head} again, the two may be on the same feeder: check on site.`,
+    review: `${tail}'s owner settles it in the app: replace ${other}'s result if ${tail} is on ${head}, or say this one is not right.`,
+  };
+}
+
+/**
  * Why one channel pair of a run is not the same line (✕ in the tail sheet), in a word or two: no
  * current or over range on either side (the run's own reading of the channel), else the size (head
  * RMS ÷ tail RMS past the run's `rms_ratio_max`), else the shape. Not a score: a pair's agreement
@@ -711,17 +749,8 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
         next: `On site, check that this cable comes from ${c.head}; if it does, confirm.`,
       };
     case 'conflict':
-      return c.other
-        ? {
-            title: `This run says ${c.tail} is on ${c.head}, but ${c.head} is confirmed on ${c.other}`,
-            sub: `One of them is wrong: on site, see which of ${c.tail} and ${c.other} comes from ${c.head}.`,
-            next: `If it is ${c.tail}, replace ${c.other}'s result (say how you know). If it is ${c.other}, tap Not right and run again; if the run points at ${c.head} again, the two may be on the same feeder: check on site.`,
-          }
-        : {
-            title: `This run says ${c.tail} is on ${c.head}, but a confirmed result says otherwise`,
-            sub: 'One of them is wrong: check on site.',
-            next: 'If this run is right, replace that result (say how you know); if not, tap Not right and run again.',
-          };
+      // Shared with the portal (conflictWords).
+      return conflictWords(c.tail, c.head, c.other ?? null);
     case 'phases_unclear': {
       // Only the cause that applies, when the run says which (one lag per cable, kxk-7); several heads: both questions.
       const why = phasesUnclearWhy(c.cause, c.heads.length);
