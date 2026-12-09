@@ -512,7 +512,9 @@ export function phasesUnclearWhy(cause: 'lag' | 'alike' | null | undefined, othe
  * (`lead`), whether its lags agree.
  */
 export function candidateLine(c: { failing: number; phases: number; lead: number | null; lagsAgree?: boolean | null; marginMin: number }): string {
-  const shifts = c.lagsAgree === false ? ', and the phases would need different time shifts' : '';
+  // One phase: no other phase to line up with, so no time shifts to speak of.
+  const shifts = c.lagsAgree === false && c.phases > 1 ? ', and the phases would need different time shifts' : '';
+  if (c.failing > 0 && c.phases === 1) return "Doesn't match in this run: not the same shape.";
   if (c.failing > 0)
     return `Doesn't match in this run: ${c.failing === c.phases ? 'no phase has' : `${c.failing} of ${c.phases} phases do not have`} the same shape${shifts}.`;
   if (c.lagsAgree === false) return 'Not sure which phase is which: the phases would need different time shifts.';
@@ -556,6 +558,20 @@ export function nextCandidateLine(c: {
   const shape = k.failing === k.phases ? 'no phase has the same shape' : `${k.failing} of ${k.phases} phases do not have the same shape`;
   const sd = k.shapeDiff === null ? '' : ` (shape difference ${k.shapeDiff < 0.001 ? k.shapeDiff.toFixed(4) : k.shapeDiff.toFixed(3)})`;
   return `No other ${one} fits on every phase. The closest by score, ${k.name}, doesn't match: ${shape}${sd}.`;
+}
+
+/**
+ * Cannot tell, why in plain words (the app and the portal): several candidates that fit just as well
+ * (each matched elsewhere said so), or one that is matched to another end, or fits another as well.
+ */
+export function cannotTellWhy(cands: { name: string; matchedTo?: string | null }[], rival?: string | null): string {
+  const and = (n: string[]) => (n.length <= 1 ? (n[0] ?? '') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`);
+  if (cands.length > 1)
+    return [`${and(cands.map((c) => c.name))} fit just as well: too close to tell.`, ...cands.filter((c) => c.matchedTo).map((c) => `${c.name} is matched to ${c.matchedTo}.`)].join(' ');
+  const c = cands[0];
+  if (!c) return 'Too close to tell.';
+  if (c.matchedTo) return `${c.name} fits, but it is matched to ${c.matchedTo}, which fits it at least as well.`;
+  return `${c.name} fits ${rival ?? 'another end'} just as well.`;
 }
 
 /**
@@ -672,14 +688,12 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
     }
     case 'cannot_tell': {
       const names = c.heads.map((h) => h.name);
-      const taken = c.heads.filter((h) => h.matchedTo).map((h) => `${h.name} is matched to ${h.matchedTo}.`);
       const next = 'On site, see which head its cable comes from, then pick it (say how you know). Or run again while a load on one of them is switched on or off.';
-      if (c.heads.length > 1)
-        return { title: `Maybe on ${orList(names)}`, why: [`${list(names)} fit just as well: too close to tell.`, ...taken].join(' '), next };
+      // The why: shared with the portal (cannotTellWhy).
+      if (c.heads.length > 1) return { title: `Maybe on ${orList(names)}`, why: cannotTellWhy(c.heads), next };
       const h = c.heads[0];
       if (!h) return { title: 'Cannot tell which head', next };
-      if (h.matchedTo) return { title: `Maybe on ${h.name}`, why: `${h.name} fits, but it is matched to ${h.matchedTo}, which fits it at least as well.`, next };
-      return { title: `Maybe on ${h.name}`, why: `${h.name} fits ${c.rival ?? 'another tail'} just as well.`, next };
+      return { title: `Maybe on ${h.name}`, why: cannotTellWhy([h], c.rival ?? 'another tail'), next };
     }
     case 'no_reading': {
       // The same words as everywhere (readingReason, P3).
