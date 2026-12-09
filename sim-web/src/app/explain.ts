@@ -511,12 +511,27 @@ export function phasesUnclearWhy(cause: 'lag' | 'alike' | null | undefined, othe
  * the run's own figures: `failing` of `phases` channel pairs not the same line, its channel margin
  * (`lead`), whether its lags agree.
  */
-export function candidateLine(c: { failing: number; phases: number; lead: number | null; lagsAgree?: boolean | null; marginMin: number }): string {
+export function candidateLine(c: {
+  failing: number;
+  phases: number;
+  lead: number | null;
+  lagsAgree?: boolean | null;
+  marginMin: number;
+  /** The failing phases have the shape (they miss on size or current only). */
+  shapeOk?: boolean;
+  /** Head / tail current of a failing phase, when that is outside the run's limit. */
+  sizeRatio?: number | null;
+  /** A failing phase carries no current (under the run's floor): not compared, not a shape. */
+  noCurrent?: boolean;
+}): string {
+  if (c.failing > 0 && c.noCurrent) return "Doesn't match in this run: no current on a phase, so it could not be compared.";
   // One phase: no other phase to line up with, so no time shifts to speak of.
   const shifts = c.lagsAgree === false && c.phases > 1 ? ', and the phases would need different time shifts' : '';
-  if (c.failing > 0 && c.phases === 1) return "Doesn't match in this run: not the same shape.";
+  const size = c.sizeRatio != null ? `the current is far off (head / tail ${c.sizeRatio.toFixed(2)})` : null;
+  if (c.failing > 0 && c.shapeOk && size) return `Doesn't match in this run: the same shape, but ${size}.`;
+  if (c.failing > 0 && c.phases === 1) return `Doesn't match in this run: not the same shape${size ? `, and ${size}` : ''}.`;
   if (c.failing > 0)
-    return `Doesn't match in this run: ${c.failing === c.phases ? 'no phase has' : `${c.failing} of ${c.phases} phases do not have`} the same shape${shifts}.`;
+    return `Doesn't match in this run: ${c.failing === c.phases ? 'no phase has' : `${c.failing} of ${c.phases} phases do not have`} the same shape${size ? `, ${size}` : ''}${shifts}.`;
   if (c.lagsAgree === false) return 'Not sure which phase is which: the phases would need different time shifts.';
   if (c.lead !== null && c.lead < 0) return 'Not sure which phase is which: another channel fits better on some phase.';
   if (c.lead !== null && c.lead < c.marginMin) return `Not sure which phase is which: the weakest phase leads by ${c.lead.toFixed(3)}, needs ${c.marginMin}.`;
@@ -572,6 +587,21 @@ export function cannotTellWhy(cands: { name: string; matchedTo?: string | null }
   if (!c) return 'Too close to tell.';
   if (c.matchedTo) return `${c.name} fits, but it is matched to ${c.matchedTo}, which fits it at least as well.`;
   return `${c.name} fits ${rival ?? 'another end'} just as well.`;
+}
+
+/**
+ * No match found, why in plain words (the app and the portal): no candidate fits on every phase, and the
+ * closest by score with the run's own figure against its limit: facts only, no judgement of how near.
+ * (A miss on size only is S-1: sizeWords, not this.)
+ */
+export function noMatchWhy(others: 'heads' | 'tails', closest: { name: string; shapeDiff: number | null; limit: number | null } | null): string {
+  const one = others.slice(0, -1);
+  if (!closest) return `No ${one} was compared with it.`;
+  const { name, shapeDiff: d, limit } = closest;
+  const f = (x: number) => (x < 0.001 ? x.toFixed(4) : x.toFixed(3));
+  if (d === null || limit === null) return `No ${one} fits on every phase. The closest by score is ${name}.`;
+  if (d <= limit) return `No ${one} fits on every phase. The closest by score, ${name}, has the shape but misses another check.`;
+  return `No ${one} fits on every phase. The closest by score, ${name}, doesn't fit: shape difference ${f(d)} (the run allows up to ${f(limit)}).`;
 }
 
 /**
