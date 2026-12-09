@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ScrollBody } from './ScrollBody';
 
 /**
  * A sheet over the page's bottom (no dim backdrop: the page stays as it is behind it), with a grip,
@@ -26,7 +27,7 @@ export function Sheet({ title, extra, onClose, full, children }: { title: ReactN
           </button>
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-32">{children}</div>
+      <ScrollBody className="px-4 pt-3 pb-32">{children}</ScrollBody>
     </div>
   );
 }

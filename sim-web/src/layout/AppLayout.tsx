@@ -4,7 +4,7 @@ import { UserMenu } from '../app/UserBar';
 import { SimHintsProvider } from '../app/simHints';
 import { useSim } from '../context/SimContext';
 import { LoginPage } from '../pages/LoginPage';
-import { SimPanel } from './SimPanel';
+import { FRAME_SIZE_KEY, SimPanel, type FrameSize } from './SimPanel';
 import { ThemeButton } from './ThemeButton';
 
 /**
@@ -24,6 +24,15 @@ export function AppLayout() {
   // On a run's page or a tail's page opened from a run: that run in the portal (the panel's).
   const run = runId ?? params.get('run');
   const [sheet, setSheet] = useState(false);
+  // The frame's size on a wide screen (the panel's Screen size): wide by default, remembered.
+  const [size, setSizeState] = useState<FrameSize>(() => {
+    const v = localStorage.getItem(FRAME_SIZE_KEY);
+    return v === 'phone' || v === 'tablet' ? v : 'wide';
+  });
+  const setSize = (v: FrameSize) => {
+    localStorage.setItem(FRAME_SIZE_KEY, v);
+    setSizeState(v);
+  };
   useEffect(() => setSheet(false), [pathname]);
   // The simulator's own sign-in (auth on) is not the app's: full page, no frame.
   if (signedOut)
@@ -32,7 +41,7 @@ export function AppLayout() {
         <LoginPage onDone={reloadMe} />
       </div>
     );
-  const panel = <SimPanel user={user} site={site} run={run} portal={me?.portal_url} />;
+  const panel = <SimPanel user={user} site={site} run={run} portal={me?.portal_url} size={size} setSize={setSize} />;
   return (
     <SimHintsProvider>
       <div className="min-h-screen bg-gray-100 lg:flex lg:h-[100dvh] lg:min-h-0 lg:gap-6 lg:overflow-hidden lg:bg-gray-200 lg:p-6 dark:bg-gray-950 lg:dark:bg-black">
@@ -48,7 +57,16 @@ export function AppLayout() {
         <div className="lg:flex lg:min-w-0 lg:flex-1 lg:items-center lg:justify-center">
           <div
             data-app-frame
-            className="[--app-h:calc(100dvh-2rem)] lg:relative lg:h-[min(844px,calc(100dvh-3rem))] lg:w-[390px] lg:shrink-0 lg:overflow-hidden lg:rounded-[2.25rem] lg:border-[10px] lg:border-gray-900 lg:bg-gray-100 lg:shadow-2xl lg:[--app-h:min(824px,calc(100dvh-4.25rem))] lg:[transform:translateZ(0)] dark:lg:border-gray-700 dark:lg:bg-gray-950"
+            data-size={size}
+            className={[
+              '[--app-h:calc(100dvh-2rem)] lg:relative lg:shrink-0 lg:overflow-hidden lg:border-[10px] lg:border-gray-900 lg:bg-gray-100 lg:shadow-2xl lg:[transform:translateZ(0)] dark:lg:border-gray-700 dark:lg:bg-gray-950',
+              // --app-h: the app's height inside the frame (less its two 10px borders), for its sheets.
+              size === 'phone'
+                ? 'lg:h-[min(844px,calc(100dvh-3rem))] lg:w-[390px] lg:rounded-[2.25rem] lg:[--app-h:min(824px,calc(100dvh-4.25rem))]'
+                : size === 'tablet'
+                  ? 'lg:h-[min(1024px,calc(100dvh-3rem))] lg:w-[min(768px,100%)] lg:rounded-[1.75rem] lg:[--app-h:min(1004px,calc(100dvh-4.25rem))]'
+                  : 'lg:h-[calc(100dvh-3rem)] lg:w-full lg:rounded-[1.5rem] lg:[--app-h:calc(100dvh-4.25rem)]',
+            ].join(' ')}
           >
             <div className="lg:h-full lg:overflow-y-auto" data-app-scroll>
               <header className="sticky top-8 z-20 flex h-14 items-center gap-2 border-b border-gray-200 bg-white/90 px-4 backdrop-blur lg:top-0 dark:border-gray-800 dark:bg-gray-900/90">
@@ -61,7 +79,7 @@ export function AppLayout() {
                   <ThemeButton />
                 </div>
               </header>
-              <main className="mx-auto max-w-xl p-4 pb-24">
+              <main className={['mx-auto p-4 pb-24', size === 'phone' ? 'max-w-xl' : 'max-w-xl lg:max-w-5xl lg:p-6 lg:pb-24'].join(' ')}>
                 <Outlet />
               </main>
             </div>

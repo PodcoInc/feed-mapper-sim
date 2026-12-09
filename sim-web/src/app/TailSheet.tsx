@@ -11,6 +11,8 @@ import { reasonDetail, StatusChip, type Status } from './StatusChip';
 import { saidByCard, TailCard } from './TailCard';
 import { useTailResult } from './useTailResult';
 import { ConflictView } from './ConflictView';
+import { CandidatePicture } from './CandidatePicture';
+import { ScrollBody } from './ScrollBody';
 import { Bar, WhyCannotTell, WhyMatch, WhyPhases } from './WhyMatch';
 import { ErrorBanner, Spinner } from '../components/ui';
 import { dayTime, shortWhen } from '../components/ui/rules';
@@ -118,7 +120,7 @@ export function TailSheet({
           </Link>
         )}
       </div>
-      <div className="min-h-0 overflow-y-auto px-4 pt-2 pb-3">
+      <ScrollBody className="px-4 pt-2 pb-3">
         {error && !blocked && (
           <div className="mt-2">
             <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>
@@ -157,6 +159,13 @@ export function TailSheet({
               />
             ) : (
               <>
+                {(view.c.k === 'cannot_tell' || view.c.k === 'phases_unclear') && view.c.heads.length > 0 && (
+                  <CandidatePicture
+                    tail={d.cable_end.name}
+                    heads={view.c.heads.map((h) => (typeof h === 'string' ? h : h.name))}
+                    rival={view.c.k === 'cannot_tell' ? view.c.rival : null}
+                  />
+                )}
                 <Words c={view.c} />
                 {view.table}
               </>
@@ -217,7 +226,7 @@ export function TailSheet({
             {nextLabel ?? 'Next'} ›
           </button>
         )}
-      </div>
+      </ScrollBody>
     </div>
   );
 }

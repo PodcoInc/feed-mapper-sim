@@ -8,6 +8,15 @@ import { left, RENEWED, useAppUser, useNow } from '../app/UserBar';
 import { when } from '../app/results';
 import { TtlSelect } from '../pages/UsersPage';
 
+/** The app frame's size on a wide screen: a phone, a tablet, or all the room left of the panel. */
+export type FrameSize = 'phone' | 'tablet' | 'wide';
+export const FRAME_SIZE_KEY = 'feed_mapper_sim_app_size';
+const SIZES: [FrameSize, string][] = [
+  ['phone', 'Phone 390'],
+  ['tablet', 'Tablet 768'],
+  ['wide', 'Wide'],
+];
+
 const LINK = 'font-medium text-violet-700 hover:underline dark:text-violet-300';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -129,7 +138,24 @@ function NewUser() {
  * run in the portal, links to the simulator's devices and site, the notes the app's pages leave for
  * the simulator user, and the app's WebSocket messages. Every portal link of the app's area is here.
  */
-export function SimPanel({ user, site, run, portal, onClose }: { user?: string; site?: string; run?: string | null; portal?: string; onClose?: () => void }) {
+export function SimPanel({
+  user,
+  site,
+  run,
+  portal,
+  onClose,
+  size,
+  setSize,
+}: {
+  user?: string;
+  site?: string;
+  run?: string | null;
+  portal?: string;
+  onClose?: () => void;
+  /** The frame's size (wide screens only; a phone shows the app full screen). */
+  size?: FrameSize;
+  setSize?: (v: FrameSize) => void;
+}) {
   const hints = useSimHints();
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border-2 border-violet-300 bg-white dark:border-violet-500/50 dark:bg-gray-900">
@@ -146,6 +172,28 @@ export function SimPanel({ user, site, run, portal, onClose }: { user?: string; 
         )}
       </div>
       <div className="shrink-0 overflow-y-auto" style={{ maxHeight: user ? '55%' : undefined }}>
+        {size && setSize && (
+          <div className="hidden lg:block">
+            <Row label="Screen size">
+              <div className="inline-flex overflow-hidden rounded-lg border border-violet-300 dark:border-violet-500/50" role="group" aria-label="Screen size">
+                {SIZES.map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={size === v}
+                    onClick={() => setSize(v)}
+                    className={[
+                      'cursor-pointer px-3 py-1 text-xs font-semibold',
+                      size === v ? 'bg-violet-600 text-white' : 'bg-white text-violet-700 hover:bg-violet-50 dark:bg-gray-900 dark:text-violet-300 dark:hover:bg-violet-500/10',
+                    ].join(' ')}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </Row>
+          </div>
+        )}
         {user ? <Acting user={user} /> : <NewUser />}
         {run && portal && (
           <Row label="This run">
