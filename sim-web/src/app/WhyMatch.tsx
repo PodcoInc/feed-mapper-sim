@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { phaseOrders, type PhaseOrder } from './phaseOrders';
 import { useParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type Candidate, type ChannelPair, type Overlay, type RunView, type Wave } from '../api/app';
 import { chColor } from './channels';
@@ -33,11 +34,12 @@ export function WhyMatch({ site, run, tailId, headId, map, cableEnds }: { site: 
   );
 }
 
-export function Block({ n, title, note, children }: { n: string; title: string; note?: string; children: React.ReactNode }) {
+export function Block({ n, title, note, tag, children }: { n: string; title: string; note?: string; tag?: string; children: React.ReactNode }) {
   return (
     <div className="rounded-xl border border-gray-200 p-2.5 dark:border-gray-700">
       <div className="mb-1.5 text-[13px] font-semibold text-gray-800 dark:text-gray-100">
         {n} {title}
+        {tag && <span className="ml-1.5 text-[11px] font-semibold text-warning-700 dark:text-warning-400">{tag}</span>}
       </div>
       {children}
       {note && <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">{note}</p>}
@@ -294,12 +296,19 @@ export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: stri
 }
 
 /**
- * Phases unclear: ② the run's best guess of which phase is which, as waveforms (the pair's channel
- * map), and ③ how close another phase order came (the candidate's stored channel_margin).
+ * Phases unclear: ① each phase's current (how alike, when that is the cause), ② the best phase order
+ * and the next best with their misfits and the lead the run needed (from the run's channel scores),
+ * ③ the best order's waveforms. Older runs (no channel scores): how close another order came, in words.
  */
 export function WhyPhases({ site, run, tailId, cand, first, waves = true }: { site: string; run: RunView; tailId: string; cand: Candidate; first: React.ReactNode; waves?: boolean }) {
   const marginMin = run.thresholds?.margin_min ?? 0.02;
-  const m = cand.channel_margin ?? null;
+  const pair = (run.result?.pairs ?? []).find((p) => p.head.id === cand.cable_end.id && p.tail.id === tailId);
+  const m = pair?.channel_margin ?? cand.channel_margin ?? null;
+  const orders = phaseOrders(pair);
+  const alike = !!pair?.lags_agree && m !== null && m < marginMin;
+  // How alike the phases' currents are (the head's, at the run): the spread of the three.
+  const rms = (pair?.channel_map ?? []).map((c) => c.rms_head).filter((x) => Number.isFinite(x));
+  const spread = rms.length > 1 ? Math.max(...rms) - Math.min(...rms) : null;
   const line =
     m === null
       ? null
@@ -308,19 +317,72 @@ export function WhyPhases({ site, run, tailId, cand, first, waves = true }: { si
         : m < marginMin
           ? `Another phase order fits almost as well (by ${m < 0.001 ? 'less than 0.001' : m.toFixed(3)}, needs ≥ ${marginMin}).`
           : 'Each phase fits clearly, but the phases did not line up at the same time.';
+  const order = (o: PhaseOrder) => o.pairs.map(([h, t]) => `ch${h}→ch${t}`).join(' · ');
+  const f4 = (x: number) => (x < 0.0001 ? '< 0.0001' : x.toFixed(4));
+  let n = 1;
+  const num = () => ['①', '②', '③', '④'][n++ - 1];
   return (
     <div className="space-y-3">
-      <Block n="①" title="Each phase's current">
+      <Block n={num()} title="Each phase's current" tag={alike && spread !== null ? `all within ${spread < 0.1 ? '0.1' : spread.toFixed(1)} A` : undefined}>
         {first}
       </Block>
-      {waves && (
-        <Block n="②" title="Best guess of which phase is which" note="Blue = head, orange = tail, lined up as the run did. A guess only: set the phases from the phase marks.">
-          <Waves site={site} runId={run.id} tailId={tailId} headId={cand.cable_end.id} />
+      {orders ? (
+        <Block n={num()} title="The best phase order and the next">
+          <table className="w-full text-[12.5px] text-gray-800 dark:text-gray-100">
+            <thead>
+              <tr className="text-[11px] text-gray-500 dark:text-gray-400">
+                <td />
+                <td>{cand.cable_end.name} → tail</td>
+                <td className="text-right">misfit</td>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="py-1 pr-2 font-semibold text-success-700 dark:text-success-400">Best</td>
+                <td>{order(orders.best)}</td>
+                <td className="text-right font-semibold tabular-nums">{f4(orders.best.misfit)}</td>
+              </tr>
+              <tr>
+                <td className="py-1 pr-2 align-top font-semibold text-warning-700 dark:text-warning-400">Next</td>
+                <td>
+                  {order(orders.next)}
+                  {orders.turned && <span className="block text-[11px] text-gray-500 dark:text-gray-400">the same order turned by one phase</span>}
+                </td>
+                <td className="text-right align-top font-semibold tabular-nums">{f4(orders.next.misfit)}</td>
+              </tr>
+            </tbody>
+          </table>
+          {m !== null && (
+            <>
+              <p className="mt-1.5 text-[12px] text-gray-800 dark:text-gray-100">
+                Lead: <b className={m < marginMin ? 'text-warning-700 dark:text-warning-400' : 'text-success-700 dark:text-success-400'}>{m < 0 ? 'none' : f4(m)}</b>
+                <span className="text-gray-500 dark:text-gray-400"> · needs {marginMin} to be sure · the smallest gap on any phase</span>
+              </p>
+              <div className="relative mt-1 h-2 rounded bg-gray-200 dark:bg-gray-700" aria-hidden>
+                <div className={['h-2 rounded', m < marginMin ? 'bg-warning-500' : 'bg-success-500'].join(' ')} style={{ width: `${Math.max(2, Math.min(100, (Math.max(0, m) / marginMin) * 100))}%` }} />
+                <div className="absolute top-[-3px] right-0 h-3.5 w-0.5 bg-gray-800 dark:bg-gray-100" />
+              </div>
+            </>
+          )}
         </Block>
+      ) : (
+        line && (
+          <Block n={num()} title="How close another phase order came">
+            <p className="text-[12.5px] text-gray-800 dark:text-gray-100">{line}</p>
+          </Block>
+        )
       )}
-      {line && (
-        <Block n={waves ? '③' : '②'} title="How close another phase order came">
-          <p className="text-[12.5px] text-gray-800 dark:text-gray-100">{line}</p>
+      {waves && (
+        <Block
+          n={num()}
+          title="Waveforms of the best order"
+          note={
+            orders && alike
+              ? `Blue = head, orange = tail, lined up as the run did. The next order lines up almost as well (misfit ${f4(orders.next.misfit)}): with currents this alike, the waveforms cannot tell the phases apart.`
+              : 'Blue = head, orange = tail, lined up as the run did. A guess only: set the phases from the phase marks.'
+          }
+        >
+          <Waves site={site} runId={run.id} tailId={tailId} headId={cand.cable_end.id} />
         </Block>
       )}
     </div>

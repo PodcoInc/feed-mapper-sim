@@ -223,6 +223,11 @@ export interface RunPair {
   passed: boolean;
   matched: boolean;
   channel_margin?: number | null;
+  /** Every head channel against every tail channel, each at its own best lag (absent on older runs). */
+  channel_scores?: ChannelPair[];
+  /** The channel map's pairs share one lag (whole mains periods aside); false: they do not. */
+  lags_agree?: boolean | null;
+  cable_lag_ms?: number | null;
 }
 
 /** One channel's waveform over a window: every sample, or min/max per bucket. */

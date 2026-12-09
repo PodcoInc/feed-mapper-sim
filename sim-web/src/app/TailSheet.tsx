@@ -416,8 +416,12 @@ function sheetView(
       const only = cands.length === 1 ? cands[0].cable_end : d.candidates.length === 1 ? d.candidates[0] : null;
       // The one head is matched to another tail in this run: not "most likely".
       const taken = only ? runEnds.find((x) => x.cable_end.id === only.id && x.outcome === 'matched' && x.matched_end && x.matched_end.id !== d.cable_end.id) : undefined;
+      // Which cause, when the run says (one head): no one lag, or another order almost as good.
+      const pair = only && run ? (run.result?.pairs ?? []).find((p) => p.head.id === only.id && p.tail.id === d.cable_end.id) : undefined;
+      const margin = pair?.channel_margin ?? (cands.length === 1 ? cands[0].channel_margin : null) ?? null;
+      const cause = pair?.lags_agree === false ? 'lag' : pair?.lags_agree && margin !== null && margin < (run?.thresholds?.margin_min ?? 0.02) ? 'alike' : null;
       return {
-        c: { k: 'phases_unclear', heads: names, takenBy: taken?.matched_end?.name ?? null },
+        c: { k: 'phases_unclear', heads: names, takenBy: taken?.matched_end?.name ?? null, cause },
         status: 'phases_unclear',
         table: only
           ? run && cands.length === 1 && ce(only.id)

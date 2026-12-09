@@ -524,7 +524,8 @@ export type SheetCase =
   | { k: 'not_connected'; tail: string; by: string; at: string; note?: string | null }
   | { k: 'to_confirm'; tail: string; head: string }
   | { k: 'conflict'; tail: string; head: string; other: string | null }
-  | { k: 'phases_unclear'; heads: string[]; takenBy?: string | null }
+  /** `cause`: lag: no one lag fits every phase; alike: another phase order fits almost as well; null: either. */
+  | { k: 'phases_unclear'; heads: string[]; takenBy?: string | null; cause?: 'lag' | 'alike' | null }
   | { k: 'cannot_tell'; heads: { name: string; matchedTo?: string | null }[]; rival?: string | null }
   | { k: 'no_reading'; reason: string; device?: string | null; minAmps?: number | null }
   | {
@@ -586,7 +587,13 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
             next: 'If this run is right, replace that result (say how you know); if not, tap Not right and run again.',
           };
     case 'phases_unclear': {
-      const why = 'Each phase fits, but the run could not tell which phase goes with which: the phases carry currents too alike, or they did not line up at the same time.';
+      // Only the cause that applies, when the run says which (one lag per cable, kxk-7).
+      const why =
+        c.cause === 'alike'
+          ? 'The phases carry almost the same current, so another phase order fits almost as well.'
+          : c.cause === 'lag'
+            ? 'Each phase fits on its own, but they need different time shifts to fit; the phases of one cable line up together, so which phase goes with which is not sure.'
+            : 'Each phase fits, but the run could not tell which phase goes with which: the phases carry currents too alike, or they did not line up at the same time.';
       const next =
         'Check the phase marks (L1 / L2 / L3 or colours) on both sets of CTs, then set which phase goes where (say how you know). Or run again when the phases carry different loads; that often settles it.';
       if (c.heads.length === 1 && !c.takenBy)
