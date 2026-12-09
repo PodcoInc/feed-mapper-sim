@@ -494,6 +494,37 @@ export function noDeviceTip(hasResult: boolean): string {
 }
 export const NO_DEVICE_LEGEND = 'No device on this cable end now: its result is kept; + Install puts a device back.';
 
+/** Phases unclear, why in plain words (the app and the portal): by cause, or for several heads. */
+export function phasesUnclearWhy(cause: 'lag' | 'alike' | null | undefined, heads: number): string {
+  if (heads === 2) return 'Both heads fit on every phase, but on neither is it sure which phase goes with which, and the run ranks the two too close to choose.';
+  if (heads > 2) return 'The heads fit on every phase, but on none is it sure which phase goes with which, and the run ranks them too close to choose.';
+  if (cause === 'alike') return 'The phases carry almost the same current, so another phase order fits almost as well.';
+  if (cause === 'lag') return 'Each phase fits on its own, but they need different time shifts to fit; the phases of one cable line up together, so which phase goes with which is not sure.';
+  return 'Each phase fits, but the run could not tell which phase goes with which: the phases carry currents too alike, or they did not line up at the same time.';
+}
+
+/**
+ * A candidate head's plain line for a tail the run could not settle (the portal's Why drawer), from
+ * the run's own figures: `failing` of `phases` channel pairs not the same line, its channel margin
+ * (`lead`), whether its lags agree.
+ */
+export function candidateLine(c: { failing: number; phases: number; lead: number | null; lagsAgree?: boolean | null; marginMin: number }): string {
+  const shifts = c.lagsAgree === false ? ', and the phases would need different time shifts' : '';
+  if (c.failing > 0)
+    return `Doesn't match in this run: ${c.failing === c.phases ? 'no phase has' : `${c.failing} of ${c.phases} phases do not have`} the same shape${shifts}.`;
+  if (c.lagsAgree === false) return 'Not sure which phase is which: the phases would need different time shifts.';
+  if (c.lead !== null && c.lead < 0) return 'Not sure which phase is which: another channel fits better on some phase.';
+  if (c.lead !== null && c.lead < c.marginMin) return `Not sure which phase is which: the weakest phase leads by ${c.lead.toFixed(3)}, needs ${c.marginMin}.`;
+  return 'Fits on every phase.';
+}
+
+/** Phases unclear, the title (the app and the portal): one head the run found, or the heads it could not choose between. */
+export function phasesUnclearTitle(heads: string[]): string {
+  if (heads.length === 1) return `Most likely on ${heads[0]}, but which phase is which is not clear`;
+  const or = `${heads.slice(0, -1).join(', ')} or ${heads[heads.length - 1]}`;
+  return `Maybe on ${or}; the phases are not clear either`;
+}
+
 /**
  * Why one channel pair of a run is not the same line (✕ in the tail sheet), in a word or two: no
  * current or over range on either side (the run's own reading of the channel), else the size (head
@@ -587,18 +618,13 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
             next: 'If this run is right, replace that result (say how you know); if not, tap Not right and run again.',
           };
     case 'phases_unclear': {
-      // Only the cause that applies, when the run says which (one lag per cable, kxk-7).
-      const why =
-        c.cause === 'alike'
-          ? 'The phases carry almost the same current, so another phase order fits almost as well.'
-          : c.cause === 'lag'
-            ? 'Each phase fits on its own, but they need different time shifts to fit; the phases of one cable line up together, so which phase goes with which is not sure.'
-            : 'Each phase fits, but the run could not tell which phase goes with which: the phases carry currents too alike, or they did not line up at the same time.';
+      // Only the cause that applies, when the run says which (one lag per cable, kxk-7); several heads: both questions.
+      const why = phasesUnclearWhy(c.cause, c.heads.length);
       const next =
         'Check the phase marks (L1 / L2 / L3 or colours) on both sets of CTs, then set which phase goes where (say how you know). Or run again when the phases carry different loads; that often settles it.';
       if (c.heads.length === 1 && !c.takenBy)
         return {
-          title: `Most likely on ${c.heads[0]}, but which phase is which is not clear`,
+          title: phasesUnclearTitle(c.heads),
           sub: `${c.heads[0]} is the only head whose currents fit on every phase.`,
           why,
           next,
@@ -609,7 +635,7 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
           why,
           next: `On site, see which cable comes from ${c.heads[0]}. ${next}`,
         };
-      return { title: `Maybe on ${orList(c.heads)}; the phases are not clear either`, why, next: `On site, see which head its cable comes from. ${next}` };
+      return { title: phasesUnclearTitle(c.heads), why, next: `On site, see which head its cable comes from. ${next}` };
     }
     case 'cannot_tell': {
       const names = c.heads.map((h) => h.name);

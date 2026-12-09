@@ -13,7 +13,7 @@ import { useTailResult } from './useTailResult';
 import { ConflictView } from './ConflictView';
 import { CandidatePicture } from './CandidatePicture';
 import { ScrollBody } from './ScrollBody';
-import { Bar, WhyCannotTell, WhyMatch, WhyPhases } from './WhyMatch';
+import { Bar, WhyCandidates, WhyCannotTell, WhyMatch, WhyPhases } from './WhyMatch';
 import { ErrorBanner, Spinner } from '../components/ui';
 import { dayTime, shortWhen } from '../components/ui/rules';
 
@@ -427,7 +427,9 @@ function sheetView(
           ? run && cands.length === 1 && ce(only.id)
             ? <WhyPhases site={site} run={run} tailId={d.cable_end.id} cand={cands[0]} first={sideBySide(ce(only.id))} waves={!settling} />
             : sideBySide(ce(only.id))
-          : null,
+          : run && cands.length > 1
+            ? <WhyCandidates site={site} run={run} tailId={d.cable_end.id} cands={cands} />
+            : null,
       };
     }
     if (reason && NO_READING.includes(reason)) {

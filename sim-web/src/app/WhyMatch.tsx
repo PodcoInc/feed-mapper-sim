@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
-import { phaseOrders, type PhaseOrder } from './phaseOrders';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type Candidate, type ChannelPair, type Overlay, type RunView, type Wave } from '../api/app';
 import { chColor } from './channels';
@@ -58,8 +57,21 @@ export function Bar({ frac, color, label }: { frac: number; color: string; label
   );
 }
 
-/** ②: one small chart per channel pair, from the server's overlay; "no longer kept" on 410. */
-export function Waves({ site, runId, tailId, headId }: { site: string; runId: string; tailId: string; headId: string }) {
+/**
+ * Charts drawn at one scale (`SameScale` around them, `Waves shared`): each reports its largest
+ * amplitude and all draw at the largest, so sizes compare across candidates. Off unless asked.
+ */
+const ScaleCtx = createContext<{ amp: number; report: (key: string, amp: number) => void } | null>(null);
+export function SameScale({ children }: { children: React.ReactNode }) {
+  const [amps, setAmps] = useState<Record<string, number>>({});
+  const report = useCallback((key: string, amp: number) => setAmps((cur) => (cur[key] === amp ? cur : { ...cur, [key]: amp })), []);
+  const amp = Math.max(0, ...Object.values(amps));
+  return <ScaleCtx.Provider value={{ amp, report }}>{children}</ScaleCtx.Provider>;
+}
+
+/** ②: one small chart per channel pair, from the server's overlay; "no longer kept" on 410. `shared`: at the SameScale around it. */
+export function Waves({ site, runId, tailId, headId, shared = false }: { site: string; runId: string; tailId: string; headId: string; shared?: boolean }) {
+  const scale = useContext(ScaleCtx);
   const { user = '' } = useParams();
   const api = useMemo(() => appApi(user), [user]);
   const [ov, setOv] = useState<Overlay | null>(null);
@@ -74,6 +86,12 @@ export function Waves({ site, runId, tailId, headId }: { site: string; runId: st
         setErr(e instanceof AppError && e.status === 410 ? 'The recording is no longer kept, so the waveforms cannot be shown. The result still stands.' : 'The waveforms could not be loaded.'),
       );
   }, [api, site, runId, tailId, headId]);
+  // Its largest amplitude, for a shared scale.
+  const own = ov ? Math.max(1e-9, ...ov.channels.flatMap((c) => [c.head_wave, c.tail_wave]).flatMap(pts).map(([, a]) => Math.abs(a))) : 0;
+  const report = shared ? scale?.report : undefined;
+  useEffect(() => {
+    if (report && own) report(`${headId}|${tailId}`, own);
+  }, [report, own, headId, tailId]);
   if (err) return <p className="text-[12px] text-gray-600 dark:text-gray-300">{err}</p>;
   if (!ov) return <p className="text-[12px] text-gray-500">Loading…</p>;
   return (
@@ -84,7 +102,7 @@ export function Waves({ site, runId, tailId, headId }: { site: string; runId: st
             <span className="inline-block size-2 rounded-full" style={{ background: chColor(c.head.channel) }} />
             ch{c.head.channel} → ch{c.tail.channel}
           </div>
-          <Chart from={ov.from_ms} to={ov.to_ms} waves={[c.head_wave, c.tail_wave]} />
+          <Chart from={ov.from_ms} to={ov.to_ms} waves={[c.head_wave, c.tail_wave]} amp={shared && scale?.amp ? scale.amp : undefined} />
         </div>
       ))}
     </div>
@@ -94,11 +112,11 @@ export function Waves({ site, runId, tailId, headId }: { site: string; runId: st
 const pts = (w: Wave): [number, number][] =>
   w.mode === 'raw' ? w.t_ms.map((t, i) => [t, w.amps[i]]) : w.t_ms.flatMap((t, i) => [[t, w.min[i]], [t + w.bucket_ms / 2, w.max[i]]] as [number, number][]);
 
-function Chart({ from, to, waves }: { from: number; to: number; waves: Wave[] }) {
+function Chart({ from, to, waves, amp: at }: { from: number; to: number; waves: Wave[]; amp?: number }) {
   const W = 320;
   const H = 70;
   const all = waves.map(pts);
-  const amp = Math.max(1e-9, ...all.flat().map(([, a]) => Math.abs(a)));
+  const amp = at ?? Math.max(1e-9, ...all.flat().map(([, a]) => Math.abs(a)));
   const x = (t: number) => ((t - from) / (to - from)) * W;
   const y = (a: number) => H / 2 - (a / amp) * (H / 2 - 3);
   return (
@@ -296,95 +314,74 @@ export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: stri
 }
 
 /**
- * Phases unclear: ① each phase's current (how alike, when that is the cause), ② the best phase order
- * and the next best with their misfits and the lead the run needed (from the run's channel scores),
- * ③ the best order's waveforms. Older runs (no channel scores): how close another order came, in words.
+ * Phases unclear, one head (the app): ① each phase's current (how alike, when that is the cause),
+ * ② the run's best guess as waveforms. The run's figures (shape difference, lead) are the portal's.
  */
 export function WhyPhases({ site, run, tailId, cand, first, waves = true }: { site: string; run: RunView; tailId: string; cand: Candidate; first: React.ReactNode; waves?: boolean }) {
   const marginMin = run.thresholds?.margin_min ?? 0.02;
   const pair = (run.result?.pairs ?? []).find((p) => p.head.id === cand.cable_end.id && p.tail.id === tailId);
   const m = pair?.channel_margin ?? cand.channel_margin ?? null;
-  const orders = phaseOrders(pair);
   const alike = !!pair?.lags_agree && m !== null && m < marginMin;
   // How alike the phases' currents are (the head's, at the run): the spread of the three.
   const rms = (pair?.channel_map ?? []).map((c) => c.rms_head).filter((x) => Number.isFinite(x));
   const spread = rms.length > 1 ? Math.max(...rms) - Math.min(...rms) : null;
-  const line =
-    m === null
-      ? null
-      : m < 0
-        ? 'Another phase order fits as well or better on some phase.'
-        : m < marginMin
-          ? `Another phase order fits almost as well (by ${m < 0.001 ? 'less than 0.001' : m.toFixed(3)}, needs ≥ ${marginMin}).`
-          : 'Each phase fits clearly, but the phases did not line up at the same time.';
-  const order = (o: PhaseOrder) => o.pairs.map(([h, t]) => `ch${h}→ch${t}`).join(' · ');
-  const f4 = (x: number) => (x < 0.0001 ? '< 0.0001' : x.toFixed(4));
-  let n = 1;
-  const num = () => ['①', '②', '③', '④'][n++ - 1];
   return (
     <div className="space-y-3">
-      <Block n={num()} title="Each phase's current" tag={alike && spread !== null ? `all within ${spread < 0.1 ? '0.1' : spread.toFixed(1)} A` : undefined}>
+      <Block n="①" title="Each phase's current" tag={alike && spread !== null ? `all within ${spread < 0.1 ? '0.1' : spread.toFixed(1)} A` : undefined}>
         {first}
       </Block>
-      {orders ? (
-        <Block n={num()} title="The best phase order and the next">
-          <table className="w-full text-[12.5px] text-gray-800 dark:text-gray-100">
-            <thead>
-              <tr className="text-[11px] text-gray-500 dark:text-gray-400">
-                <td />
-                <td>{cand.cable_end.name} → tail</td>
-                <td className="text-right">misfit</td>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="py-1 pr-2 font-semibold text-success-700 dark:text-success-400">Best</td>
-                <td>{order(orders.best)}</td>
-                <td className="text-right font-semibold tabular-nums">{f4(orders.best.misfit)}</td>
-              </tr>
-              <tr>
-                <td className="py-1 pr-2 align-top font-semibold text-warning-700 dark:text-warning-400">Next</td>
-                <td>
-                  {order(orders.next)}
-                  {orders.turned && <span className="block text-[11px] text-gray-500 dark:text-gray-400">the same order turned by one phase</span>}
-                </td>
-                <td className="text-right align-top font-semibold tabular-nums">{f4(orders.next.misfit)}</td>
-              </tr>
-            </tbody>
-          </table>
-          {m !== null && (
-            <>
-              <p className="mt-1.5 text-[12px] text-gray-800 dark:text-gray-100">
-                Lead: <b className={m < marginMin ? 'text-warning-700 dark:text-warning-400' : 'text-success-700 dark:text-success-400'}>{m < 0 ? 'none' : f4(m)}</b>
-                <span className="text-gray-500 dark:text-gray-400"> · needs {marginMin} to be sure · the smallest gap on any phase</span>
-              </p>
-              <div className="relative mt-1 h-2 rounded bg-gray-200 dark:bg-gray-700" aria-hidden>
-                <div className={['h-2 rounded', m < marginMin ? 'bg-warning-500' : 'bg-success-500'].join(' ')} style={{ width: `${Math.max(2, Math.min(100, (Math.max(0, m) / marginMin) * 100))}%` }} />
-                <div className="absolute top-[-3px] right-0 h-3.5 w-0.5 bg-gray-800 dark:bg-gray-100" />
-              </div>
-            </>
-          )}
-        </Block>
-      ) : (
-        line && (
-          <Block n={num()} title="How close another phase order came">
-            <p className="text-[12.5px] text-gray-800 dark:text-gray-100">{line}</p>
-          </Block>
-        )
-      )}
       {waves && (
         <Block
-          n={num()}
-          title="Waveforms of the best order"
+          n="②"
+          title="The run's best guess of which phase is which"
           note={
-            orders && alike
-              ? `Blue = head, orange = tail, lined up as the run did. The next order lines up almost as well (misfit ${f4(orders.next.misfit)}): with currents this alike, the waveforms cannot tell the phases apart.`
+            alike
+              ? 'Blue = head, orange = tail, lined up as the run did. A guess only: with currents this alike, another order lines up almost as well.'
               : 'Blue = head, orange = tail, lined up as the run did. A guess only: set the phases from the phase marks.'
           }
         >
           <Waves site={site} runId={run.id} tailId={tailId} headId={cand.cable_end.id} />
         </Block>
       )}
+    </div>
+  );
+}
+
+/**
+ * Phases unclear, several heads (the app): ① each head's current with this tail's, ② this tail on
+ * each head as waveforms at one scale (so a head reading more shows), in the run's order.
+ */
+export function WhyCandidates({ site, run, tailId, cands }: { site: string; run: RunView; tailId: string; cands: Candidate[] }) {
+  const pairs = (run.result?.pairs ?? []).filter((p) => p.tail.id === tailId);
+  const shown = cands
+    .map((c) => ({ c, p: pairs.find((p) => p.head.id === c.cable_end.id) }))
+    .sort((a, b) => (b.p?.score ?? 0) - (a.p?.score ?? 0))
+    .slice(0, 3);
+  return (
+    <div className="space-y-3">
+      <Block n="①" title="Each head's current, with this tail's" note="At the run, not now: RMS over the part both ends were compared on. A clamp meter on site can check them.">
+        <div className="space-y-2.5">
+          {shown.map(({ c, p }) => (
+            <div key={c.cable_end.id}>
+              <div className="text-[12px] font-semibold text-gray-800 dark:text-gray-100">{c.cable_end.name}</div>
+              {p ? <PhaseBars run={run} map={p.channel_map} /> : <p className="text-[12px] text-gray-500">Not in this run's comparisons.</p>}
+            </div>
+          ))}
+        </div>
+      </Block>
+      <Block n="②" title="This tail on each head" note="Blue = head, orange = tail, lined up as the run did, all at one scale: a head that reads more shows bigger.">
+        <SameScale>
+          <div className="space-y-3">
+            {shown.map(({ c }) => (
+              <div key={c.cable_end.id}>
+                <div className="mb-0.5 text-[12px] font-semibold text-gray-800 dark:text-gray-100">On {c.cable_end.name}</div>
+                <Waves site={site} runId={run.id} tailId={tailId} headId={c.cable_end.id} shared />
+              </div>
+            ))}
+          </div>
+        </SameScale>
+      </Block>
+      {cands.length > shown.length && <p className="text-[12px] text-gray-500">And {cands.length - shown.length} more.</p>}
     </div>
   );
 }
