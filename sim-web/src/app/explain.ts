@@ -607,6 +607,33 @@ export function noMatchWhy(others: 'heads' | 'tails', closest: { name: string; s
 }
 
 /**
+ * A tail the run found no head for: its closest head by the run's score, ruled out in plain words
+ * (no numbers), phase by phase: its current does not follow the tail's over the recording, follows it
+ * but not its size, or had no current (not compared). Not "shape": a few cycles of any two loads look
+ * alike; the run compares how the currents rise and fall over the whole recording (c3).
+ * It only says why that head is not the one; it never sends anyone to check it.
+ */
+export function closestNoFit(c: { tail: string; head: string; phases: number; shape: number; size: number; noCurrent: number }): { title: string; why: string } {
+  const title = `The closest head, ${c.head}, doesn't fit`;
+  if (c.phases <= 1) {
+    const why = c.noCurrent
+      ? 'There was no current on its phase, so it could not be compared.'
+      : c.size
+        ? `Its current follows ${c.tail}'s but is not the same size.`
+        : `Its current does not rise and fall with ${c.tail}'s over the recording.`;
+    return { title, why };
+  }
+  const of = (n: number) => `${n} of its ${c.phases} phases`;
+  const parts = [
+    c.shape ? `its current does not rise and fall with ${c.tail}'s on ${of(c.shape)}` : '',
+    c.size ? `it follows ${c.tail}'s but is not the same size on ${of(c.size)}` : '',
+    c.noCurrent ? `no current on ${of(c.noCurrent)}, so ${c.noCurrent === 1 ? 'that one' : 'those'} could not be compared` : '',
+  ].filter(Boolean);
+  const s = parts.join('; ');
+  return { title, why: `${s.charAt(0).toUpperCase()}${s.slice(1)}.` };
+}
+
+/**
  * Cannot tell, the case the run met (the portal, from its stored figures): (a) the best is matched to
  * another end; (d) the best fit is unclear on its phases while a lower one passed; (c) the best two fit
  * about the same (this end's margin under the limit); (b) the best goes to, or fits as well, another end.

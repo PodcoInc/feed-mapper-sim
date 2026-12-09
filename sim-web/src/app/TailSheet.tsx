@@ -4,7 +4,7 @@ import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
-import { explainSheet, noDeviceWords, pairLabel, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
+import { closestNoFit, explainSheet, noDeviceWords, pairLabel, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
 import { reasonDetail, StatusChip, type Status } from './StatusChip';
@@ -13,7 +13,7 @@ import { useTailResult } from './useTailResult';
 import { ConflictView } from './ConflictView';
 import { CandidatePicture } from './CandidatePicture';
 import { ScrollBody } from './ScrollBody';
-import { Bar, WhyCandidates, WhyCannotTell, WhyMatch, WhyPhases } from './WhyMatch';
+import { Bar, Waves, WhyCandidates, WhyCannotTell, WhyMatch, WhyPhases } from './WhyMatch';
 import { ErrorBanner, Spinner } from '../components/ui';
 import { dayTime, shortWhen } from '../components/ui/rules';
 
@@ -513,12 +513,51 @@ function sheetView(
           )}
         </div>
       ) : null;
+    // The run's closest head by its own score (as the portal names it), ruled out phase by phase:
+    // shape, size, or no current there (c3: under min_amps a channel is not the same line, but it was
+    // not compared, so it is not "not the shape"). None compared: no block.
+    const closest = (run?.result?.pairs ?? []).filter((p) => p.tail.id === d.cable_end.id).sort((a, b) => b.score - a.score)[0];
+    let closestNode: ReactNode = null;
+    if (closest && run) {
+      const minA = run.thresholds?.min_amps ?? 0;
+      const ratioMax = run.thresholds?.rms_ratio_max ?? 1.5;
+      const count = { shape: 0, size: 0, noCurrent: 0 };
+      for (const ch of closest.channel_map) {
+        if (ch.same_line) continue;
+        if (ch.rms_head < minA || ch.rms_tail < minA) count.noCurrent++;
+        else {
+          const ratio = ch.rms_ratio ?? (ch.rms_tail > 0 ? ch.rms_head / ch.rms_tail : Infinity);
+          if (ratio > ratioMax || ratio < 1 / ratioMax) count.size++;
+          else count.shape++;
+        }
+      }
+      const w = closestNoFit({ tail, head: closest.head.name, phases: closest.channel_map.length, ...count });
+      closestNode = (
+        <div className="rounded-lg border border-gray-200 px-2.5 py-2 text-[13px] dark:border-gray-700">
+          <div className="font-semibold text-gray-900 dark:text-white">{w.title}</div>
+          <div className="text-gray-700 dark:text-gray-200">{w.why}</div>
+          {/* Shown while settling too: it is why Not connected may be right. */}
+          {(
+            <>
+              <div className="mt-1.5 text-[12px] font-semibold text-gray-800 dark:text-gray-100">
+                {tail} on {closest.head.name} <span className="font-normal text-gray-500 dark:text-gray-400">lined up as the run did</span>
+              </div>
+              <Waves site={site} runId={run.id} tailId={d.cable_end.id} headId={closest.head.id} />
+              <div className="mt-0.5 text-[11.5px] text-gray-500 dark:text-gray-400">
+                Blue = {closest.head.name} (head), orange = {tail} (tail), at one scale.{count.shape > 0 && ' A few cycles of any two loads look alike; the run compares how they rise and fall over the whole recording, and there they differ.'}
+              </div>
+            </>
+          )}
+        </div>
+      );
+    }
     return {
       c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases },
       status: 'no_head',
       table: (
         <>
           {listNode}
+          {closestNode}
           {tailOnly()}
         </>
       ),
