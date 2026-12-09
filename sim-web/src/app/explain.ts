@@ -494,10 +494,13 @@ export function noDeviceTip(hasResult: boolean): string {
 }
 export const NO_DEVICE_LEGEND = 'No device on this cable end now: its result is kept; + Install puts a device back.';
 
-/** Phases unclear, why in plain words (the app and the portal): by cause, or for several heads. */
-export function phasesUnclearWhy(cause: 'lag' | 'alike' | null | undefined, heads: number): string {
-  if (heads === 2) return 'Both heads fit on every phase, but on neither is it sure which phase goes with which, and the run ranks the two too close to choose.';
-  if (heads > 2) return 'The heads fit on every phase, but on none is it sure which phase goes with which, and the run ranks them too close to choose.';
+/**
+ * Phases unclear, why in plain words (the app and the portal): by cause, or for several candidates
+ * (`others`: how many; `kind`: what they are, heads for a tail, tails for a head).
+ */
+export function phasesUnclearWhy(cause: 'lag' | 'alike' | null | undefined, others: number, kind: 'heads' | 'tails' = 'heads'): string {
+  if (others === 2) return `Both ${kind} fit on every phase, but on neither is it sure which phase goes with which, and the run ranks the two too close to choose.`;
+  if (others > 2) return `The ${kind} fit on every phase, but on none is it sure which phase goes with which, and the run ranks them too close to choose.`;
   if (cause === 'alike') return 'The phases carry almost the same current, so another phase order fits almost as well.';
   if (cause === 'lag') return 'Each phase fits on its own, but they need different time shifts to fit; the phases of one cable line up together, so which phase goes with which is not sure.';
   return 'Each phase fits, but the run could not tell which phase goes with which: the phases carry currents too alike, or they did not line up at the same time.';
