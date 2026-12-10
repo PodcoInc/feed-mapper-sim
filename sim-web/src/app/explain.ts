@@ -621,8 +621,13 @@ export function noDeviceWords(name: string, at: string | null): { short: string;
  * The no-device box's line under a sheet that has its own Next: only how to measure again (not
  * "Nothing to do", which the Next below would contradict; QA-50 #10).
  */
-export function noDeviceMeasure(name: string): string {
-  return `To measure it again, install a device on ${name} with + Install on the site page.`;
+export function noDeviceMeasure(name: string, first = false): string {
+  return `To measure it${first ? '' : ' again'}, install a device on ${name} with + Install on the site page.`;
+}
+
+/** The tail sheet's one grey line for a cable end with no device (D): the result stays with the cable. */
+export function noDeviceLine(name: string, at: string | null, untested = false): string {
+  return untested ? `No device on ${name} now.` : `No device on ${name} now${at ? ` (taken off ${at})` : ''}; the result stays with the cable.`;
 }
 
 /**
@@ -776,8 +781,9 @@ export function nextCandidateLine(c: {
   if (c.next) return `It leads the next ${one} that fits on every phase, ${c.next.name}, by ${c.next.lead.toFixed(3)}.`;
   if (!c.closest) return `No other ${one} was compared.`;
   const k = c.closest;
-  const shape = k.failing === k.phases ? 'no phase has the same shape' : `${k.failing} of ${k.phases} phases do not have the same shape`;
-  const sd = k.shapeDiff === null ? '' : ` (shape difference ${k.shapeDiff < 0.001 ? k.shapeDiff.toFixed(4) : k.shapeDiff.toFixed(3)})`;
+  // QA-50 #10: the reason in words, the run's figure after it.
+  const shape = k.phases <= 1 ? SHAPE_MISS : k.failing === k.phases ? `${SHAPE_MISS} on any phase` : `${k.failing} of ${k.phases} phases don't move together`;
+  const sd = k.shapeDiff === null ? '' : ` (${k.shapeDiff < 0.001 ? k.shapeDiff.toFixed(4) : k.shapeDiff.toFixed(3)})`;
   return `${c.bare ? '' : `No other ${one} fits on every phase. `}The closest by score, ${k.name}, doesn't match: ${shape}${sd}.`;
 }
 
@@ -806,8 +812,8 @@ export function noMatchWhy(others: 'heads' | 'tails', closest: { name: string; s
   const { name, shapeDiff: d, limit } = closest;
   const f = (x: number) => (x < 0.001 ? x.toFixed(4) : x.toFixed(3));
   if (d === null || limit === null) return `No ${one} fits on every phase. The closest by score is ${name}.`;
-  if (d <= limit) return `No ${one} fits on every phase. The closest by score, ${name}, has the shape but misses another check.`;
-  return `No ${one} fits on every phase. The closest by score, ${name}, doesn't fit: shape difference ${f(d)} (the run allows up to ${f(limit)}).`;
+  if (d <= limit) return `No ${one} fits on every phase. The closest by score, ${name}, moves together with it but misses another check.`;
+  return `No ${one} fits on every phase. The closest by score, ${name}, ${SHAPE_MISS}: ${f(d)} (the run allows up to ${f(limit)}).`;
 }
 
 /**
@@ -836,7 +842,7 @@ export function closestNoFit(c: { tail: string; head: string; phases: number; sh
     const why = c.noCurrent
       ? 'There was no current on its phase, so it could not be compared.'
       : c.shape
-        ? `Its current does not rise and fall with ${c.tail}'s over the recording.`
+        ? `Its current doesn't move together with ${c.tail}'s over the recording.`
         : c.size
           ? `Its current follows ${c.tail}'s but is not the same size.`
           : `It does not fit ${c.tail} on its phase.`;
@@ -844,7 +850,7 @@ export function closestNoFit(c: { tail: string; head: string; phases: number; sh
   }
   const of = (n: number) => `${n} of its ${c.phases} phases`;
   const parts = [
-    c.shape ? `its current does not rise and fall with ${c.tail}'s on ${of(c.shape)}` : '',
+    c.shape ? `its current doesn't move together with ${c.tail}'s on ${of(c.shape)}` : '',
     c.size ? `it follows ${c.tail}'s but is not the same size on ${of(c.size)}` : '',
     c.noCurrent ? `no current on ${of(c.noCurrent)}, so ${c.noCurrent === 1 ? 'that one' : 'those'} could not be compared` : '',
     c.other ? `it does not fit on ${of(c.other)}` : '',
@@ -863,13 +869,13 @@ export function curveWords(c: { head: string; tail: string; phases: number; same
   if (c.same >= c.phases && c.phases > 0) return 'One line on top of the other: the same current.';
   if (c.phases <= 1) {
     if (c.noCurrent) return 'There was no current on one of them, so they could not be compared.';
-    if (c.shape) return `${c.head}'s current does not rise and fall with ${c.tail}'s over the recording.`;
+    if (c.shape) return `${c.head}'s current doesn't move together with ${c.tail}'s over the recording.`;
     if (c.size) return `${c.head}'s current follows ${c.tail}'s but is not the same size.`;
     return `${c.head} does not fit ${c.tail}.`;
   }
   const of = (n: number) => `${n} of its ${c.phases} phases`;
   const parts = [
-    c.shape ? `does not rise and fall with ${c.tail}'s on ${of(c.shape)}` : '',
+    c.shape ? `doesn't move together with ${c.tail}'s on ${of(c.shape)}` : '',
     c.size ? `follows ${c.tail}'s but is not the same size on ${of(c.size)}` : '',
     c.noCurrent ? `has no current to compare on ${of(c.noCurrent)}` : '',
     c.other ? `does not fit on ${of(c.other)}` : '',
@@ -960,6 +966,9 @@ export function phaseWhy(
   return 'Different shape';
 }
 
+/** "A, B and C". */
+const andList = (names: string[]) => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
 /** "A, B or C": the heads a run could not choose between. */
 const orList = (names: string[]) => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
 
@@ -972,7 +981,7 @@ export type SheetCase =
   /** `cause`: lag: no one lag fits every phase; alike: another phase order fits almost as well; null: either. */
   | { k: 'phases_unclear'; heads: string[]; takenBy?: string | null; cause?: 'lag' | 'alike' | null }
   | { k: 'cannot_tell'; heads: { name: string; matchedTo?: string | null }[]; rival?: string | null }
-  | { k: 'no_reading'; reason: string; device?: string | null; minAmps?: number | null }
+  | { k: 'no_reading'; reason: string; device?: string | null; minAmps?: number | null; tail?: string }
   | {
       k: 'no_head';
       tail: string;
@@ -984,7 +993,7 @@ export type SheetCase =
       size?: SizeWords | null;
     }
   | { k: 'not_right'; tail: string; head: string | null; by: string }
-  | { k: 'not_tested'; notRecorded: boolean };
+  | { k: 'not_tested'; notRecorded: boolean; tail?: string; noDevice?: boolean };
 
 /** A head that was not compared, or one of its phases, in words: why. */
 export function readingWhy(r: { active: boolean; clipped: boolean } | undefined | null, reason?: string | null): string {
@@ -999,24 +1008,26 @@ export function readingWhy(r: { active: boolean; clipped: boolean } | undefined 
  * has, and no closest head for a tail with none (the engine's pairing of unrelated ends means
  * nothing).
  */
-export function explainSheet(c: SheetCase): Explained & { sub?: string } {
+export function explainSheet(c: SheetCase): Explained & { sub?: string; foot?: string; note?: string | null } {
   switch (c.k) {
     case 'matched':
       return {
         title: `${c.tail} is on ${c.head}`,
-        sub: `${c.how === 'decided' ? 'Decided' : 'Confirmed'} by ${c.by}, ${c.at}${c.note ? `: “${c.note}”` : ''}.`,
+        foot: `${c.how === 'decided' ? 'Decided' : 'Confirmed'} by ${c.by} · ${c.at}`,
+        note: c.note ?? null,
         next: 'Nothing to do.',
       };
     case 'not_connected':
       return {
-        title: `${c.tail} is not connected`,
-        sub: `Confirmed by ${c.by}, ${c.at}${c.note ? `: “${c.note}”` : ''}.`,
+        title: `${c.tail} is not connected to any head`,
+        foot: `Confirmed by ${c.by} · ${c.at}`,
+        note: c.note ?? null,
         next: 'Nothing to do.',
       };
     case 'to_confirm':
       return {
-        title: `${c.tail} is on ${c.head}`,
-        sub: 'This run: every phase fits, the phases are clear, and no other head fits as well.',
+        title: `This run found ${c.head}`,
+        sub: 'Every phase fits, the wires are clear, and no other head fits as well.',
         next: `On site, check that this cable comes from ${c.head}; if it does, confirm.`,
       };
     case 'conflict':
@@ -1029,7 +1040,7 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
         'Check the phase marks (L1 / L2 / L3 or colours) on both sets of CTs, then set which phase goes where (say how you know). Or run again when the phases carry different loads; that often settles it.';
       if (c.heads.length === 1 && !c.takenBy)
         return {
-          title: phasesUnclearTitle(c.heads),
+          title: `This run found ${c.heads[0]}, but which wire goes with which is not clear`,
           sub: `${c.heads[0]} is the only head whose currents fit on every phase.`,
           why,
           next,
@@ -1046,15 +1057,24 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
       const names = c.heads.map((h) => h.name);
       const next = 'On site, see which head its cable comes from, then pick it (say how you know). Or run again while a load on one of them is switched on or off.';
       // The why: shared with the portal (cannotTellWhy).
-      if (c.heads.length > 1) return { title: `Maybe on ${orList(names)}`, why: cannotTellWhy(c.heads), next };
+      if (c.heads.length > 1) return { title: `This run could not choose between ${andList(names)}`, why: cannotTellWhy(c.heads), next };
       const h = c.heads[0];
       if (!h) return { title: 'Cannot tell which head', next };
       return { title: `Maybe on ${h.name}`, why: cannotTellWhy([h], c.rival ?? 'another tail'), next };
     }
     case 'no_reading': {
       // The same words as everywhere (readingReason, P3).
-      const x = readingReason(c.reason, c.minAmps);
-      return x ? { title: x.title, why: x.why, next: x.next } : { title: 'No reading', next: `Check the CTs on site, ${RUN_AGAIN}` };
+      // The sheet: a plain headline, and no engine thresholds (the app shows none).
+      const x = readingReason(c.reason, null);
+      const plain =
+        c.tail && c.reason === 'no_current'
+          ? `${c.tail} had no current at the run`
+          : c.tail && c.reason === 'clipped'
+            ? `${c.tail}'s current was too high for its CT at the run`
+            : c.tail && c.reason === 'capture_missing'
+              ? `${c.tail}'s recording did not arrive`
+              : null;
+      return x ? { title: plain ?? x.title, why: x.why, next: x.next } : { title: 'No reading', next: `Check the CTs on site, ${RUN_AGAIN}` };
     }
     case 'no_head': {
       if (c.size) return { title: c.size.title, why: c.size.why, next: c.size.next };
@@ -1065,7 +1085,7 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
         };
       const dead = [...c.notCompared.map((h) => h.name), ...c.deadPhases.map((h) => `${h.name} ch${h.channel}`)];
       return {
-        title: c.phases > 1 ? `${c.tail}: no head's currents fit on every phase` : `${c.tail}: no head carries the same current`,
+        title: `This run found no head for ${c.tail}`,
         next: dead.length
           ? `Check the CTs of ${list(dead)}, then run again. If ${c.tail} is not connected, confirm Not connected.`
           : `If it should be connected, check its CTs and run again while a load on this line is on. If it is not connected, confirm Not connected.`,
@@ -1073,13 +1093,16 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string } {
     }
     case 'not_right':
       return {
-        title: `${c.by} marked ${c.head ?? 'the head the run found'} not right`,
+        title: c.head ? `${c.by} marked “${c.tail} is on ${c.head}” Not right` : `${c.by} marked the run's answer Not right`,
         next: c.by === 'You' ? 'Check the clamps, then run mapping again.' : `Ask ${c.by} to check the clamps and run mapping again.`,
       };
     case 'not_tested':
       return c.notRecorded
         ? { title: 'This run did not record it', next: 'Run mapping again from the site.' }
-        : { title: 'Not tested yet', why: 'No run has tested this tail yet.', next: 'Run mapping from the site.' };
+        : {
+            title: c.tail ? `${c.tail} has not been measured yet` : 'Not tested yet',
+            next: 'Run mapping from the site.',
+          };
   }
 }
 
@@ -1137,4 +1160,97 @@ export function shortReason(o: {
     default:
       return null;
   }
+}
+
+/** The shape reason in a word (QA-50 #10): the portal's label and the app's short ✕. */
+export const SHAPE_MISS = "doesn't move together";
+
+/** One wire's miss against a tail (tail sheet ③): its wire (L1, L for one phase) and why. */
+export type WireMiss = { wire: string; kind: 'shape' | 'size' | 'noCurrent' | 'other' };
+
+/** A wire's miss, short (the ✕ in ①). */
+export function wireMissShort(kind: WireMiss['kind']): string {
+  return kind === 'shape' ? "Doesn't move together" : kind === 'size' ? 'Not the same size' : kind === 'noCurrent' ? 'No current to compare' : 'Does not fit';
+}
+
+/**
+ * Why a head does not fit a tail, wire by wire, grouped (③ folded, QA-50 #10), the tail's wires in
+ * L1 · L2 · L3 order (not a pairing): "L1 · L3 don't move together with T-45's; L2 follows T-45's but
+ * is not the same size". `total`: the tail's wires; every one missing for one reason: "all 3 wires
+ * don't move together with T-45's", or on one wire just "doesn't move together with T-19's".
+ */
+export function wireMissWords(tail: string, misses: WireMiss[], total = misses.length): string {
+  const order: WireMiss['kind'][] = ['shape', 'size', 'noCurrent', 'other'];
+  const byWire = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+  const say = (k: WireMiss['kind'], who: string, one: boolean) =>
+    k === 'shape'
+      ? `${who}${one ? "doesn't" : "don't"} move together with ${tail}'s`
+      : k === 'size'
+        ? `${who}${one ? 'follows' : 'follow'} ${tail}'s but ${one ? 'is' : 'are'} not the same size`
+        : k === 'noCurrent'
+          ? `${who}had no current to compare`
+          : `${who}${one ? 'does' : 'do'} not fit`;
+  const kinds = new Set(misses.map((m) => m.kind));
+  if (misses.length > 0 && misses.length === total && kinds.size === 1) {
+    const k = misses[0].kind;
+    return total === 1 ? say(k, '', true) : say(k, `all ${total} wires `, false);
+  }
+  return order
+    .map((k) => {
+      const ws = misses.filter((m) => m.kind === k).map((m) => m.wire).sort(byWire);
+      return ws.length ? say(k, `${ws.join(' · ')} `, ws.length === 1) : '';
+    })
+    .filter(Boolean)
+    .join('; ');
+}
+
+/** The heads that do not fit, named then counted: "H-28 · H-48 · H-39 and 9 more do not fit". */
+export function doNotFitWords(names: string[], more: number): string {
+  const n = names.length + more;
+  return `${names.join(' · ')}${more > 0 ? ` and ${more} more` : ''} ${n === 1 ? 'does' : 'do'} not fit`;
+}
+
+/**
+ * Measuring has one way in, the site page's ▶ Measure (like + Install): a step that says to measure or
+ * run again says where (the first mention). "Run mapping from the site" (not tested) the same.
+ */
+export function measureWhere(next: string, noDevice?: string | null): string {
+  // No device on it: the step is to put one on first (+ Install, the one way in), then measure.
+  const install = noDevice ? `install a device on ${noDevice} with + Install on the site page, then measure` : null;
+  if (/^Run mapping from the site\.?$/.test(next)) return install ? `${install.charAt(0).toUpperCase()}${install.slice(1)}.` : 'Measure with ▶ Measure on the site page.';
+  if (install) return next.replace(/\b(run mapping again(?: from the site)?|run again|measure again)\b/i, (m) => (m[0] === m[0].toUpperCase() ? install.charAt(0).toUpperCase() : 'i') + install.slice(1));
+  return next.replace(/\b(run mapping again(?: from the site)?|run again|measure again)\b/i, (m) => `${m[0] === m[0].toUpperCase() ? 'M' : 'm'}easure again with ▶ Measure on the site page`);
+}
+
+/** A run's answer that says what already stands: its Next on the tail sheet. */
+export const AGREES_NEXT = 'This run says the same as what stands. Nothing to do.';
+
+/**
+ * The tail sheet's Next for whoever reads it (D): the owner's step (explainSheet's), or, for anyone
+ * else, who does it and that there is nothing for them to do. `runner`: who ran it, as the page names
+ * people; `mine`: the reader is that person; `noDevice`: the end's name when it has no device now (the
+ * step then puts one on first; the footer does not repeat it).
+ */
+export function sheetNextFor(c: SheetCase, runner: string | null, mine: boolean, noDevice?: string | null): string {
+  const own = measureWhere(explainSheet(c).next, noDevice);
+  if (mine || !runner) return own;
+  switch (c.k) {
+    case 'to_confirm':
+      return `${runner}, who ran it, checks on site and confirms. Nothing for you to do.`;
+    case 'conflict':
+    case 'cannot_tell':
+    case 'phases_unclear':
+    case 'no_head':
+      return `${runner}, who ran it, checks on site and settles it. Nothing for you to do.`;
+    case 'no_reading':
+    case 'not_right':
+      return `${runner}, who ran it, measures again. Nothing for you to do.`;
+    default:
+      return own;
+  }
+}
+
+/** A cable end removed in the partner system, then added again: a neutral line of its history (not a problem). */
+export function removedEarlier(at: string, note: string | null | undefined): string {
+  return `Earlier: removed in the partner system (portal) ${at}${note ? `, “${note}”` : ''}; added again since.`;
 }

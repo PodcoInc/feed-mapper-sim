@@ -241,8 +241,6 @@ export default function RunProgress({ onDone }: { onDone?: () => void } = {}) {
       {run?.state === 'queued' ? (
         // Only a run still in the queue can be called off.
         <BottomBar secondary={{ label: 'Cancel this run', onClick: () => void cancel(), loading: busy }} />
-      ) : run && ['failed', 'cancelled'].includes(run.state) ? (
-        <BottomBar primary={{ label: '▶ Measure again', to: `${base}?measure=1` }} />
       ) : null}
     </div>
   );

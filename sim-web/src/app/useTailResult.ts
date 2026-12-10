@@ -24,7 +24,8 @@ export function useTailResult(api: AppApi, site: string, tailId: string, runId: 
       setRow(rows ? (rows.ends.find((r) => r.cable_end.id === tailId) ?? null) : a);
       setD(a);
       setCableEnds(dom.cable_ends);
-      const rid = runId ?? a.run_id;
+      // A settled result: the run it was settled from, for its evidence (D).
+      const rid = runId ?? a.run_id ?? a.confirmed?.from_run_id ?? null;
       setRun(rid ? await api.run(site, rid).catch(() => null) : null);
       setError(null);
     } catch (e) {

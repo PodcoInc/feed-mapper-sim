@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type Candidate, type ChannelPair, type Overlay, type RunView, type Wave } from '../api/app';
-import { phaseWhy, readingWhy, runWires } from './explain';
+import { channelMiss, doNotFitWords, phaseWhy, readingWhy, runWires, wireMissShort, wireMissWords, type WireMiss } from './explain';
 import { WirePairLabel } from './WireLabel';
 
 const NO_READING = ['no_current', 'clipped', 'capture_missing'];
@@ -158,23 +158,26 @@ function Chart({ from, to, waves, amp: at }: { from: number; to: number; waves: 
   );
 }
 
-/** ③: the run's other heads for this tail, and the two margins it kept. */
-function Others({ run, tailId, headId, cableEnds }: { run: RunView; tailId: string; headId: string; cableEnds: CableEnd[] }) {
-  const readings = run.result?.detail?.channels ?? [];
-  const read = (device: string, ch: number) => readings.find((r) => r.device_id === device && r.channel === ch);
-  const ratioMax = run.thresholds?.rms_ratio_max ?? 1.5;
+/** A channel pair's wire, as the run recorded it (L1; "L" on one phase); no phase recorded: its channel. */
+const wireOf = (c: ChannelPair, phases: number) => (phases <= 1 ? 'L' : c.tail.phase ? `L${c.tail.phase}` : `ch${c.tail.channel}`);
+
+/** Why a head does not fit, wire by wire (③ folded): from the run's limits only, in plain words. */
+export function missesOf(run: RunView, map: ChannelPair[]): WireMiss[] {
+  const th = { minAmps: run.thresholds?.min_amps, ratioMax: run.thresholds?.rms_ratio_max, nrmseMax: run.thresholds?.nrmse_max };
+  return map
+    .map((c) => ({ c, k: channelMiss(c, th) }))
+    .filter((x) => x.k !== 'same')
+    .map((x) => ({ wire: wireOf(x.c, map.length), kind: x.k as WireMiss['kind'] }));
+}
+
+/** ③: the run's other heads for this tail, in plain words: which fit, which do not and why (folded), how near the next came. */
+export function Others({ run, tailId, headId, cableEnds, margins = true }: { run: RunView; tailId: string; headId?: string; cableEnds: CableEnd[]; margins?: boolean }) {
+  const [open, setOpen] = useState(false);
   const marginMin = run.thresholds?.margin_min ?? 0.02;
   const ends = run.result?.ends ?? [];
   const pairs = (run.result?.pairs ?? []).filter((p) => p.tail.id === tailId);
   const fits = pairs.filter((p) => p.channel_map.every((c) => c.same_line));
-  const misfits = pairs
-    .filter((p) => !p.channel_map.every((c) => c.same_line))
-    .sort((a, b) => b.score - a.score)
-    .map((p) => {
-      const c = p.channel_map.find((x) => !x.same_line)!;
-      const why = phaseWhy(c, { head: read(c.head.device_id, c.head.channel), tail: read(c.tail.device_id, c.tail.channel) }, ratioMax) ?? 'does not fit';
-      return `${p.head.name} (ch${c.head.channel} ${why.charAt(0).toLowerCase()}${why.slice(1)})`;
-    });
+  const misfits = pairs.filter((p) => !p.channel_map.every((c) => c.same_line)).sort((a, b) => b.score - a.score);
   const k = pairs[0]?.channel_map.length ?? 0;
   // Heads with as many phases that the run could not use at all (no reading on any phase).
   const phases = (id: string) => cableEnds.find((c) => c.id === id)?.channels.length;
@@ -183,33 +186,39 @@ function Others({ run, tailId, headId, cableEnds }: { run: RunView; tailId: stri
   const headEnd = ends.find((e) => e.cable_end.id === headId);
   const headName = headEnd?.cable_end.name ?? pairs.find((p) => p.head.id === headId)?.head.name ?? 'The head';
   const tailName = ends.find((e) => e.cable_end.id === tailId)?.cable_end.name ?? 'this tail';
-  const by = (m: number) => `by ${m.toFixed(3)} (needs ≥ ${marginMin})`;
   const headM = headEnd?.margin ?? null;
-  const tailLine =
-    tailMargin === null ? 'How far ahead of the next head is not kept for this run.' : tailMargin >= 0.99 ? 'No other head came near.' : `Fits better than the next head ${by(tailMargin)}.`;
-  const headLine =
-    headM === null
-      ? `How far ${headName} prefers ${tailName} is not kept for this run.`
-      : headM >= 0.99
-        ? `${headName}: no other tail came near.`
-        : `${headName} also prefers ${tailName} over its other tails, ${by(headM)}.`;
+  // How near the next came, in words only (the figures are the portal's).
   const ok = (m: number | null) => m !== null && m >= marginMin;
+  const tailLine = tailMargin === null ? null : tailMargin >= 0.99 ? 'No other head came near.' : ok(tailMargin) ? 'No other head fits as well.' : 'Another head fits almost as well.';
+  const headLine =
+    headM === null ? null : headM >= 0.99 ? `${headName}: no other tail came near.` : ok(headM) ? `${headName} fits ${tailName} better than its other tails.` : `${headName} fits another tail almost as well.`;
   return (
     <div className="space-y-1 text-[12.5px] text-gray-800 dark:text-gray-100">
       <p>
-        <span className="text-gray-500 dark:text-gray-400">Fit on every phase: </span>
-        {fits.length <= 1 ? (
-          <b>only {fits[0]?.head.name ?? headName}</b>
-        ) : (
-          <b>{fits.map((p) => p.head.name).join(', ')}</b>
-        )}
+        <span className="text-gray-500 dark:text-gray-400">Fits on every phase: </span>
+        {fits.length === 0 ? <b>none</b> : fits.length === 1 ? <b>only {fits[0].head.name}</b> : <b>{fits.map((p) => p.head.name).join(' · ')}</b>}
       </p>
       {misfits.length > 0 && (
-        <p>
-          <span className="text-gray-500 dark:text-gray-400">Do not fit: </span>
-          {misfits.slice(0, NAMED).join(' · ')}
-          {misfits.length > NAMED && ` · and ${misfits.length - NAMED} more`}
-        </p>
+        <>
+          <p>
+            {doNotFitWords(
+              misfits.slice(0, NAMED).map((p) => p.head.name),
+              Math.max(0, misfits.length - NAMED),
+            )}{' '}
+            <button type="button" onClick={() => setOpen(!open)} className="cursor-pointer font-semibold whitespace-nowrap text-brand-600 dark:text-brand-400">
+              Why {open ? '⌄' : '›'}
+            </button>
+          </p>
+          {open && (
+            <div className="space-y-0.5 rounded-lg bg-gray-50 px-2.5 py-1.5 dark:bg-gray-800/60">
+              {misfits.map((p) => (
+                <p key={p.head.id}>
+                  <b>{p.head.name}</b>: {wireMissWords(tailName, missesOf(run, p.channel_map), p.channel_map.length) || 'does not fit'}
+                </p>
+              ))}
+            </div>
+          )}
+        </>
       )}
       {notCompared.length > 0 && (
         <p>
@@ -217,12 +226,16 @@ function Others({ run, tailId, headId, cableEnds }: { run: RunView; tailId: stri
           {notCompared.map((e) => `${e.cable_end.name} (${readingWhy(undefined, e.reason)})`).join(' · ')}
         </p>
       )}
-      <p className={ok(tailMargin) ? 'text-success-700 dark:text-success-400' : 'text-warning-700'}>
-        {ok(tailMargin) ? '✓' : '!'} {tailLine}
-      </p>
-      <p className={ok(headM) ? 'text-success-700 dark:text-success-400' : 'text-warning-700'}>
-        {ok(headM) ? '✓' : '!'} {headLine}
-      </p>
+      {margins && tailLine && (
+        <p className={ok(tailMargin) ? 'text-success-700 dark:text-success-400' : 'text-warning-700'}>
+          {ok(tailMargin) ? '✓' : '!'} {tailLine}
+        </p>
+      )}
+      {margins && headLine && (
+        <p className={ok(headM) ? 'text-success-700 dark:text-success-400' : 'text-warning-700'}>
+          {ok(headM) ? '✓' : '!'} {headLine}
+        </p>
+      )}
     </div>
   );
 }
@@ -232,12 +245,16 @@ export function PhaseBars({ run, map }: { run: RunView; map: ChannelPair[] }) {
   const readings = run.result?.detail?.channels ?? [];
   const read = (device: string, ch: number) => readings.find((r) => r.device_id === device && r.channel === ch);
   const ratioMax = run.thresholds?.rms_ratio_max ?? 1.5;
+  const th = { minAmps: run.thresholds?.min_amps, ratioMax: run.thresholds?.rms_ratio_max, nrmseMax: run.thresholds?.nrmse_max };
   const rows = map.filter((p) => typeof p.rms_head === 'number');
   const top = Math.max(1e-9, ...rows.flatMap((p) => [p.rms_head, p.rms_tail]));
   return (
 <div className="space-y-1.5">
         {rows.map((p) => {
-          const why = phaseWhy(p, { head: read(p.head.device_id, p.head.channel), tail: read(p.tail.device_id, p.tail.channel) }, ratioMax);
+          // A reading the run could not use says so (no current, over range); else the plain miss (QA-50 #10).
+          const reading = phaseWhy(p, { head: read(p.head.device_id, p.head.channel), tail: read(p.tail.device_id, p.tail.channel) }, ratioMax);
+          const miss = channelMiss(p, th);
+          const why = p.same_line ? null : reading && /current|range/i.test(reading) ? reading : wireMissShort(miss === 'same' ? 'other' : miss);
           return (
             <div key={`${p.head.channel}-${p.tail.channel}`} className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-[12px]">
               <WirePairLabel h={{ ch: p.head.channel, wire: p.head.phase }} t={{ ch: p.tail.channel, wire: p.tail.phase }} phases={rows.length} />
@@ -273,14 +290,18 @@ export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: stri
     .filter((p) => p.tail.id === tailId && p.channel_map.every((c) => c.same_line))
     .sort((a, b) => b.score - a.score);
   const m = end?.margin ?? null;
+  const tailName = end?.cable_end.name ?? 'this tail';
+  // In words only (the figures are the portal's).
+  const names = fit.map((p) => p.head.name);
   const marginLine =
-    m === null || fit.length === 0
+    fit.length === 0
       ? null
       : fit.length === 1
         ? `Only ${fit[0].head.name} fits on every phase, but it fits another tail as well.`
-        : m < marginMin
-          ? `${fit[0].head.name} fits better than ${fit[1].head.name} by ${m < 0.001 ? 'less than 0.001' : `only ${m.toFixed(3)}`} (needs ≥ ${marginMin} to tell).`
-          : `${fit[0].head.name} fits best, by ${m.toFixed(3)}, but it could not be paired with this tail.`;
+        : m === null || m < marginMin
+          ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} look the same as ${tailName}: their currents move together with it.`
+          : `${fit[0].head.name} fits best, but it could not be paired with ${tailName}.`;
+  const others = (run.result?.pairs ?? []).filter((p) => p.tail.id === tailId && !p.channel_map.every((c) => c.same_line)).length;
   return (
     <div className="space-y-3">
       <Block n="①" title="Each candidate's current, with this tail's" note="At the run, not now: RMS over the part both ends were compared on.">
@@ -312,9 +333,10 @@ export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: stri
           ))}
         </div>
       </Block>
-      <Block n="③" title="How close they are">
+      <Block n="③" title="Compared with the other heads">
         <div className="space-y-1 text-[12.5px] text-gray-800 dark:text-gray-100">
           {marginLine && <p>{marginLine}</p>}
+          {others > 0 && <p className="text-success-700 dark:text-success-400">✓ No other head comes near.</p>}
           {cands
             .filter((c) => c.matched_to)
             .map((c) => (

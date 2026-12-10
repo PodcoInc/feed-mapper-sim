@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AppError, type EndResult, type ResultRow, type RunView } from '../../api/app';
-import { BottomBar } from '../../app/BottomBar';
 import { MiniRow } from '../../app/MiniRow';
 import { SiteHeader } from '../../app/SiteHeader';
 import { appBase, runShort, who } from '../../app/results';
@@ -154,7 +153,6 @@ export default function RunResultsPage() {
         status={x.status}
         onOpen={() => open(x.e.cable_end.id)}
         sameCount={run?.result?.pairs ? run.result.pairs.some((p) => p.tail.id === x.e.cable_end.id) : undefined}
-        minAmps={run?.thresholds?.min_amps ?? null}
         phases={run?.result?.pairs?.find((p) => p.tail.id === x.e.cable_end.id)?.channel_map.length}
         actions={actions && owner && x.e.standing === 'waiting' ? { busy: busy === x.e.cable_end.id, onConfirm: () => void confirm(x.e), onReject: () => void reject(x.e) } : undefined}
         note={
@@ -168,7 +166,7 @@ export default function RunResultsPage() {
     ) : null;
 
   return (
-    <div className="mx-auto max-w-xl space-y-3 pb-28">
+    <div className="mx-auto max-w-xl space-y-3 pb-6">
       {/* Which run: its time in the title; who ran it, its tails and its id under it. */}
       <SiteHeader user={user} site={site} title={runName(run)} back={{ to: base, label: 'Map' }} />
       {run && (
@@ -223,7 +221,6 @@ export default function RunResultsPage() {
         </>
       )}
 
-      <BottomBar hidden={!!sheetTail} primary={{ label: '▶ Measure again', to: `${base}?measure=1` }} />
 
       {sheetTail && (
         <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-xl">

@@ -4,16 +4,17 @@ import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
-import { agreesWords, channelMiss, closestNoFit, explainSheet, sameRunMaps, hasSameCount, phaseCount, noDeviceMeasure, noDeviceWords, pairLabel, partnerRemoval, PARTNER_REMOVED, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
+import { AGREES_NEXT, agreesWords, explainSheet, noDeviceLine, sameRunMaps, sheetNextFor, hasSameCount, phaseCount, pairLabel, removedEarlier, runWires, partnerRemoval, PARTNER_REMOVED, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
 import { reasonDetail, StatusChip, type Status } from './StatusChip';
 import { saidByCard, TailCard } from './TailCard';
+import { WireTag } from './WireLabel';
 import { useTailResult } from './useTailResult';
 import { ConflictView } from './ConflictView';
 import { CandidatePicture } from './CandidatePicture';
 import { ScrollBody } from './ScrollBody';
-import { Bar, Waves, WhyCandidates, WhyCannotTell, WhyMatch, WhyPhases } from './WhyMatch';
+import { Bar, Block, Others, PhaseBars, Waves, WhyCandidates, WhyCannotTell, WhyMatch, WhyPhases } from './WhyMatch';
 import { ErrorBanner, Spinner } from '../components/ui';
 import { dayTime, shortWhen } from '../components/ui/rules';
 
@@ -110,8 +111,34 @@ export function TailSheet({
     agrees && stands
       ? agreesWords({ found: stands.outcome === 'matched' ? (stands.matched_end?.name ?? null) : null, by: who(stands.user), at: dayTime(stands.decided_at), how: stands.how })
       : null;
-  // The sheet's own Next (what to do about this answer): shown below, and the no-device box then says only how to measure again.
-  const hasNext = !!view && view.c.k !== 'matched' && view.c.k !== 'not_connected' && !view.gone && !conflictPicture && !agrees;
+  // The skeleton's words (D): the headline, Next for this reader (whoever must act, or Nothing to do), the lead, the footer.
+  const x = view ? explainSheet(view.c) : null;
+  const actor = view?.c.k === 'not_right' ? d?.cable_end.user : (run?.user ?? d?.cable_end.user);
+  const headline = !view
+    ? ''
+    : agrees && stands
+      ? stands.outcome === 'matched'
+        ? `${d!.cable_end.name} is on ${stands.matched_end?.name ?? ''}`
+        : `${d!.cable_end.name} is not connected to any head`
+      : x!.title;
+  const nextText = !view || view.gone ? null : agrees ? AGREES_NEXT : sheetNextFor(view.c, actor ? who(actor) : null, !!actor && actor.id === user, d!.cable_end.installed === false || !d!.cable_end.device_id ? d!.cable_end.name : null);
+  const lead = !view || agrees ? null : [x!.sub, x!.why].filter(Boolean).join(' ') || null;
+  const foot: ReactNode =
+    agrees && stands ? (
+      <p>
+        {stands.how === 'decided' ? 'Decided' : 'Confirmed'} by <b>{who(stands.user)}</b> · {dayTime(stands.decided_at)}{' '}
+        {stands.from_run_id && (
+          <Link to={`${base}/runs/${stands.from_run_id}`} className="text-brand-600 hover:underline dark:text-brand-400">
+            from an earlier run ›
+          </Link>
+        )}
+      </p>
+    ) : x?.foot ? (
+      <p>
+        {x.foot}
+        {x.note && <span className="block text-gray-500 dark:text-gray-400">“{x.note}”</span>}
+      </p>
+    ) : null;
 
   return (
     <div className="flex max-h-[calc(var(--app-h,100dvh)*0.85)] flex-col rounded-t-2xl border-t border-gray-200 bg-white shadow-[0_-8px_24px_rgba(16,24,40,0.14)] dark:border-gray-700 dark:bg-gray-900">
@@ -154,6 +181,7 @@ export function TailSheet({
         {!d && !error && <Spinner />}
         {d && view && (
           <div className="space-y-2.5 pt-1.5 text-sm">
+            {/* One skeleton for every status (D): headline → Next for this reader → ① ② ③ → footer. */}
             {later && d.replaced_by && (
               <p className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
                 {replacedWords(d, end!)}
@@ -169,6 +197,9 @@ export function TailSheet({
                 )}
               </p>
             )}
+            <p className="text-[16px] leading-snug font-semibold text-gray-900 dark:text-white">{headline}</p>
+            {nextText && <Next text={nextText} />}
+            {lead && <p className="text-[13px] text-gray-600 dark:text-gray-300">{lead}</p>}
             {conflictPicture ? (
               <ConflictView
                 site={site}
@@ -191,61 +222,35 @@ export function TailSheet({
                     rival={view.c.k === 'cannot_tell' ? view.c.rival : null}
                   />
                 )}
-                {agreeW ? (
-                  <>
-                    <p className="text-[15px] leading-snug text-gray-900 dark:text-white">{agreeW.line}</p>
-                    <Next text={agreeW.next} />
-                    {/* How the run came to it, for whoever wants to look: folded. */}
-                    <details className="rounded-lg border border-gray-200 px-2.5 py-1.5 dark:border-gray-700">
-                      <summary className="cursor-pointer text-[13px] font-semibold text-brand-600 dark:text-brand-400">{agreeW.fold} ›</summary>
-                      <div className="mt-2 space-y-2.5">
-                        <Words c={view.c} />
-                        {view.table}
-                      </div>
-                    </details>
-                  </>
-                ) : (
-                  <>
-                    <Words c={view.c} />
-                    {view.table}
-                  </>
-                )}
+                {view.table}
               </>
             )}
-            {/* Its device was taken off: no device now, the result stays (cable-end-persist). */}
-            {d.cable_end.installed === false && (
-              <div className="rounded-lg border-[1.5px] border-dashed border-gray-300 px-2.5 py-1.5 text-[13px] text-gray-700 dark:border-gray-600 dark:text-gray-200">
-                {noDeviceWords(d.cable_end.name, d.cable_end.device_left_at ? dayTime(d.cable_end.device_left_at) : null).why}
-                {/* With a Next or the conflict's choices below, only how to measure again: "Nothing to do" would contradict
-                    them. No button: a device goes on with + Install on the site page (the one way in). */}
-                <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hasNext || conflictPicture ? noDeviceMeasure(d.cable_end.name) : noDeviceWords(d.cable_end.name, null).next}</div>
+            {/* Footer: who settled it and when, notes, no device, then the owner's buttons. */}
+            {(foot || view.notes.length > 0 || view.history.length > 0 || d.cable_end.installed === false) && (
+              <div className="space-y-1 border-t border-gray-100 pt-2 text-[12.5px] text-gray-700 dark:border-gray-800 dark:text-gray-200">
+                {foot}
+                {view.history.map((n, i) => (
+                  <p key={`h${i}`} className="text-[12.5px] text-gray-500 dark:text-gray-400">
+                    {n}
+                  </p>
+                ))}
+                {view.notes.map((n, i) => (
+                  <p key={i} className="rounded-lg bg-warning-50 px-2.5 py-1.5 text-xs text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">
+                    {n}
+                  </p>
+                ))}
+                {/* Its device was taken off: one grey line; when it needs measuring, how (no button: + Install is on the site page). */}
+                {d.cable_end.installed === false && (
+                  <p className="text-[12.5px] text-gray-500 dark:text-gray-400">
+                    {noDeviceLine(d.cable_end.name, d.cable_end.device_left_at ? dayTime(d.cable_end.device_left_at) : null, view.c.k === 'not_tested')}
+                  </p>
+                )}
               </div>
             )}
-            {view.notes.map((n, i) => (
-              <p key={i} className="rounded-lg bg-warning-50 px-2.5 py-1.5 text-xs text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">
-                {n}
-              </p>
-            ))}
-            {hasNext && <Next text={explainSheet(view.c).next} />}
-            {/* No usable reading, or a head off only on size (S-1): its owner measures again (Measure, only this
-                tail's device); others read the words only. */}
-            {/* Only with a device on it (full-2 #2): with none, the box above says how to put one on. */}
-            {(view.c.k === 'no_reading' || (view.c.k === 'no_head' && !!view.c.size)) && !view.gone && d.cable_end.user?.id === user && d.cable_end.installed !== false && !!d.cable_end.device_id && (
-              <Link
-                to={`${base}?measure=1&dev=${encodeURIComponent(d.cable_end.device_id)}`}
-                className="block rounded-xl bg-brand-600 py-2.5 text-center text-[15px] font-semibold text-white hover:bg-brand-700"
-              >
-                ▶ Measure again
-              </Link>
-            )}
-            {conflictPicture || agrees ? null : settle ? (
+            {!conflictPicture && !agrees && settle && (
               <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
                 <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline sheet run={run} onPick={setPicked} />
               </fieldset>
-            ) : (
-              end?.standing === 'waiting' &&
-              run &&
-              !d.how && <p className="text-xs text-gray-500 dark:text-gray-400">Only {whoTo(run.user, user)}, who ran it, can settle this run's answer.</p>
             )}
           </div>
         )}
@@ -280,22 +285,6 @@ function replacedWords(d: ResultDetail, end: EndResult): string {
     : `It was confirmed, then replaced${by ? ` (${by})` : ''}; ${head} is free again: confirm it if ${tail} is on ${head}.`;
 }
 
-function Words({ c }: { c: SheetCase }) {
-  const x = explainSheet(c);
-  return (
-    <div>
-      <p className="text-[16px] leading-snug font-semibold text-gray-900 dark:text-white">{x.title}</p>
-      {x.sub && <p className="mt-0.5 text-[13px] text-gray-600 dark:text-gray-300">{x.sub}</p>}
-      {x.why && (
-        <p className="mt-2 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-[13px] text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
-          <b>Why: </b>
-          {x.why}
-        </p>
-      )}
-    </div>
-  );
-}
-
 function Next({ text }: { text: string }) {
   return (
     <p className="rounded-md border-l-4 border-brand-500 bg-brand-50 px-2.5 py-1.5 text-[13px] text-gray-800 dark:bg-brand-500/10 dark:text-gray-100">
@@ -312,6 +301,8 @@ type View = {
   runAt: string | null;
   table: ReactNode;
   notes: string[];
+  /** Neutral history lines (grey): e.g. removed in the partner system, then added again. */
+  history: string[];
   /** Why the run could not tell, and how many heads it could not tell apart: the chip's words (P3). */
   reason: string | null;
   heads: number;
@@ -425,16 +416,21 @@ function sheetView(
     );
   };
   const tailOnly = (): ReactNode => {
-    const t = endReadings(ce(d.cable_end.id));
+    // Its device's readings at the run; after the device was taken off, by the device the run used.
+    const dev = end?.cable_end.device_id ?? d.cable_end.device_id;
+    const own = endReadings(ce(d.cable_end.id));
+    const t = own.length ? own : readings.filter((r) => r.device_id === dev).map((r) => ({ ch: r.channel, r }));
     if (!t.length || !readings.length) return null;
     const top = Math.max(1e-9, ...t.map((x) => x.r?.rms_a ?? 0));
+    // Each channel by its wire when the run recorded it (one wire: L); never worked out by order.
+    const wires = runWires(run?.result?.pairs ?? [])?.get(d.cable_end.id);
+    const wireOf = (ch: number) => (t.length === 1 && (d.cable_end.phases ?? 1) <= 1 ? 1 : wires?.get(ch));
     return (
-      <div>
-        <div className="text-[11px] text-gray-500 dark:text-gray-400">{tail}'s phases at the run, not now (RMS over the recording)</div>
-        <div className="mt-1 space-y-1">
+      <Block n="①" title="Each phase's current" note={`${tail} at the run, not now (RMS over the recording).`}>
+        <div className="space-y-1">
           {t.map((x) => (
-            <div key={x.ch} className="grid grid-cols-[3rem_1fr] items-center gap-2 text-[12px]">
-              <ChDot ch={x.ch} />
+            <div key={x.ch} className="grid grid-cols-[4rem_1fr] items-center gap-2 text-[12px]">
+              <WireTag ch={x.ch} wire={wireOf(x.ch)} phases={t.length} />
               {x.r && x.r.active && !x.r.clipped ? (
                 <Bar frac={x.r.rms_a / top} color="#ea7a12" label={`${x.r.rms_a.toFixed(1)} A`} />
               ) : (
@@ -443,7 +439,7 @@ function sheetView(
             </div>
           ))}
         </div>
-      </div>
+      </Block>
     );
   };
 
@@ -462,9 +458,10 @@ function sheetView(
       return {
         c: { k: 'phases_unclear', heads: names, takenBy: taken?.matched_end?.name ?? null, cause },
         status: 'phases_unclear',
+        // ① from the run's own pairing of the two (after the devices are off, the ends have no channels to list).
         table: only
-          ? run && cands.length === 1 && ce(only.id)
-            ? <WhyPhases site={site} run={run} tailId={d.cable_end.id} cand={cands[0]} first={sideBySide(ce(only.id))} waves={!settling} />
+          ? run && cands.length === 1
+            ? <WhyPhases site={site} run={run} tailId={d.cable_end.id} cand={cands[0]} first={pair ? <PhaseBars run={run} map={pair.channel_map} /> : sideBySide(ce(only.id))} waves={!settling} />
             : sideBySide(ce(only.id))
           : run && cands.length > 1
             ? <WhyCandidates site={site} run={run} tailId={d.cable_end.id} cands={cands} />
@@ -475,7 +472,7 @@ function sheetView(
       const t = ce(d.cable_end.id);
       // No usable reading: still Cannot tell, with why and the step; no recording at all: Not tested (P3).
       return {
-        c: { k: 'no_reading', reason, device: t?.device_id ?? null, minAmps: run?.thresholds?.min_amps ?? null },
+        c: { k: 'no_reading', reason, device: t?.device_id ?? null, minAmps: null, tail },
         status: reason === 'capture_missing' ? 'not_tested' : 'cannot_tell',
         table: tailOnly(),
       };
@@ -553,50 +550,50 @@ function sheetView(
           )}
         </div>
       ) : null;
-    // The run's closest head by its own score (as the portal names it), ruled out phase by phase:
-    // shape, size, or no current there (c3: under min_amps a channel is not the same line, but it was
-    // not compared, so it is not "not the shape"). None compared: no block.
+    // The run's closest head by its own score (as the portal names it): ① its currents beside this
+    // tail's, ② its waveforms on this tail's, ③ every head and why it does not fit (D). None compared: the tail's own.
     const closest = (run?.result?.pairs ?? []).filter((p) => p.tail.id === d.cable_end.id).sort((a, b) => b.score - a.score)[0];
-    let closestNode: ReactNode = null;
-    if (closest && run) {
-      const th = { minAmps: run.thresholds?.min_amps, ratioMax: run.thresholds?.rms_ratio_max, nrmseMax: run.thresholds?.nrmse_max };
-      const count = { shape: 0, size: 0, noCurrent: 0, other: 0 };
-      for (const ch of closest.channel_map) {
-        const m = channelMiss(ch, th);
-        if (m !== 'same') count[m]++;
-      }
-      const w = closestNoFit({ tail, head: closest.head.name, phases: closest.channel_map.length, ...count });
-      closestNode = (
-        <div className="rounded-lg border border-gray-200 px-2.5 py-2 text-[13px] dark:border-gray-700">
-          <div className="font-semibold text-gray-900 dark:text-white">{w.title}</div>
-          <div className="text-gray-700 dark:text-gray-200">{w.why}</div>
-          {/* Shown while settling too: it is why Not connected may be right. */}
-          {(
-            <>
-              <div className="mt-1.5 text-[12px] font-semibold text-gray-800 dark:text-gray-100">
-                {tail} on {closest.head.name} <span className="font-normal text-gray-500 dark:text-gray-400">lined up as the run did</span>
-              </div>
-              <Waves site={site} run={run} runId={run.id} tailId={d.cable_end.id} headId={closest.head.id} />
-              <div className="mt-0.5 text-[11.5px] text-gray-500 dark:text-gray-400">
-                Blue = {closest.head.name} (head), orange = {tail} (tail), at one scale.{count.shape > 0 && ' A few cycles of any two loads look alike; the run compares how they rise and fall over the whole recording, and there they differ.'}
-              </div>
-            </>
-          )}
+    const table: ReactNode =
+      closest && run ? (
+        <div className="space-y-3">
+          <Block n="①" title="Each phase's current" note={`${closest.head.name} is the closest head, for comparison: it does not fit. At the run, not now.`}>
+            <PhaseBars run={run} map={closest.channel_map} />
+          </Block>
+          <Block n="②" title="Waveforms on top of each other" note={`Blue = ${closest.head.name} (closest head, does not fit), orange = ${tail}, lined up as the run did.`}>
+            <Waves site={site} run={run} runId={run.id} tailId={d.cable_end.id} headId={closest.head.id} />
+          </Block>
+          <Block n="③" title="Compared with the other heads">
+            <Others run={run} tailId={d.cable_end.id} cableEnds={cableEnds} margins={false} />
+            {listNode}
+          </Block>
         </div>
+      ) : (
+        <>
+          {listNode}
+          {tailOnly()}
+        </>
       );
-    }
     return {
       c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases },
       status: 'no_head',
-      table: (
-        <>
-          {listNode}
-          {closestNode}
-          {tailOnly()}
-        </>
-      ),
+      table,
     };
   };
+
+  // ① and ② of a head on this tail (a conflict: ③ is no help, both answers fit), from the run when it is this answer's.
+  const twoBlocks = (headId: string | undefined, map: ChannelPair[] | null | undefined, sameRun: boolean): ReactNode =>
+    run && sameRun && headId && map?.length ? (
+      <div className="space-y-3">
+        <Block n="①" title="Each phase's current" note="At the run, not now.">
+          <PhaseBars run={run} map={map} />
+        </Block>
+        <Block n="②" title="Waveforms on top of each other" note="Blue = head, orange = tail, lined up as the run did.">
+          <Waves site={site} run={run} runId={run.id} tailId={d.cable_end.id} headId={headId} />
+        </Block>
+      </div>
+    ) : (
+      phases(map, sameRun)
+    );
 
   let v: { c: SheetCase; status: Status; table: ReactNode; detail?: string };
   if (useRun) {
@@ -605,7 +602,7 @@ function sheetView(
       const conflict = waitingInConflict(end.standing, d);
       const other = d.conflict_with[0] ?? d.would_replace?.find((r) => r.cable_end.id !== d.cable_end.id);
       v = conflict
-        ? { c: { k: 'conflict', tail, head, other: other?.cable_end.name ?? null }, status: 'conflict', table: phases(end.channel_map, true) }
+        ? { c: { k: 'conflict', tail, head, other: other?.cable_end.name ?? null }, status: 'conflict', table: twoBlocks(end.matched_end?.id, end.channel_map, true) }
         : {
             c: { k: 'to_confirm', tail, head },
             status: 'to_confirm',
@@ -625,17 +622,25 @@ function sheetView(
         v = {
           c: { k: 'matched', tail, head: d.matched_end?.name ?? '', how: d.how ?? 'confirmed', by: who(d.decided_by), at: shortWhen(d.decided_at), note: d.confirmed?.note },
           status: 'matched',
-          table: phases(d.confirmed?.channel_map ?? d.channel_map, sameRun(d.confirmed?.from_run_id)),
+          // The same ① ② ③ as To confirm (D), from the run it was settled from.
+          table:
+            run && sameRun(d.confirmed?.from_run_id) && d.matched_end && (d.confirmed?.channel_map ?? d.channel_map)?.length ? (
+              <WhyMatch site={site} run={run} tailId={d.cable_end.id} headId={d.matched_end.id} map={(d.confirmed?.channel_map ?? d.channel_map)!} cableEnds={cableEnds} />
+            ) : (
+              phases(d.confirmed?.channel_map ?? d.channel_map, sameRun(d.confirmed?.from_run_id))
+            ),
         };
         for (const x of d.disagreements) notes.push(`A newer run (${who(x.run.user)}, ${shortWhen(x.run.finished_at)}) suggests ${x.suggests.name}.`);
         break;
       case 'no_match':
-        if (d.how) v = { c: { k: 'not_connected', tail, by: who(d.decided_by), at: shortWhen(d.decided_at), note: d.confirmed?.note }, status: 'not_connected', table: null };
+        // Settled not connected: the closest head and why none fits, as No head (D).
+        if (d.how) v = { c: { k: 'not_connected', tail, by: who(d.decided_by), at: shortWhen(d.decided_at), note: d.confirmed?.note }, status: 'not_connected', table: run ? noHead().table : null };
         else if (d.rejected)
           v = {
             c: { k: 'not_right', tail, head: end?.matched_end?.name ?? null, by: whoTo(d.cable_end.user, viewer) },
             status: 'no_head',
-            table: null,
+            // What the run found, marked Not right (D): ① ②, no ③ (the answer was turned down).
+            table: end?.outcome === 'matched' ? twoBlocks(end.matched_end?.id, end.channel_map, true) : null,
           };
         else v = noHead();
         break;
@@ -645,7 +650,7 @@ function sheetView(
         const map = d.channel_map ?? (end?.outcome === 'matched' ? end.channel_map : null);
         v =
           d.status === 'conflict'
-            ? { c: { k: 'conflict', tail, head, other: d.conflict_with[0]?.cable_end.name ?? null }, status: 'conflict', table: phases(map, sameRun(d.from_run_id)) }
+            ? { c: { k: 'conflict', tail, head, other: d.conflict_with[0]?.cable_end.name ?? null }, status: 'conflict', table: twoBlocks(d.matched_end?.id, map, sameRun(d.from_run_id)) }
             : {
                 c: { k: 'to_confirm', tail, head },
                 status: 'to_confirm',
@@ -662,11 +667,15 @@ function sheetView(
         v = unclear(d.reason);
         break;
       default:
-        v = { c: { k: 'not_tested', notRecorded: !!run && !end }, status: 'not_tested', table: null };
+        v = { c: { k: 'not_tested', notRecorded: !!run && !end, tail, noDevice: d.cable_end.installed === false || !d.cable_end.device_id }, status: 'not_tested', table: null };
     }
   }
   if (d.config_changed) notes.push('The device or its CTs changed since this result: it may be out of date. Run mapping again to check.');
-  if (d.replaced_by && !useRun)
+  const history: string[] = [];
+  // Removed by the partner, then added again (not tested since): history, not a problem.
+  if (d.replaced_by && !useRun && v.status === 'not_tested' && partnerRemoval(d.replaced_by.note))
+    history.push(removedEarlier(shortWhen(d.replaced_by.at), partnerRemoval(d.replaced_by.note)!.note));
+  else if (d.replaced_by && !useRun)
     notes.push(
       d.replaced_by.result
         ? `Its confirmed result was replaced by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}. What stands: ${who(d.replaced_by.result.user)}'s ${d.replaced_by.result.cable_end.name} ↔ ${d.replaced_by.result.matched_end?.name ?? 'not connected'}. Run mapping again to check, or ask ${who(d.replaced_by.user)}.`
@@ -676,7 +685,7 @@ function sheetView(
     );
   const reason = useRun ? end.reason : d.reason;
   const heads = useRun ? (end.reason_detail?.candidates?.length ?? 0) : d.candidates.length;
-  return { ...v, gone, runAt, notes, reason: v.status === 'cannot_tell' || v.status === 'not_tested' ? reason : null, heads };
+  return { ...v, gone, runAt, notes, history, reason: v.status === 'cannot_tell' || v.status === 'not_tested' ? reason : null, heads };
 }
 
 const amps = (a: number) => (Number.isFinite(a) ? `${a.toFixed(1)} A` : '—');
