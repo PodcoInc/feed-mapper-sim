@@ -5,7 +5,7 @@ import { misplacedText, type Site, type SimDevice, type VerdictKind, type Verdic
 import { deviceStateLabel, runStateLabel } from '../../app/results';
 import { VERDICT } from './Verdicts';
 import { SIM_COLOR, SIM_COLOR_SOFT } from './SimScore';
-import { failureName, noDeviceTip } from '../../app/explain';
+import { failureName, noDeviceTip, sameWirePairs, wirePairs, wirePairText } from '../../app/explain';
 import { NoDeviceIcon } from '../../app/NoDeviceIcon';
 import { ConnLabel, ErrorBanner, runName, SideBadge, Spinner } from '../../components/ui';
 import type { ResultList } from '../../api/app';
@@ -638,14 +638,6 @@ function Compare({ site, results, portal }: { site: Site; results: ResultList | 
   );
 }
 
-/** Channel pairs as a key (order does not matter) and as words ("1→1, 2→3"). */
-const pairKey = (p: number[][]) => JSON.stringify([...p].map((x) => `${x[0]}:${x[1]}`).sort());
-const pairText = (p: number[][]) =>
-  [...p]
-    .sort((x, y) => x[0] - y[0])
-    .map(([h, t]) => `${h}→${t}`)
-    .join(', ');
-
 /** One tail whose portal result is not what the simulator expects. */
 interface Differs {
   tail: string;
@@ -671,14 +663,16 @@ function compareTails(site: Site, r: ResultList): { total: number; same: number;
   for (const a of answers) {
     const row = rows.get(a.terminal);
     const st = row?.status;
-    // A match counts only on the expected head, with the expected channel pairs when both have them.
+    // A match counts only on the expected head, on the expected wires when both have them: the answer
+    // key's pairs are [head slot, tail slot] of the wiring, the L each port is installed on, so they
+    // go against the portal's phase_pairs (never its device channels).
     const found = a.expected.kind === 'match' && (st === 'matched' || st === 'suggested');
     const wantHead = a.expected.head?.external_id ?? a.expected.head?.name;
     const gotHead = row?.matched_end?.external_id ?? row?.matched_end?.name;
     const otherHead = found && !!wantHead && !!gotHead && wantHead !== gotHead;
-    const want = a.expected.pairs?.length ? pairKey(a.expected.pairs) : null;
-    const got = row?.channel_pairs?.length ? pairKey(row.channel_pairs) : null;
-    const otherPairs = found && !otherHead && want !== null && got !== null && want !== got;
+    const want = a.expected.pairs?.length ? a.expected.pairs : null;
+    const got = row ? wirePairs(row) : null;
+    const otherPairs = found && !otherHead && want !== null && got !== null && !sameWirePairs(want, got);
     // Either: cannot tell is right too (level loads, or heads it may be alike to).
     const ok =
       (found && !otherHead && !otherPairs) ||
@@ -690,7 +684,7 @@ function compareTails(site: Site, r: ResultList): { total: number; same: number;
     const why = otherHead
       ? `a different head: expected ${a.expected.head?.name ?? wantHead}, on the portal ${row?.matched_end?.name ?? gotHead}`
       : otherPairs
-        ? `other phases on ${row?.matched_end?.name ?? gotHead}: expected ch ${pairText(a.expected.pairs!)}, on the portal ch ${pairText(row!.channel_pairs!)}`
+        ? `other phases on ${row?.matched_end?.name ?? gotHead}: expected ${wirePairText(want!, row?.cable_end.phases)}, on the portal ${wirePairText(got!, row?.cable_end.phases)}`
         : !row
           ? 'not installed on the portal'
           : row.how === 'decided'

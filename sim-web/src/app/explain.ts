@@ -204,6 +204,58 @@ export function runWirePairs(map: { head: { phase?: number | null }; tail: { pha
   return map.map((p) => [p.head.phase!, p.tail.phase!] as [number, number]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 }
 
+/** Wire pairs as a key: order does not matter. */
+const wireKey = (p: number[][]) => JSON.stringify(p.map((x) => `${x[0]}:${x[1]}`).sort());
+
+/** Whether two sets of [head L, tail L] are the same wires (in any order). */
+export function sameWirePairs(a: number[][], b: number[][]): boolean {
+  return wireKey(a) === wireKey(b);
+}
+
+/**
+ * Whether a run's pairing is the same as a stored result's, as the server judges it: by the wires
+ * (L), so a device swap or other channels on the same wires are still the same. By channel only when
+ * neither side has phases (results from before phases); one side without them: not the same (never
+ * worked out by channel order).
+ */
+export function sameRunWires(
+  map: { head: { channel: number; phase?: number | null }; tail: { channel: number; phase?: number | null } }[] | null | undefined,
+  row: { channel_pairs?: number[][] | null; phase_pairs?: number[][] | null },
+): boolean {
+  const run = runWirePairs(map);
+  const kept = wirePairs(row);
+  if (run && kept) return sameWirePairs(run, kept);
+  const runHasPhase = (map ?? []).some((p) => p.head.phase || p.tail.phase);
+  if (runHasPhase || kept) return false;
+  return wireKey((map ?? []).map((p) => [p.head.channel, p.tail.channel])) === wireKey(row.channel_pairs ?? []);
+}
+
+/**
+ * Whether two runs paired a tail the same way: by the wires (L) both recorded, so other channels after
+ * a device swap are still the same. By channel only when neither has phases; one side only: not the same.
+ */
+export function sameRunMaps(
+  a: { head: { channel: number; phase?: number | null }; tail: { channel: number; phase?: number | null } }[] | null | undefined,
+  b: { head: { channel: number; phase?: number | null }; tail: { channel: number; phase?: number | null } }[] | null | undefined,
+): boolean {
+  const wa = runWirePairs(a);
+  const wb = runWirePairs(b);
+  if (wa && wb) return sameWirePairs(wa, wb);
+  const anyPhase = (m: typeof a) => (m ?? []).some((p) => p.head.phase || p.tail.phase);
+  if (anyPhase(a) || anyPhase(b)) return false;
+  const chans = (m: typeof a) => (m ?? []).map((p) => [p.head.channel, p.tail.channel]);
+  return wireKey(chans(a)) === wireKey(chans(b));
+}
+
+/** "L1→L2, L2→L3": wire pairs in words, by the head's wire ("L→L" on a 1-phase cable). */
+export function wirePairText(pairs: number[][], phases?: number | null): string {
+  const n = phases ?? pairs.length;
+  return [...pairs]
+    .sort((x, y) => x[0] - y[0])
+    .map(([h, t]) => `${wireName(h, n)}→${wireName(t, n)}`)
+    .join(', ');
+}
+
 /**
  * How many wires a card draws: its cable's phases, or more when a result names a higher wire (an end
  * set up again with fewer phases since). 0: not known.

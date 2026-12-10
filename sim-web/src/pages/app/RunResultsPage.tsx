@@ -11,6 +11,7 @@ import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
 import { saidByCard } from '../../app/TailCard';
 import { TailSheet } from '../../app/TailSheet';
 import { appErrorNode } from '../../app/ErrorText';
+import { sameRunWires } from '../../app/explain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner } from '../../components/ui';
 import { runName } from '../../components/ui/rules';
@@ -18,20 +19,17 @@ import { runName } from '../../components/ui/rules';
 /** What a run's answer for a tail comes to now, as the page groups it. */
 type Part = 'same' | 'to_confirm' | 'conflict' | 'unclear' | 'no_head';
 
-/** [[head, tail]…] of a run's map or a row, sorted, to compare. */
-const key = (p: number[][] | null | undefined) => JSON.stringify([...(p ?? [])].sort());
-
 /**
  * One tail of the run with what stands for it: which part it is, whether its answer still counts
  * (`live`: the run waits on it, or it was settled from this run), and its status for the row.
  */
 function classify(e: EndResult, row: ResultRow | undefined): { part: Part; live: boolean; status?: Status } {
   const live = e.standing === 'waiting' || e.standing === 'confirmed' || e.standing === 'decided';
-  const pairs = (e.channel_map ?? []).map((p) => [p.head.channel, p.tail.channel]);
-  // What stands is this very answer: the same head with the same phases, or not connected again.
+  // What stands is this very answer: the same head on the same wires (L, as the server compares;
+  // other channels after a device swap are still the same), or not connected again.
   const same =
     !!row?.how &&
-    ((e.outcome === 'matched' && row.matched_end?.id === e.matched_end?.id && key(row.channel_pairs) === key(pairs)) ||
+    ((e.outcome === 'matched' && row.matched_end?.id === e.matched_end?.id && sameRunWires(e.channel_map, row)) ||
       (e.outcome === 'no_match' && row.status === 'no_match'));
   if (same || e.standing === 'confirmed' || e.standing === 'decided')
     return { part: 'same', live, status: row?.status === 'no_match' ? 'not_connected' : 'matched' };

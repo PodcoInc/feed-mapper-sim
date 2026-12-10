@@ -10,7 +10,7 @@ import { endBox } from './cableEnd';
 import { chColor } from './channels';
 import { waitingInConflict, who } from './results';
 import { Explain } from './ExplainBox';
-import { explainReason } from './explain';
+import { explainReason, sameRunMaps } from './explain';
 import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
 import { GoneChip, goneKey, LINE, LineBadge, lineDash, lineOfEnd, strokeOf, type LineKey, type LineLook, type LineShape } from './lineStates';
 import { shortWhen } from '../components/ui/rules';
@@ -19,17 +19,14 @@ import { shortWhen } from '../components/ui/rules';
 const BASES = { heads: ['Seen on site', 'CT labels', 'Asked the electrician'], phases: ['Phase marks', 'Seen on site'] };
 const OTHER = 'Other…';
 
-/** Channel pairs as [head, tail] numbers, sorted, to compare two maps. */
-const pairKey = (m: ChannelPair[] | null | undefined) =>
-  JSON.stringify((m ?? []).map((p) => [p.head.channel, p.tail.channel]).sort());
-
 /** The result in force from an earlier run that this run's settling would renew or replace. */
 const standingNow = (detail: ResultDetail | undefined, runId: string) =>
   detail?.confirmed && detail.confirmed.from_run_id !== runId ? detail.confirmed : null;
 
 /**
  * Whether the run's match for this tail is confirmed with one tap: nothing confirmed is in its way,
- * or what stands is this very cable with these very phases (confirming records it from this run).
+ * or what stands is this very cable on these very wires (L; other channels after a device swap are
+ * still the same; confirming records it from this run).
  * Otherwise the tail needs a look first (Review).
  */
 /** Answers a TailCard says in its own words (whose results are in the way, what stands): the page shows no error for them. */
@@ -40,7 +37,7 @@ export function confirmsAtOnce(e: EndResult, detail: ResultDetail | undefined, r
   if (e.outcome !== 'matched' || e.standing !== 'waiting' || !detail || detail.conflict_with.length > 0) return false;
   if ((detail.would_replace?.length ?? 0) > 0) return false;
   const now = standingNow(detail, runId);
-  return !now || ((now.matched_end?.id ?? null) === (e.matched_end?.id ?? null) && pairKey(now.channel_map) === pairKey(e.channel_map));
+  return !now || ((now.matched_end?.id ?? null) === (e.matched_end?.id ?? null) && sameRunMaps(now.channel_map, e.channel_map));
 }
 
 /**
