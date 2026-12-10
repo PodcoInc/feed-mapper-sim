@@ -34,10 +34,10 @@ export function AppLayout() {
     setSizeState(v);
   };
   useEffect(() => setSheet(false), [pathname]);
-  // The app's pages name the app in the tab; the simulator's own pages keep "Feed Mapper Sim".
+  // The app's pages name the app in the tab; the simulator's own pages keep "Feed Mapper Simulator".
   useEffect(() => {
     const before = document.title;
-    document.title = 'Feed Mapper App';
+    document.title = 'Feed Mapper App Sim';
     return () => {
       document.title = before;
     };
@@ -80,7 +80,7 @@ export function AppLayout() {
               <header className="sticky top-8 z-20 flex h-14 items-center gap-2 border-b border-gray-200 bg-white/90 px-4 backdrop-blur lg:top-0 dark:border-gray-800 dark:bg-gray-900/90">
                 <Link to={user ? `/app/u/${encodeURIComponent(user)}/sites` : '/app'} className="flex items-center gap-2 font-semibold whitespace-nowrap text-gray-900 dark:text-white/90">
                   <span className="grid size-7 place-items-center rounded-lg bg-brand-600 text-xs font-bold text-white">FM</span>
-                  Feed Mapper App
+                  Feed Mapper App Sim
                 </Link>
                 <div className="ml-auto flex items-center gap-2">
                   {user && <UserMenu user={user} />}

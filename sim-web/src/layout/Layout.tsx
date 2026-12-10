@@ -98,7 +98,7 @@ export function Layout() {
       >
         <div className={['flex h-16 items-center gap-2 border-b border-gray-100 dark:border-gray-800', folded ? 'px-5 lg:justify-center lg:px-0' : 'px-5'].join(' ')}>
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-500 text-sm font-bold text-white">FS</div>
-          <span className={`text-base font-semibold whitespace-nowrap text-gray-800 dark:text-white/90 ${short}`}>Feed Mapper Sim</span>
+          <span className={`text-base font-semibold whitespace-nowrap text-gray-800 dark:text-white/90 ${short}`}>Feed Mapper Simulator</span>
         </div>
         <nav className={['flex-1 space-y-1 p-3', signedOut ? 'invisible' : ''].join(' ')}>
           {NAV.map((n) => (
