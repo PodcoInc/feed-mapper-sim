@@ -33,6 +33,7 @@ export function MiniRow({
   sameCount,
   minAmps,
   phases,
+  note,
 }: {
   row: ResultRow;
   end?: EndResult;
@@ -47,6 +48,8 @@ export function MiniRow({
   minAmps?: number | null;
   /** The tail's number of phases: a head off on size on some of them names those (S-1). */
   phases?: number;
+  /** A line of its own beside the chip, inside the card (e.g. "confirmed from the newer run of …"). */
+  note?: ReactNode;
 }) {
   const [rejecting, setRejecting] = useState(false);
   const gone = end ? goneKey(end.standing) : null;
@@ -118,6 +121,11 @@ export function MiniRow({
       <div className="mt-1 flex min-h-8 flex-wrap items-center gap-1.5">
         <StatusChip status={status} detail={detail} className="!px-2 !py-0 text-[11px]" />
         {gone && <GoneChip k={gone} className="!px-2 !py-0 text-[11px]" />}
+        {note && (
+          <span className="text-[12px]" onClick={(ev) => ev.stopPropagation()}>
+            {note}
+          </span>
+        )}
         {/* Wraps: a step to take is read in full (P3). */}
         <span className="min-w-0 flex-1 text-[12px] leading-snug text-gray-600 dark:text-gray-300">{why}</span>
         {runAt && <span className="shrink-0 text-[11px] text-gray-500 dark:text-gray-400">{runAt}</span>}

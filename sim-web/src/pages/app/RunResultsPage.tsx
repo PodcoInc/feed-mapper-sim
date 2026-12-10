@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AppError, type EndResult, type ResultRow, type RunView } from '../../api/app';
 import { BottomBar } from '../../app/BottomBar';
 import { MiniRow } from '../../app/MiniRow';
@@ -14,7 +14,7 @@ import { appErrorNode } from '../../app/ErrorText';
 import { sameRunWires } from '../../app/explain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner } from '../../components/ui';
-import { runName } from '../../components/ui/rules';
+import { dayTime, runName } from '../../components/ui/rules';
 
 /** What a run's answer for a tail comes to now, as the page groups it. */
 type Part = 'same' | 'to_confirm' | 'conflict' | 'unclear' | 'no_head';
@@ -23,16 +23,19 @@ type Part = 'same' | 'to_confirm' | 'conflict' | 'unclear' | 'no_head';
  * One tail of the run with what stands for it: which part it is, whether its answer still counts
  * (`live`: the run waits on it, or it was settled from this run), and its status for the row.
  */
-function classify(e: EndResult, row: ResultRow | undefined): { part: Part; live: boolean; status?: Status } {
-  const live = e.standing === 'waiting' || e.standing === 'confirmed' || e.standing === 'decided';
+function classify(e: EndResult, row: ResultRow | undefined): { part: Part; live: boolean; status?: Status; later?: string } {
   // What stands is this very answer: the same head on the same wires (L, as the server compares;
   // other channels after a device swap are still the same), or not connected again.
   const same =
     !!row?.how &&
     ((e.outcome === 'matched' && row.matched_end?.id === e.matched_end?.id && sameRunWires(e.channel_map, row)) ||
       (e.outcome === 'no_match' && row.status === 'no_match'));
+  // A newer run was settled with this very answer: it still stands, so it counts as settled here
+  // ("confirmed from the newer run of …"), not as gone. Gone only when what stands differs.
+  const later = same && e.standing === 'outdated' && row?.from_run_id ? row.from_run_id : undefined;
+  const live = e.standing === 'waiting' || e.standing === 'confirmed' || e.standing === 'decided' || !!later;
   if (same || e.standing === 'confirmed' || e.standing === 'decided')
-    return { part: 'same', live, status: row?.status === 'no_match' ? 'not_connected' : 'matched' };
+    return { part: 'same', live, status: row?.status === 'no_match' ? 'not_connected' : 'matched', later };
   if (e.outcome === 'matched') return row?.status === 'conflict' && e.standing === 'waiting' ? { part: 'conflict', live, status: 'conflict' } : { part: 'to_confirm', live };
   if (e.outcome === 'no_match') return { part: 'no_head', live };
   return { part: 'unclear', live };
@@ -76,6 +79,19 @@ export default function RunResultsPage() {
     const row = rows.find((r) => r.cable_end.id === e.cable_end.id);
     return { e, row, ...classify(e, row) };
   });
+  // The newer runs whose settling kept this run's answers: their time, for "confirmed from the newer run of …".
+  const laterIds = [...new Set(items.map((x) => x.later).filter((x): x is string => !!x))].join(',');
+  const [laterAt, setLaterAt] = useState<Record<string, string>>({});
+  useEffect(() => {
+    for (const id of laterIds ? laterIds.split(',') : []) {
+      if (laterAt[id]) continue;
+      void d.api
+        .run(site, id)
+        .then((r) => setLaterAt((m) => ({ ...m, [id]: dayTime(r.finished_at ?? r.queued_at) })))
+        .catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [laterIds, site]);
   // The summary's counts: each tail as its row shows it (the run's own answer; settled ones as settled).
   const found: Partial<Record<SummaryKey, number>> = {};
   for (const x of items) {
@@ -133,13 +149,21 @@ export default function RunResultsPage() {
       <MiniRow
         key={x.e.cable_end.id}
         row={x.row}
-        end={x.e}
+        // Kept by a newer run: drawn as settled (no "newer run" chip), the note below says by which.
+        end={x.later ? { ...x.e, standing: 'confirmed' } : x.e}
         status={x.status}
         onOpen={() => open(x.e.cable_end.id)}
         sameCount={run?.result?.pairs ? run.result.pairs.some((p) => p.tail.id === x.e.cable_end.id) : undefined}
         minAmps={run?.thresholds?.min_amps ?? null}
         phases={run?.result?.pairs?.find((p) => p.tail.id === x.e.cable_end.id)?.channel_map.length}
         actions={actions && owner && x.e.standing === 'waiting' ? { busy: busy === x.e.cable_end.id, onConfirm: () => void confirm(x.e), onReject: () => void reject(x.e) } : undefined}
+        note={
+          x.later ? (
+            <Link to={`${base}/runs/${x.later}`} className="text-brand-600 hover:underline dark:text-brand-400">
+              {x.row.how === 'decided' ? 'decided' : 'confirmed'} from the newer run{laterAt[x.later] ? ` of ${laterAt[x.later]}` : ''} ›
+            </Link>
+          ) : undefined
+        }
       />
     ) : null;
 
