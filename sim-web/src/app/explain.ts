@@ -550,7 +550,8 @@ export function phasesWord(n: number | null | undefined): string | null {
 
 /** The slots a cable end's CTs go on: L1, L1–L2 (split-phase), L1–L3. */
 export function phaseSlots(n: Phases): string[] {
-  return ['L1', 'L2', 'L3'].slice(0, n);
+  // A 1-phase cable's one wire is "L" (wireName), not L1.
+  return n === 1 ? ['L'] : ['L1', 'L2', 'L3'].slice(0, n);
 }
 
 /** How far the CTs are: "T-19 is 3-phase: you clamped 1 of 3. Clamp a CT on L2 and L3."; null when done. */

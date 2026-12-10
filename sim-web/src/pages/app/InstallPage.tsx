@@ -19,8 +19,9 @@ import { useConfirm } from '../../components/ui/Confirm';
 import { WatchTag } from '../../app/WatchTag';
 import { useSim } from '../../context/SimContext';
 import { SideBadge } from '../../components/ui/rules';
-import { draftView, isPhases, noDeviceTip, phasesWord, phaseSlots, sameDraft, tapPort, type InstallDraft, type Phases } from '../../app/explain';
+import { draftView, isPhases, noDeviceTip, phasesWord, phaseSlots, sameDraft, tapPort, wireName, type InstallDraft, type Phases } from '../../app/explain';
 import { PhaseChip } from '../../app/PhaseChip';
+import { deviceMatches } from '../../app/deviceSearch';
 import { NoDeviceIcon } from '../../app/NoDeviceIcon';
 import { useSimHint } from '../../app/simHints';
 import { defaultSlots, effectiveSlots, pickSlot, sameSlots, wiringWords, type Slots } from '../../app/wiring';
@@ -36,11 +37,12 @@ const BOX = 'rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-g
 function Step({ n, title, hint, status, children }: { n: number; title: string; hint?: string; status?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className={`${BOX} p-3.5`}>
-      <div className="mb-2.5 flex items-baseline gap-2">
+      {/* The hint wraps onto its own line when it does not fit: never cut. */}
+      <div className="mb-2.5 flex flex-wrap items-baseline gap-x-2">
         <b className="shrink-0 text-[15px] text-gray-900 dark:text-white">
           {n} · {title}
         </b>
-        {hint && <span className="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400">{hint}</span>}
+        {hint && <span className="text-xs text-gray-500 dark:text-gray-400">{hint}</span>}
         {status && <span className="ml-auto shrink-0 text-xs font-semibold text-success-700 dark:text-success-400">{status}</span>}
       </div>
       {children}
@@ -48,11 +50,18 @@ function Step({ n, title, hint, status, children }: { n: number; title: string; 
   );
 }
 
+/**
+ * A wire from a port's socket (x1, y1) to a phase (x2, y2): an S-curve whose control points stay
+ * between the two ends, so it never bends back on itself however short the gap.
+ */
+function wire(x1: number, y1: number, x2: number, y2: number): string {
+  const d = (x2 - x1) / 2;
+  return `M${x1},${y1} C${x1 + d},${y1} ${x2 - d},${y2} ${x2},${y2}`;
+}
+
 /** A device drawn on this page, in the page's theme: white casing in light, grey in dark. */
 const DEVICE_BODY =
   'border border-gray-300 bg-gradient-to-b from-white to-gray-50 text-gray-900 shadow-md dark:border-gray-600 dark:from-gray-800 dark:to-gray-800 dark:text-white';
-/** A port without a CT on the drawn device. */
-const PORT_OFF = 'border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-900';
 
 /**
  * Steps 3–5 of the app, installing a device on a cable end (?end=, a terminal of the site) or
@@ -461,13 +470,15 @@ function InstallSteps() {
               <div className={`relative flex h-12 w-8 shrink-0 flex-col items-center justify-end gap-1 rounded-lg pb-1.5 ${DEVICE_BODY}`}>
                 <span className={['absolute top-1 left-1 h-1 w-1 rounded-full', simDev?.state === 'online' ? 'bg-success-500 shadow-[0_0_4px] shadow-success-500' : 'bg-gray-400'].join(' ')} />
                 {used.map((on, i) => (
-                  <span key={i} className={`h-2 w-2 rounded-full border-2 ${on ? '' : PORT_OFF}`} style={on ? { borderColor: chColor(i + 1) } : undefined} />
+                  // Each channel in its own colour: filled when on this cable end, a ring when not used (never grey).
+                  <span key={i} className="h-2 w-2 rounded-full border-2 bg-white dark:bg-gray-900" style={{ borderColor: chColor(i + 1), ...(on ? { background: chColor(i + 1) } : {}) }} />
                 ))}
               </div>
               <div className="min-w-0">
-                <div className="flex items-baseline gap-2">
-                  <b className="truncate text-base">{all?.find((x) => x.device_id === mac)?.name ?? simDev?.name ?? mac}</b>
-                  <span className="truncate font-mono text-[11px] text-gray-500 dark:text-gray-400">{mac}</span>
+                {/* Name and whole MAC, never cut: the MAC goes under the name when there is no room. */}
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <b className="text-base break-words">{all?.find((x) => x.device_id === mac)?.name ?? simDev?.name ?? mac}</b>
+                  <span className="font-mono text-[11px] whitespace-nowrap text-gray-600 dark:text-gray-300">{mac}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   <Badge tone={simDev?.state === 'online' ? 'success' : 'error'}>{simDev?.state ?? 'unknown'}</Badge>
@@ -583,20 +594,28 @@ function InstallSteps() {
                       .map((i) => (
                         <div key={i} className="rounded-xl border border-gray-200 px-2.5 py-1.5 text-sm dark:border-gray-700">
                           <div className="flex items-center gap-2">
-                            <b style={{ color: chColor(i + 1) }}>ch{i + 1}</b>
-                            <span className="text-xs text-gray-500 dark:text-gray-400">→ L{slots[i]}</span>
+                            <b className="w-8" style={{ color: chColor(i + 1) }}>ch{i + 1}</b>
+                            {/* Its wire in its colour (as the map's L tags), bold. */}
+                            <span className="text-xs text-gray-500 dark:text-gray-400">→</span>
+                            <b className="w-6" style={{ color: chColor(slots[i]) }}>
+                              {wireName(slots[i], phases)}
+                            </b>
+                            <span className="ml-auto text-xs text-gray-600 dark:text-gray-300">CT</span>
+                            {/* Looks like a select (opens the same CT chips as before). */}
                             <button
                               type="button"
                               disabled={busy || watching}
                               onClick={() => setChipsFor(chipsFor === i ? null : i)}
+                              aria-expanded={chipsFor === i}
                               className={[
-                                'cursor-pointer rounded-full px-2 py-0.5 text-xs font-semibold disabled:cursor-default',
+                                'flex w-28 cursor-pointer items-center justify-between rounded-lg border bg-white px-2 py-1 text-xs font-semibold disabled:cursor-default dark:bg-gray-900',
                                 odd.includes(i)
-                                  ? 'bg-warning-50 text-warning-700 ring-[1.5px] ring-warning-500 dark:bg-warning-500/10 dark:text-warning-400'
-                                  : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200',
+                                  ? 'border-warning-500 text-warning-700 dark:text-warning-400'
+                                  : 'border-gray-300 text-gray-800 dark:border-gray-600 dark:text-gray-100',
                               ].join(' ')}
                             >
-                              {models[i]} ▸
+                              {models[i]}
+                              <span className="text-gray-500 dark:text-gray-400">▾</span>
                             </button>
                             {odd.includes(i) && <span className="text-xs font-semibold text-warning-700 dark:text-warning-400">≠ step 1</span>}
                           </div>
@@ -641,7 +660,7 @@ function InstallSteps() {
                 )}
               </Step>
 
-              <Step n={3} title="Check the current" hint={watching ? undefined : assigned ? 'no CT or no load reads 0 A' : 'clamp a CT first'}>
+              <Step n={3} title="Check the current" hint={watching ? undefined : assigned ? 'no CT or no load reads 0 A' : 'Install first, then watch the current'}>
                 <CurrentCheck
                   assigned={!!assigned}
                   online={!!d.state?.devices.find((x) => x.device_id === mac)?.online}
@@ -662,17 +681,21 @@ function InstallSteps() {
               <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
                 {/* The main action on the right, as on every bar; closing is the sheet's ×. */}
                 <div className="mx-auto flex max-w-xl flex-row-reverse gap-2">
-                  {/* Not saved, or changed since: Save (grey until a CT is on each phase); else Done. */}
+                  {/* Not installed yet: Install; installed and changed since: Save changes (grey until a CT is on each phase); else Done. */}
                   {!assigned || dirty ? (
-                    <Button className="flex-1 py-2.5 text-base" disabled={busy || !view.canSave} loading={busy} onClick={() => void save()}>
-                      {/* Grey, it says why: the phases, the CT model, or how many CTs are on. */}
+                    <Button className="min-h-11 flex-1 py-2 text-center text-base !whitespace-normal" disabled={busy || !view.canSave} loading={busy} onClick={() => void save()}>
+                      {/* What it does: a new device is installed ("Install ChongD5 on T-03", wrapping, never cut);
+                          one already on is saved with its changes. Grey, it says why: the phases, the CT model,
+                          or how many CTs are on. */}
                       {view.canSave
-                        ? 'Save'
+                        ? assigned
+                          ? 'Save changes'
+                          : `Install ${all?.find((x) => x.device_id === mac)?.name ?? simDev?.name ?? mac} on ${term.name || term.id}`
                         : !phases
                           ? 'Choose the phases first'
                           : !ct
                             ? 'Choose the CT model first'
-                            : `Save · ${draft.ports.length} of ${phases} phases`}
+                            : `${assigned ? 'Save' : 'Install'} · ${draft.ports.length} of ${phases} phases`}
                     </Button>
                   ) : (
                     <Button className="flex-1 py-2.5 text-base" disabled={busy} onClick={done}>
@@ -810,6 +833,10 @@ function DevicePicker({
   onPick: (mac: string) => void;
 }) {
   const [q, setQ] = useState('');
+  // Online: as mapper-server says (the device list), else the simulator's own state.
+  const onlineOf = (c: Avail) => list.find((x) => x.device_id === c.sim.mac)?.online ?? (c.sim.power && c.sim.state === 'online');
+  // Online devices only (the ones that can go on now), or all of them.
+  const [show, setShow] = useState<'online' | 'all'>('online');
   const cards: Avail[] = useMemo(
     () =>
       sims
@@ -824,14 +851,20 @@ function DevicePicker({
           if (!s.power || s.state !== 'online') return { sim: s, name, why: s.power ? s.state : 'powered off', group: 'offline' };
           return { sim: s, name, why: null, group: 'free' };
         })
-        .filter((c) => !q.trim() || `${c.name} ${c.sim.mac}`.toLowerCase().includes(q.trim().toLowerCase()))
-        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
+        .filter((c) => deviceMatches(q, { name: c.name, mac: c.sim.mac }))
+        // Online first, then by name (numbers as numbers).
+        .sort((a, b) => Number(onlineOf(b)) - Number(onlineOf(a)) || a.name.localeCompare(b.name, undefined, { numeric: true })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [sims, list, site, cableEnds, q],
   );
-  const group = (g: Avail['group']) => cards.filter((c) => c.group === g);
+  const onlineCount = cards.filter((c) => onlineOf(c)).length;
+  const group = (g: Avail['group']) => cards.filter((c) => c.group === g && (show === 'all' || onlineOf(c)));
   const card = (c: Avail) => {
     const off = c.group !== 'free' || busy;
+    const on = onlineOf(c);
     const low = c.sim.battery < 20;
+    // One compact row (as the Install list's cards): name and its whole MAC on the left (the MAC under the
+    // name when the row is narrow, never cut); online and its channels on the right.
     return (
       <button
         key={c.sim.mac}
@@ -839,28 +872,43 @@ function DevicePicker({
         disabled={off}
         onClick={() => onPick(c.sim.mac)}
         className={[
-          'rounded-xl border-[1.5px] px-2.5 py-2 text-left',
+          'flex min-h-11 items-center gap-2 rounded-lg border-[1.5px] px-2.5 py-1.5 text-left',
           off
             ? 'cursor-not-allowed border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800/60'
             : 'cursor-pointer border-gray-300 bg-white hover:border-brand-500 hover:shadow dark:border-gray-600 dark:bg-gray-900',
         ].join(' ')}
       >
-        <b className="block truncate text-[13px] text-gray-900 dark:text-gray-100">{c.name}</b>
-        <span className="block font-mono text-[10.5px] text-gray-500 dark:text-gray-400">{c.sim.mac.slice(-8)}</span>
-        <span className="mt-1.5 flex items-center gap-1">
-          {c.sim.assigned.map((a, k) => (
-            <span
-              key={k}
-              title={`ch${k + 1}${a ? ' in use' : ''}`}
-              className="h-3 w-3 rounded-full border-[2.5px] border-gray-300 dark:border-gray-500"
-              style={a ? { borderColor: chColor(k + 1), background: chColor(k + 1) } : undefined}
-            />
-          ))}
-          {low && <span className="ml-auto text-[10.5px] text-warning-600 dark:text-warning-400">battery {Math.round(c.sim.battery)}%</span>}
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            <b className="text-[13px] break-words text-gray-900 dark:text-gray-100">{c.name}</b>
+            <span className="font-mono text-[10.5px] whitespace-nowrap text-gray-600 dark:text-gray-300">{c.sim.mac}</span>
+          </span>
+          {(c.why || low) && (
+            <span className={['block text-[10.5px]', c.group === 'waiting' ? 'text-warning-700 dark:text-warning-400' : 'text-gray-600 dark:text-gray-300'].join(' ')}>
+              {c.why}
+              {low && <span className="text-warning-700 dark:text-warning-400">{c.why ? ' · ' : ''}battery {Math.round(c.sim.battery)}%</span>}
+            </span>
+          )}
         </span>
-        {c.why && (
-          <span className={['mt-0.5 block truncate text-[10.5px]', c.group === 'waiting' ? 'text-warning-600 dark:text-warning-400' : 'text-gray-600 dark:text-gray-300'].join(' ')}>{c.why}</span>
-        )}
+        <span className="flex shrink-0 items-center gap-2">
+          <span className="flex items-center gap-1 text-[10.5px] text-gray-700 dark:text-gray-200">
+            <span className={['h-1.5 w-1.5 shrink-0 rounded-full', on ? 'bg-success-500' : 'bg-gray-400'].join(' ')} />
+            {on ? 'online' : 'offline'}
+          </span>
+          {/* Its channels in their colours: a ring when free, filled when already on a cable end; the number inside. */}
+          <span className="flex items-center gap-1">
+            {c.sim.assigned.map((a, k) => (
+              <span
+                key={k}
+                title={`ch${k + 1}: ${a ? 'on a cable end already' : 'free'}`}
+                className="grid h-4 w-4 place-items-center rounded-full border-2 font-mono text-[8.5px] leading-none font-bold"
+                style={{ borderColor: chColor(k + 1), background: a ? chColor(k + 1) : 'transparent', color: a ? '#fff' : chColor(k + 1) }}
+              >
+                {k + 1}
+              </span>
+            ))}
+          </span>
+        </span>
       </button>
     );
   };
@@ -873,11 +921,29 @@ function DevicePicker({
         The one you are putting on {term.name || term.id}. Scan its QR code, or pick it from the list.
       </p>
       <input className={`${inputClass} mb-1 w-full`} placeholder="Search name or MAC" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="mb-1 flex gap-1.5 text-xs">
+        {(
+          [
+            ['online', `Online · ${onlineCount}`],
+            ['all', `All · ${cards.length}`],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={show === k}
+            onClick={() => setShow(k)}
+            className={['cursor-pointer rounded-full border px-2.5 py-0.5', show === k ? 'border-brand-500 bg-brand-500 text-white' : 'border-gray-300 text-gray-700 dark:border-gray-600 dark:text-gray-200'].join(' ')}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <Group title={`Free · ${free.length}`}>{free.length ? (
           free.map(card)
         ) : (
           // Devices are made and approved elsewhere (the simulator panel says where): the app only picks one.
-          <p className="col-span-2 text-sm text-gray-500 dark:text-gray-400">
+          <p className="col-span-full text-sm text-gray-500 dark:text-gray-400">
             No free device: every device here is on a cable end or waiting for approval. Ask your admin to add or approve one, then come back.
           </p>
         )}</Group>
@@ -924,7 +990,12 @@ function Group({ title, extra, folded, children }: { title: string; extra?: Reac
           {title}
         </button>
       )}
-      {shown && <div className="grid grid-cols-2 gap-2">{children}</div>}
+      {/* One column on a phone, two when the list is wide enough (the app's frame, not the screen). */}
+      {shown && (
+        <div className="@container">
+          <div className="grid grid-cols-1 gap-1.5 @md:grid-cols-2">{children}</div>
+        </div>
+      )}
     </>
   );
 }
@@ -1096,11 +1167,11 @@ function CtBinding({
     const b = box.current;
     if (!b) return;
     const r0 = b.getBoundingClientRect();
-    const devRight = b.querySelector('[data-dev]')!.getBoundingClientRect().right - r0.left;
     setGeo({
-      ports: [...b.querySelectorAll<HTMLElement>('[data-port]')].map((el) => {
+      // Each port's socket dot on the device's edge: its centre, as drawn (never a fixed offset).
+      ports: [...b.querySelectorAll<HTMLElement>('[data-socket]')].map((el) => {
         const r = el.getBoundingClientRect();
-        return { x: devRight, y: r.top + r.height / 2 - r0.top };
+        return { x: r.left + r.width / 2 - r0.left, y: r.top + r.height / 2 - r0.top };
       }),
       slots: [...b.querySelectorAll<HTMLElement>('[data-cslot]')].map((el) => {
         const r = el.getBoundingClientRect();
@@ -1112,8 +1183,11 @@ function CtBinding({
   useEffect(() => {
     const b = box.current;
     if (!b) return;
+    // Again on any layout change: the drawing, both boxes, and once the fonts are in.
     const ro = new ResizeObserver(measure);
     ro.observe(b);
+    b.querySelectorAll('[data-dev], [data-cable]').forEach((el) => ro.observe(el));
+    void document.fonts?.ready.then(measure);
     return () => ro.disconnect();
   }, [measure]);
 
@@ -1157,11 +1231,11 @@ function CtBinding({
   };
   return (
     <div>
-      <div ref={box} className="relative grid grid-cols-[116px_minmax(28px,1fr)_minmax(0,176px)] items-start select-none">
+      <div ref={box} className="relative grid grid-cols-[minmax(0,116px)_minmax(56px,1fr)_minmax(0,176px)] items-start select-none">
         <div data-dev className={`rounded-2xl px-2 py-2.5 ${DEVICE_BODY}`}>
           <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold">
             <span className={['h-2 w-2 shrink-0 rounded-full', dev?.state === 'online' ? 'bg-success-400 shadow-[0_0_6px] shadow-success-400' : 'bg-gray-500'].join(' ')} />
-            <span className="truncate">{name}</span>
+            <span className="min-w-0 break-words">{name}</span>
           </div>
           {watch && <div className="-mt-0.5 mb-1">{watch}</div>}
           {[0, 1, 2].map((i) => {
@@ -1190,12 +1264,13 @@ function CtBinding({
                   onClick={() => onToggle(i)}
                   className={['relative flex h-12 w-full cursor-pointer items-center gap-2 rounded-xl px-1 text-left hover:bg-gray-100 disabled:cursor-default disabled:hover:bg-transparent dark:hover:bg-white/10', full ? 'bg-gray-100 dark:bg-gray-800' : ''].join(' ')}
                 >
-                  <span className={`h-7 w-7 shrink-0 rounded-full border-[5px] ${on ? '' : PORT_OFF}`} style={on ? { borderColor: col } : undefined} />
+                  {/* Its own colour always: filled on this cable end, a ring when not used; the words say which. */}
+                  <span className="h-6 w-6 shrink-0 rounded-full border-[4px] bg-white dark:bg-gray-900" style={{ borderColor: col, ...(on ? { background: col } : {}) }} />
                   <span className="min-w-0">
-                    <span className={`block text-xs font-semibold ${on ? '' : 'text-gray-500 dark:text-gray-400'}`} style={on ? { color: col } : undefined}>
+                    <span className={`block text-xs ${on ? 'font-semibold' : 'font-normal'}`} style={{ color: col }}>
                       ch{i + 1}
                     </span>
-                    <span className="block font-mono text-[11px] text-gray-500 dark:text-gray-400">{on ? (a === undefined ? 'in use' : `${a.toFixed(1)} A`) : 'not used'}</span>
+                    <span className="block font-mono text-[11px] text-gray-600 dark:text-gray-300">{on ? (a === undefined ? 'in use' : `${a.toFixed(1)} A`) : 'not used'}</span>
                   </span>
                 </button>
                 {/* The socket on the device's edge the CT's lead comes out of: on 2 or 3 phases its line
@@ -1206,7 +1281,7 @@ function CtBinding({
                   title={grabbable ? 'Drag to another phase' : undefined}
                   className={['absolute top-1/2 -right-[25px] z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center', grabbable ? 'cursor-grab touch-none' : 'pointer-events-none'].join(' ')}
                 >
-                  <span className={`h-3 w-3 rounded-full border-2 bg-white dark:bg-gray-900 ${PORT_OFF}`} style={on ? { borderColor: col } : undefined} />
+                  <span data-socket className="h-3 w-3 rounded-full border-2 bg-white dark:bg-gray-900" style={{ borderColor: col }} />
                 </span>
               </div>
             );
@@ -1214,11 +1289,12 @@ function CtBinding({
         </div>
         <div />
         {/* The cable end, as the site's workspace draws its terminal. */}
-        <div className={`min-w-0 text-xs ${endBox(term.side)}`}>
-          <div className="flex h-8 items-center gap-1.5 px-2">
+        <div data-cable className={`min-w-0 text-xs ${endBox(term.side)}`}>
+          {/* Its name whole; its side and phases wrap under it on a narrow card. */}
+          <div className="flex min-h-8 flex-wrap items-center gap-x-1.5 px-2 py-1">
             {head ? <HeadIcon /> : <TailIcon />}
-            <b className="truncate text-[13px]">{term.id}</b>
-            <span className="ml-auto shrink-0 text-[11px] text-gray-500">
+            <b className="text-[13px] break-words">{term.id}</b>
+            <span className="ml-auto text-[11px] text-gray-600 dark:text-gray-300">
               {term.side} · {phasesWord(n)}
             </span>
           </div>
@@ -1246,7 +1322,10 @@ function CtBinding({
                       : 'border-gray-300 dark:border-gray-600',
                   ].join(' ')}
                 >
-                  <span className="w-4 font-mono text-gray-500">{label}</span>
+                  {/* The wire, bold in its colour (as the rows below and the map L tags). */}
+                  <b className="w-5 font-mono" style={{ color: chColor(k + 1) }}>
+                    {label}
+                  </b>
                   <span className="truncate">
                     {/* The app knows the phase and the port on it, not the simulator's line names. */}
                     {bare ? <span className="text-warning-700 dark:text-warning-400">needs a CT</span> : <span style={{ color: chColor(owner + 1) }}>ch{owner + 1}</span>}
@@ -1268,14 +1347,14 @@ function CtBinding({
             if (drag?.i === i)
               return (
                 <g key={i}>
-                  <path d={`M${p.x + 13},${p.y} C${p.x + 60},${p.y} ${drag.x - 60},${drag.y} ${drag.x},${drag.y}`} fill="none" stroke={col} strokeWidth={3.5} strokeLinecap="round" strokeDasharray="7 5" />
+                  <path d={wire(p.x, p.y, drag.x, drag.y)} fill="none" stroke={col} strokeWidth={3.5} strokeLinecap="round" strokeDasharray="7 5" />
                   <circle cx={drag.x} cy={drag.y} r={9} fill="none" stroke={col} strokeWidth={4.5} />
                 </g>
               );
             const end = { x: s.left + 13, y: s.top + s.height / 2 };
             return (
               <g key={i}>
-                <path d={`M${p.x + 13},${p.y} C${p.x + 60},${p.y} ${end.x - 60},${end.y} ${end.x - 10},${end.y}`} fill="none" stroke={col} strokeWidth={3.5} strokeLinecap="round" />
+                <path d={wire(p.x, p.y, end.x - 9, end.y)} fill="none" stroke={col} strokeWidth={3.5} strokeLinecap="round" />
                 <circle cx={end.x} cy={end.y} r={9} fill="none" stroke={col} strokeWidth={4.5} />
               </g>
             );
