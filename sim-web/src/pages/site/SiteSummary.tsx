@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { bareMac } from '../../app/deviceSearch';
 import { Link, useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { misplacedText, type Site, type SimDevice, type VerdictKind, type VerdictSummary } from '../../api/types';
@@ -96,14 +97,14 @@ export function SiteSummary({
     d.assigned.flatMap((a) => (a && a.site === site.external_id ? [{ id: a.terminal, t: site.terminals.find((t) => t.id === a.terminal) ?? null }] : []));
   const shownMine = useMemo(() => {
     const k = q.trim().toLowerCase();
-    const bare = k.replace(/[-:]/g, '');
+    const bare = bareMac(k);
     return mine.filter((d) => {
       const here = onSite(d);
       const on = here.map((x) => x.t);
       if (k) {
         const ends = here.map((x) => x.t?.name || x.id);
         const text = [names?.[d.mac] ?? '', d.name ?? '', d.mac, ...ends].join(' ').toLowerCase();
-        if (!text.includes(k) && !(bare.length > 0 && d.mac.replace(/-/g, '').toLowerCase().includes(bare))) return false;
+        if (!text.includes(k) && !(bare.length > 0 && bareMac(d.mac).includes(bare))) return false;
       }
       return CHIP_GROUPS.every((g) => {
         const set = g.chips.filter((c) => chips.has(c.k));

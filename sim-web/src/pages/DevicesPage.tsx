@@ -1,4 +1,5 @@
 import { EmptyState } from '../components/ui/EmptyState';
+import { deviceMatches } from '../app/deviceSearch';
 import { CopyButton } from '../components/ui/CopyButton';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -183,7 +184,7 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
   // The list's own scroll box (from lg), to bring the chosen row into view inside it.
   const listRef = useRef<HTMLDivElement>(null);
   const [closed, setClosed] = useState<Set<string>>(new Set());
-  const shown = list.filter((d) => !q.trim() || `${d.name ?? ''} ${d.mac}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = list.filter((d) => deviceMatches(q, d));
   // Waiting for an admin, and those an admin rejected (they ask again by themselves), apart.
   const waiting = (d: SimDevice) => d.power && d.state === 'awaiting_approval';
   const rejected = (d: SimDevice) => d.power && d.state === 'rejected';
