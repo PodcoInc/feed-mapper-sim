@@ -229,7 +229,8 @@ export function TailSheet({
             {hasNext && <Next text={explainSheet(view.c).next} />}
             {/* No usable reading, or a head off only on size (S-1): its owner measures again (Measure, only this
                 tail's device); others read the words only. */}
-            {(view.c.k === 'no_reading' || (view.c.k === 'no_head' && !!view.c.size)) && !view.gone && d.cable_end.user?.id === user && (
+            {/* Only with a device on it (full-2 #2): with none, the box above says how to put one on. */}
+            {(view.c.k === 'no_reading' || (view.c.k === 'no_head' && !!view.c.size)) && !view.gone && d.cable_end.user?.id === user && d.cable_end.installed !== false && !!d.cable_end.device_id && (
               <Link
                 to={`${base}?measure=1&dev=${encodeURIComponent(d.cable_end.device_id)}`}
                 className="block rounded-xl bg-brand-600 py-2.5 text-center text-[15px] font-semibold text-white hover:bg-brand-700"

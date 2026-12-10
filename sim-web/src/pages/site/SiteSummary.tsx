@@ -735,7 +735,7 @@ function Differ({ site, d }: { site: string; d: { total: number; same: number; d
               <span className="flex flex-wrap items-center gap-1.5 text-gray-600 dark:text-gray-300">
                 expected <ExpectedChip k={x.expected} />→ on the portal {x.portal ? <StatusChip status={x.portal} /> : <b>none</b>}
               </span>
-              <span className="col-span-2 truncate text-gray-700 md:col-span-1 dark:text-gray-200" title={x.why}>
+              <span className="col-span-2 min-w-0 break-words text-gray-700 md:col-span-1 dark:text-gray-200">
                 {x.why}
               </span>
             </Link>
