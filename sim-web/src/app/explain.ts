@@ -863,9 +863,11 @@ export function closestNoFit(c: { tail: string; head: string; phases: number; sh
  * The RMS chart's plain line for the pair shown (a head and a tail, by the run's own figures): the same
  * words as the app's closest-head sheet (closestNoFit / channelMiss), with the head named, and no
  * engine words. `miss`: how many of its phases fit (same), or missed on shape, on size, for no current,
- * or otherwise. The figures go after it, muted, by the caller.
+ * or otherwise; `unclear`: the run left this pair's phases unclear. The figures go after it, muted, by the caller.
  */
-export function curveWords(c: { head: string; tail: string; phases: number; same: number; shape: number; size: number; noCurrent: number; other?: number }): string {
+export function curveWords(c: { head: string; tail: string; phases: number; same: number; shape: number; size: number; noCurrent: number; other?: number; unclear?: boolean }): string {
+  // Phases unclear: every wire fits, but which goes with which is the question; no pairing is claimed.
+  if (c.unclear && c.same >= c.phases && c.phases > 1) return `${c.head}'s ${c.phases} wires all move together with ${c.tail}'s: the run can't tell which goes with which.`;
   if (c.same >= c.phases && c.phases > 0) return 'One line on top of the other: the same current.';
   if (c.phases <= 1) {
     if (c.noCurrent) return 'There was no current on one of them, so they could not be compared.';
