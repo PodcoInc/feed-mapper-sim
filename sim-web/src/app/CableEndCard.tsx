@@ -97,7 +97,7 @@ export function CableEndCard({
     faded ? '!border-gray-300 !bg-gray-100 dark:!border-gray-600 dark:!bg-gray-800' : '',
   ].join(' ');
   // Its device was taken off, its result stays: its own box and status, the no-device icon by its
-  // name (its words on hover; the sheet explains), and "+ Install" still there (cable-end-persist).
+  // name (its words on hover; the sheet explains). A device goes on with + Install on the site page.
   if (!end && kept)
     return (
       <Tag type={onClick ? 'button' : undefined} data-end={id} onClick={onClick} className={`${look} ${endBox(side)}`}>
@@ -105,9 +105,11 @@ export function CableEndCard({
           {side === 'head' ? <HeadIcon /> : <TailIcon />}
           <b className="shrink-0 text-sm">{name}</b>
           <NoDeviceIcon title={noDeviceTip(true)} />
+          {/* Its phases, as on every card (the cable's, kept with no device on it). */}
+          <PhaseChip phases={phases} />
           <span className="ml-auto" />
           {gone ? <GoneChip k={gone} className="shrink-0 !px-1.5 !py-0 text-[10px]" /> : status && <StatusChip status={status} className="shrink-0 !px-1.5 !py-0 text-[10px]" />}
-          <span className="shrink-0">{action}</span>
+          {action && <span className="shrink-0">{action}</span>}
         </div>
         {/* Its cable's wires stay, with no device on them: the lines still reach their ports. */}
         {wires > 0 && (
@@ -122,8 +124,9 @@ export function CableEndCard({
       <Tag type={onClick ? 'button' : undefined} data-end={id} onClick={onClick} className={`${look} px-3 py-2 ${idleBox(side)}`}>
         <div className="flex items-center gap-1.5">
           <span className="text-sm font-semibold text-gray-500 dark:text-gray-400">{name}</span>
+          <PhaseChip phases={phases} />
           {gone ? <GoneChip k={gone} className="!px-1.5 !py-0 text-[10px]" /> : status && <StatusChip status={status} className="!px-1.5 !py-0 text-[10px]" />}
-          <span className="ml-auto shrink-0">{action}</span>
+          {action && <span className="ml-auto shrink-0">{action}</span>}
         </div>
         <div className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">no device yet</div>
       </Tag>

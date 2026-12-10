@@ -4,7 +4,7 @@ import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
-import { channelMiss, closestNoFit, explainSheet, hasSameCount, phaseCount, noDeviceMeasure, noDeviceWords, pairLabel, partnerRemoval, PARTNER_REMOVED, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
+import { agreesWords, channelMiss, closestNoFit, explainSheet, sameRunMaps, hasSameCount, phaseCount, noDeviceMeasure, noDeviceWords, pairLabel, partnerRemoval, PARTNER_REMOVED, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
 import { reasonDetail, StatusChip, type Status } from './StatusChip';
@@ -94,8 +94,24 @@ export function TailSheet({
   // A run's match against a confirmed result: drawn first (head with both tails), then two choices.
   const conflictPicture = !!d && !!run && end?.outcome === 'matched' && !!end.matched_end && (settle ? waitingInConflict(end.standing, d) : d.status === 'conflict' && d.run_id === run.id);
   const view = d ? sheetView(site, d, run, end, cableEnds, user, !!runId || settle, picked, settle) : null;
+  // The run's answer is what already stands (no head against a confirmed Not connected, or the same
+  // head on the same wires against a confirmed match; DEMO-50 DB-26): nothing to settle, its why folded.
+  const stands = d?.confirmed && d.confirmed.from_run_id !== run?.id ? d.confirmed : null;
+  const agrees =
+    !!view &&
+    !!end &&
+    end.standing === 'waiting' &&
+    !!stands &&
+    !conflictPicture &&
+    !view.gone &&
+    ((end.outcome === 'no_match' && stands.outcome === 'no_match') ||
+      (end.outcome === 'matched' && stands.outcome === 'matched' && stands.matched_end?.id === end.matched_end?.id && sameRunMaps(end.channel_map, stands.channel_map)));
+  const agreeW =
+    agrees && stands
+      ? agreesWords({ found: stands.outcome === 'matched' ? (stands.matched_end?.name ?? null) : null, by: who(stands.user), at: dayTime(stands.decided_at), how: stands.how })
+      : null;
   // The sheet's own Next (what to do about this answer): shown below, and the no-device box then says only how to measure again.
-  const hasNext = !!view && view.c.k !== 'matched' && view.c.k !== 'not_connected' && !view.gone && !conflictPicture;
+  const hasNext = !!view && view.c.k !== 'matched' && view.c.k !== 'not_connected' && !view.gone && !conflictPicture && !agrees;
 
   return (
     <div className="flex max-h-[calc(var(--app-h,100dvh)*0.85)] flex-col rounded-t-2xl border-t border-gray-200 bg-white shadow-[0_-8px_24px_rgba(16,24,40,0.14)] dark:border-gray-700 dark:bg-gray-900">
@@ -108,6 +124,13 @@ export function TailSheet({
           {view &&
             (view.gone ? (
               <GoneChip k={view.gone} />
+            ) : agreeW && stands ? (
+              // What stands, and that this run says the same (no bare "No head" against a confirmed Not connected).
+              <StatusChip
+                status={stands.outcome === 'no_match' ? 'not_connected' : 'matched'}
+                detail={stands.outcome === 'matched' ? `${stands.matched_end?.name ?? ''} · ${agreeW.detail}` : agreeW.detail}
+                className="min-w-0 !whitespace-normal"
+              />
             ) : (
               <StatusChip status={view.status} detail={view.detail ?? reasonDetail(view.reason, view.heads)} className={view.detail ? 'min-w-0 !whitespace-normal' : undefined} />
             ))}
@@ -168,22 +191,34 @@ export function TailSheet({
                     rival={view.c.k === 'cannot_tell' ? view.c.rival : null}
                   />
                 )}
-                <Words c={view.c} />
-                {view.table}
+                {agreeW ? (
+                  <>
+                    <p className="text-[15px] leading-snug text-gray-900 dark:text-white">{agreeW.line}</p>
+                    <Next text={agreeW.next} />
+                    {/* How the run came to it, for whoever wants to look: folded. */}
+                    <details className="rounded-lg border border-gray-200 px-2.5 py-1.5 dark:border-gray-700">
+                      <summary className="cursor-pointer text-[13px] font-semibold text-brand-600 dark:text-brand-400">{agreeW.fold} ›</summary>
+                      <div className="mt-2 space-y-2.5">
+                        <Words c={view.c} />
+                        {view.table}
+                      </div>
+                    </details>
+                  </>
+                ) : (
+                  <>
+                    <Words c={view.c} />
+                    {view.table}
+                  </>
+                )}
               </>
             )}
             {/* Its device was taken off: no device now, the result stays (cable-end-persist). */}
             {d.cable_end.installed === false && (
               <div className="rounded-lg border-[1.5px] border-dashed border-gray-300 px-2.5 py-1.5 text-[13px] text-gray-700 dark:border-gray-600 dark:text-gray-200">
                 {noDeviceWords(d.cable_end.name, d.cable_end.device_left_at ? dayTime(d.cable_end.device_left_at) : null).why}
-                {/* With a Next or the conflict's choices below, only how to measure again: "Nothing to do" would contradict them. */}
+                {/* With a Next or the conflict's choices below, only how to measure again: "Nothing to do" would contradict
+                    them. No button: a device goes on with + Install on the site page (the one way in). */}
                 <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hasNext || conflictPicture ? noDeviceMeasure(d.cable_end.name) : noDeviceWords(d.cable_end.name, null).next}</div>
-                <Link
-                  to={`${base}?end=${encodeURIComponent(d.cable_end.external_id)}`}
-                  className="mt-1.5 inline-block rounded-lg border-[1.5px] border-brand-500 px-2.5 py-1 text-xs font-semibold text-brand-600 dark:text-brand-400"
-                >
-                  + Install a device
-                </Link>
               </div>
             )}
             {view.notes.map((n, i) => (
@@ -202,7 +237,7 @@ export function TailSheet({
                 ▶ Measure again
               </Link>
             )}
-            {conflictPicture ? null : settle ? (
+            {conflictPicture || agrees ? null : settle ? (
               <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
                 <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline sheet run={run} onPick={setPicked} />
               </fieldset>

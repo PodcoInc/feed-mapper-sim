@@ -612,7 +612,7 @@ export function noDeviceWords(name: string, at: string | null): { short: string;
   return {
     short: 'no device now · result kept',
     why: `No device on it now: its device was taken off${at ? ` (${at})` : ''}. The result stays: it is the cable's, not the device's.`,
-    next: `Nothing to do. To check it again, install a device on ${name} and measure.`,
+    next: `Nothing to do. To check it again, install a device on ${name} with + Install on the site page, then measure.`,
   };
 }
 
@@ -621,7 +621,29 @@ export function noDeviceWords(name: string, at: string | null): { short: string;
  * "Nothing to do", which the Next below would contradict; QA-50 #10).
  */
 export function noDeviceMeasure(name: string): string {
-  return `To measure it again, install a device on ${name}.`;
+  return `To measure it again, install a device on ${name} with + Install on the site page.`;
+}
+
+/**
+ * A run whose answer is what already stands (no head against a confirmed Not connected, or the same
+ * head on the same wires against a confirmed match): nothing to settle. `found`: the head it found
+ * (null: none); `by` and `at`: who settled what stands and when, as the page says them; `how`:
+ * confirmed or decided.
+ */
+export function agreesWords(a: { found: string | null; by: string; at: string; how?: 'confirmed' | 'decided' }): {
+  detail: string;
+  line: string;
+  next: string;
+  fold: string;
+} {
+  const stands = a.found ?? 'Not connected';
+  const verb = a.how === 'decided' ? 'decided' : 'confirmed';
+  return {
+    detail: 'this run agrees',
+    line: `${a.found ? `This run found ${a.found} on the same wires` : 'This run found no head'}, the same as what stands: ${stands}, ${verb} by ${a.by} ${a.at}.`,
+    next: 'Nothing to do.',
+    fold: a.found ? 'Why it fits' : 'Why no head was found',
+  };
 }
 
 /**

@@ -549,12 +549,12 @@ function SiteBoard({
         linked={linked.get(e.id)}
         wires={wiresOf(e)}
         phases={e.end?.phases ?? e.kept?.phases ?? null}
-        action={
-          <span className="rounded-full border-[1.5px] border-brand-500 px-2 text-[11px] font-semibold text-brand-600 dark:text-brand-400">+ Install</span>
-        }
+        // No "+ Install" on the cards: a device goes on with the site page's + Install (the one way in).
         // Its device was taken off, it stays (a head too: its wires keep their lines; QA-50 #8).
         kept={(e.side === 'head' ? !!e.kept : l?.noDevice) ? { at: e.kept?.device_left_at ? dayTime(e.kept.device_left_at) : null } : undefined}
-        onClick={() => (tested && endId ? onTail(endId) : onOpen(e))}
+        // Its sheet when it has one; a card with no device and nothing to show opens nothing: a device goes on
+        // only with the site page's + Install (the ?end= preselect stays, unused by the cards).
+        onClick={tested && endId ? () => onTail(endId) : e.end ? () => onOpen(e) : undefined}
       />
     );
   };
