@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { phasesWord } from '../../app/explain';
+import { phasesWord, sourcePhase, WIRE_CH_CLASS, wireName } from '../../app/explain';
 import { useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
 import { endBox } from '../../app/cableEnd';
@@ -798,7 +798,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                   return (
                     <span className="flex items-center gap-1.5 pl-1.5" title={e?.why}>
                       <b>{why}:</b>
-                      {e ? <ExpectedChip k={expectedKey(e)} detail={expectedDetail(e)} /> : '?'}
+                      {e ? <ExpectedChip k={expectedKey(e)} detail={expectedDetail(e, { byWire: true })} /> : '?'}
                       <span className="text-gray-600 dark:text-gray-300">
                         {' · '}
                         {alikeCount > 0 ? `same current on ${alikeCount} other head${alikeCount === 1 ? '' : 's'}` : e?.why}
@@ -1530,7 +1530,7 @@ function TerminalNode({
               <StatusIcon status={EXPECTED[expectedKey(expected)].icon} className="size-2.5" />
               {expectedKey(expected) === 'found' ? (
                 // The head it should find; its channel pairs (cut on a narrow block) in the title.
-                <span className="truncate">→ {expected.head?.name ?? expectedDetail(expected)}</span>
+                <span className="truncate">→ {expected.head?.name ?? expectedDetail(expected, { byWire: true })}</span>
               ) : (
                 <span className="whitespace-nowrap">{EXPECTED[expectedKey(expected)].label}</span>
               )}
@@ -1579,19 +1579,20 @@ function TerminalNode({
                 onPointerDown(e, k);
               }}
             >
-              {/* The channel in its colour (as the app's and the portal's boxes), then the line on it. */}
+              {/* The cable's own wire (L, or L1–L3) in its colour, as the maps: a slot is the cable's, not a device channel. */}
               <span className="w-6 shrink-0 font-mono text-[11px] font-bold" style={{ color: chColor(k + 1) }}>
-                ch{k + 1}
+                {wireName(k + 1, t.phases ?? t.slots.length)}
               </span>
+              {i && phases(i) > 1 && <span className={`-ml-1 shrink-0 text-[10px] ${WIRE_CH_CLASS}`}>←</span>}
               {i ? (
                 <>
                   <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: i.color }} />
-                  {/* Three-phase: which instance and phase first (#1 L2), the source after (may be cut). */}
-                  <span className="truncate" title={`${label(i)}${phases(i) > 1 ? ` L${s.conductor ?? 1}` : ''}`}>
+                  {/* Three-phase: which instance and the source's phase first (#1 B), the source after (may be cut). */}
+                  <span className="truncate" title={`${label(i)}${phases(i) > 1 ? ` ${sourcePhase(s.conductor)}` : ''}`}>
                     {phases(i) > 1 ? (
                       <>
                         <b>
-                          #{i.n} L{s.conductor ?? 1}
+                          #{i.n} {sourcePhase(s.conductor)}
                         </b>{' '}
                         {i.source}
                       </>
@@ -1691,7 +1692,7 @@ function InstanceNode({
       {n > 1 &&
         [1, 2, 3].map((c) => (
           <div key={c} className="relative mx-3 flex items-center gap-2 border-t border-gray-200 dark:border-gray-800" style={{ height: CH }}>
-            <span className="w-5 font-mono text-[11px] text-gray-500 dark:text-gray-400">L{c}</span>
+            <span className="w-5 font-mono text-[11px] text-gray-500 dark:text-gray-400">{sourcePhase(c)}</span>
             <span className="h-4 min-w-0 flex-1">{rms?.[c - 1] && <MiniCurve rms={[rms[c - 1].slice(-MINI_POINTS)]} color={i.color} wide />}</span>
             {[true, false].map((left) => (
               <span
@@ -1737,7 +1738,7 @@ function TerminalEditor({
   const [name, setName] = useState(t.name);
   const idTaken = id !== t.id && taken.includes(id);
   const options = instances.flatMap((i) =>
-    phases(i) > 1 ? [1, 2, 3].map((c) => ({ value: `${i.id}|${c}`, label: `${label(i)} L${c}` })) : [{ value: `${i.id}|1`, label: label(i) }],
+    phases(i) > 1 ? [1, 2, 3].map((c) => ({ value: `${i.id}|${c}`, label: `${label(i)} ${sourcePhase(c)}` })) : [{ value: `${i.id}|1`, label: label(i) }],
   );
   return (
     <div className="space-y-3 text-sm">
@@ -1800,7 +1801,7 @@ function TerminalEditor({
         {t.slots.map((s, k) => (
           <div key={k} className={['rounded-lg border border-gray-200 p-2 dark:border-gray-800', slot === k ? 'border-brand-500' : ''].join(' ')}>
             <div className="flex items-center gap-2">
-              <span className="w-5 font-mono text-xs text-gray-500">L{k + 1}</span>
+              <span className="w-5 font-mono text-xs text-gray-500">{wireName(k + 1, t.phases ?? t.slots.length)}</span>
               <select
                 className={`${inputClass} flex-1 py-1 text-xs`}
                 value={s.instance ? `${s.instance}|${s.conductor ?? 1}` : ''}
@@ -1925,7 +1926,7 @@ function InstanceEditor({
           <span className="min-w-0 flex-1">
             <span className="text-gray-500 dark:text-gray-400">Connection</span>{' '}
             <b>
-              {connection.t} L{connection.k + 1}
+              {connection.t} {wireName(connection.k + 1, terminals.find((x) => x.id === connection.t)?.phases ?? terminals.find((x) => x.id === connection.t)?.slots.length)}
             </b>{' '}
             ↔ <b>{label(i)}</b>
           </span>
@@ -2009,7 +2010,7 @@ function lineWarnings(ws: WS, i: Instance, n: number): string[] {
       ws.terminals.filter((t) => t.side === side).flatMap((t) => t.slots.flatMap((s) => (s.instance === i.id && (s.conductor ?? 1) === c ? [t.id] : [])));
     const h = on('head');
     const tl = on('tail');
-    const pre = n > 1 ? `L${c}: ` : '';
+    const pre = n > 1 ? `${sourcePhase(c)}: ` : '';
     if (h.length === 0 && tl.length > 0) out.push(`${pre}no head: its tails should find no match`);
     if (new Set(h).size > 1) out.push(`${pre}on two heads (${[...new Set(h)].join(', ')}): its tails cannot be told`);
     if (h.length > 0 && new Set(tl).size > 1) out.push(`${pre}on two tails (${[...new Set(tl)].join(', ')}): run them together and neither can be told`);

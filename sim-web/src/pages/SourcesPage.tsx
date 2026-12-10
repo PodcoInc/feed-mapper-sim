@@ -10,6 +10,7 @@ import { useTrend } from './sources/trend';
 import { Section } from '../components/ui/Section';
 import { COMPONENT_COLORS, RmsScope, SERIES_COLORS, Spark, WaveScope, type Series } from './sources/Scopes';
 import { useConfirm } from '../components/ui/Confirm';
+import { sourcePhase } from '../app/explain';
 
 /**
  * Signal sources (design §10): templates of a line's current. A list on the left, each with its
@@ -119,7 +120,7 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
     key: 'three',
     label: 'Three-phase feeder',
     name: 'Feeder-3P',
-    why: 'L1–L3 at 0°, 120°, 240°: a shared load, and each phase wandering ±20% on its own, as a real feeder’s phases carry different loads.',
+    why: 'A, B, C at 0°, 120°, 240°: a shared load, and each phase wandering ±20% on its own, as a real feeder’s phases carry different loads.',
     src: { phases: 3, imbalance_pct: 20, freq_hz: 60, rms_a: 30, phase_deg: 0, harmonics: [], load: { kind: 'random', slot_ms: 400, min_pct: 50, max_pct: 150 } },
   },
   {
@@ -445,7 +446,7 @@ function Editor({
     }
     return {
       fetches: [own],
-      series: Array.from({ length: shown.phases }, (_, k): Series => ({ label: shown.phases > 1 ? `L${k + 1}` : s.name, feed: 0, line: k })),
+      series: Array.from({ length: shown.phases }, (_, k): Series => ({ label: shown.phases > 1 ? sourcePhase(k + 1) : s.name, feed: 0, line: k })),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, seedOf]);
@@ -515,8 +516,8 @@ function Editor({
     if (differ) {
       const ok = await confirm({
         title: `Same ${what} on all phases?`,
-        message: `The phases have different ${what}. L${phaseTab + 1}'s (the phase shown) goes on all three; the other phases' settings are dropped.`,
-        confirm: `Use L${phaseTab + 1}'s on all`,
+        message: `The phases have different ${what}. ${sourcePhase(phaseTab + 1)}'s (the phase shown) goes on all three; the other phases' settings are dropped.`,
+        confirm: `Use ${sourcePhase(phaseTab + 1)}'s on all`,
       });
       if (!ok) return;
     }
@@ -571,7 +572,7 @@ function Editor({
         <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
           Draw on the charts
           <select className={`${inputClass} py-1 text-xs`} value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
-            <option value="one">this source (one line{draft.phases > 1 ? ': L1–L3' : ''})</option>
+            <option value="one">this source (one line{draft.phases > 1 ? ': A–C' : ''})</option>
             <option value="three">three lines of it (seeds 1–3): how much they differ</option>
             <option value="beside">this source next to another…</option>
           </select>
@@ -616,7 +617,7 @@ function Editor({
                   }}
                 >
                   <option value={1}>Single-phase</option>
-                  <option value={3}>Three-phase (L1, L2, L3, 120° apart)</option>
+                  <option value={3}>Three-phase (A, B, C, 120° apart)</option>
                 </select>
               </label>
               {draft.phases === 3 && !perPhaseLoad && (
@@ -735,7 +736,7 @@ function Editor({
             >
               {perPhaseLoad && (
                 <p className="w-full text-xs font-semibold" style={{ color: SERIES_COLORS[phaseTab] }}>
-                  Editing L{phaseTab + 1}
+                  Editing {sourcePhase(phaseTab + 1)}
                 </p>
               )}
               <div className="w-72">
@@ -793,7 +794,7 @@ function Editor({
               {L.kind === 'steps' && <StepsEditor key={perPhaseLoad ? phaseTab : -1} load={L} onChange={setLoad} />}
               <div className="max-w-xs self-end pb-2">
                 <p className="text-xs text-gray-600 dark:text-gray-300">
-                  <b>Actual{perPhaseLoad ? ` (L${phaseTab + 1})` : ''}:</b> {actualText(draft.rms_a, L)}
+                  <b>Actual{perPhaseLoad ? ` (${sourcePhase(phaseTab + 1)})` : ''}:</b> {actualText(draft.rms_a, L)}
                 </p>
                 {actualLow(draft.rms_a, L) < SERVER_MIN_AMPS && (
                   <p className="mt-1 text-xs text-warning-700 dark:text-warning-400">
@@ -1051,7 +1052,7 @@ function PhaseTabs({ tab, onTab }: { tab: number; onTab: (k: number) => void }) 
           className={['cursor-pointer px-3 py-0.5', tab === k ? 'text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800'].join(' ')}
           style={tab === k ? { background: SERIES_COLORS[k] } : undefined}
         >
-          L{k + 1}
+          {sourcePhase(k + 1)}
         </button>
       ))}
     </span>
@@ -1154,7 +1155,7 @@ function HarmonicsEditor({ list, freq, phase, onChange }: { list: Harmonic[]; fr
     <div className={framed ? 'rounded-lg border-2 p-2.5' : ''} style={framed ? { borderColor: SERIES_COLORS[phase] } : undefined}>
               {framed && (
                 <p className="mb-1.5 text-xs font-semibold" style={{ color: SERIES_COLORS[phase] }}>
-                  Editing L{phase + 1}
+                  Editing {sourcePhase(phase + 1)}
                 </p>
               )}
               {list.length === 0 && <p className="text-xs text-gray-500">none: a clean sine</p>}
@@ -1163,7 +1164,7 @@ function HarmonicsEditor({ list, freq, phase, onChange }: { list: Harmonic[]; fr
                   className="mb-2 w-fit cursor-help text-xs font-semibold"
                   title="Total harmonic distortion: all harmonics together against the sine, √(sum of %²). A sine is 0%; electronics often 80–120%, drives about 25–40%."
                 >
-                  THD{framed ? ` (L${phase + 1})` : ''} {thdOf(list).toFixed(0)}%
+                  THD{framed ? ` (${sourcePhase(phase + 1)})` : ''} {thdOf(list).toFixed(0)}%
                   <span className="ml-2 font-mono font-normal text-gray-500 dark:text-gray-400">
                     = √({list.map((h) => `${h.pct}²`).join(' + ')}) = √{Math.round(list.reduce((a, h) => a + h.pct * h.pct, 0))}
                   </span>

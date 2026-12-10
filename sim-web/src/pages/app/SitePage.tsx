@@ -402,7 +402,7 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
     case 'no_head': {
       // S-1: a head with its shape was off only on size: named on the chip; still no line.
       const sm = sizeMismatchOf(r.size_mismatch);
-      const size = sm ? sizeWords(r.cable_end.name, e.channels || 1, sm) : null;
+      const size = sm ? sizeWords(r.cable_end.name, e.channels || 1, sm, { score: false }) : null;
       return { status, detail: size?.short, gone: null, draw: { kind: 'edge', k: 'no_head', stub: false }, grey: false };
     }
     case 'not_connected':

@@ -1,3 +1,4 @@
+import { wirePairText } from '../../app/explain';
 import type { ReactNode } from 'react';
 import type { Expected } from '../../api/types';
 import { STATUS, StatusIcon, type Status } from '../../app/StatusChip';
@@ -47,10 +48,13 @@ const pairs = (p?: [number, number][]) => (p ?? []).map(([a, b]) => `${a}→${b}
  * What it says beside its word: the head it should find (and the channel pairs when they are not
  * the plain 1→1), or that Cannot tell is right too.
  */
-export function expectedDetail(e: Expected): string {
+export function expectedDetail(e: Expected, { byWire = false }: { byWire?: boolean } = {}): string {
   const p = e.pairs ?? [];
   const showPairs = p.length > 1 || p.some(([a, b]) => a !== b);
-  if (e.kind === 'match') return `${e.head?.name ?? '?'}${showPairs ? ` (ch ${pairs(p)})` : ''}${e.either ? ', or Cannot tell' : ''}`;
+  // The site's answer key pairs the cables' slots, which are their wires (L): "L1→L3 · L2→L1". A run's
+  // verdict pairs device channels: "ch 1→3, 2→1".
+  const shown = byWire ? wirePairText(p, p.length) : `ch ${pairs(p)}`;
+  if (e.kind === 'match') return `${e.head?.name ?? '?'}${showPairs ? ` (${shown})` : ''}${e.either ? ', or Cannot tell' : ''}`;
   if (e.kind === 'no_match' && e.either) return 'or Cannot tell';
   return '';
 }

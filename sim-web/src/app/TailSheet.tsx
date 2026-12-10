@@ -4,7 +4,7 @@ import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
-import { channelMiss, closestNoFit, explainSheet, hasSameCount, phaseCount, noDeviceWords, pairLabel, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
+import { channelMiss, closestNoFit, explainSheet, hasSameCount, phaseCount, noDeviceMeasure, noDeviceWords, pairLabel, partnerRemoval, PARTNER_REMOVED, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
 import { reasonDetail, StatusChip, type Status } from './StatusChip';
@@ -94,6 +94,8 @@ export function TailSheet({
   // A run's match against a confirmed result: drawn first (head with both tails), then two choices.
   const conflictPicture = !!d && !!run && end?.outcome === 'matched' && !!end.matched_end && (settle ? waitingInConflict(end.standing, d) : d.status === 'conflict' && d.run_id === run.id);
   const view = d ? sheetView(site, d, run, end, cableEnds, user, !!runId || settle, picked, settle) : null;
+  // The sheet's own Next (what to do about this answer): shown below, and the no-device box then says only how to measure again.
+  const hasNext = !!view && view.c.k !== 'matched' && view.c.k !== 'not_connected' && !view.gone && !conflictPicture;
 
   return (
     <div className="flex max-h-[calc(var(--app-h,100dvh)*0.85)] flex-col rounded-t-2xl border-t border-gray-200 bg-white shadow-[0_-8px_24px_rgba(16,24,40,0.14)] dark:border-gray-700 dark:bg-gray-900">
@@ -174,7 +176,8 @@ export function TailSheet({
             {d.cable_end.installed === false && (
               <div className="rounded-lg border-[1.5px] border-dashed border-gray-300 px-2.5 py-1.5 text-[13px] text-gray-700 dark:border-gray-600 dark:text-gray-200">
                 {noDeviceWords(d.cable_end.name, d.cable_end.device_left_at ? dayTime(d.cable_end.device_left_at) : null).why}
-                <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{noDeviceWords(d.cable_end.name, null).next}</div>
+                {/* With a Next or the conflict's choices below, only how to measure again: "Nothing to do" would contradict them. */}
+                <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hasNext || conflictPicture ? noDeviceMeasure(d.cable_end.name) : noDeviceWords(d.cable_end.name, null).next}</div>
                 <Link
                   to={`${base}?end=${encodeURIComponent(d.cable_end.external_id)}`}
                   className="mt-1.5 inline-block rounded-lg border-[1.5px] border-brand-500 px-2.5 py-1 text-xs font-semibold text-brand-600 dark:text-brand-400"
@@ -188,7 +191,7 @@ export function TailSheet({
                 {n}
               </p>
             ))}
-            {view.c.k !== 'matched' && view.c.k !== 'not_connected' && !view.gone && !conflictPicture && <Next text={explainSheet(view.c).next} />}
+            {hasNext && <Next text={explainSheet(view.c).next} />}
             {/* No usable reading, or a head off only on size (S-1): its owner measures again (Measure, only this
                 tail's device); others read the words only. */}
             {(view.c.k === 'no_reading' || (view.c.k === 'no_head' && !!view.c.size)) && !view.gone && d.cable_end.user?.id === user && (
@@ -479,7 +482,7 @@ function sheetView(
     const sameCount = !run || hasSameCount({ side: 'tail', phases: k }, runEnds.map((x) => x.cable_end));
     // S-1: a head with the tail's shape on every phase failed on size only: named, with the CT to check.
     const sm = sizeMismatchOf(end?.outcome === 'no_match' ? end.reason_detail?.size_mismatch : d.size_mismatch);
-    const size = sm ? sizeWords(tail, k || 1, sm) : null;
+    const size = sm ? sizeWords(tail, k || 1, sm, { score: false }) : null;
     if (size && sm) {
       const pair = (run?.result?.pairs ?? []).find((p) => p.tail.id === d.cable_end.id && p.head.name === sm.heads[0].name);
       return {
@@ -537,7 +540,7 @@ function sheetView(
               <div className="mt-1.5 text-[12px] font-semibold text-gray-800 dark:text-gray-100">
                 {tail} on {closest.head.name} <span className="font-normal text-gray-500 dark:text-gray-400">lined up as the run did</span>
               </div>
-              <Waves site={site} runId={run.id} tailId={d.cable_end.id} headId={closest.head.id} />
+              <Waves site={site} run={run} runId={run.id} tailId={d.cable_end.id} headId={closest.head.id} />
               <div className="mt-0.5 text-[11.5px] text-gray-500 dark:text-gray-400">
                 Blue = {closest.head.name} (head), orange = {tail} (tail), at one scale.{count.shape > 0 && ' A few cycles of any two loads look alike; the run compares how they rise and fall over the whole recording, and there they differ.'}
               </div>
@@ -631,7 +634,9 @@ function sheetView(
     notes.push(
       d.replaced_by.result
         ? `Its confirmed result was replaced by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}. What stands: ${who(d.replaced_by.result.user)}'s ${d.replaced_by.result.cable_end.name} ↔ ${d.replaced_by.result.matched_end?.name ?? 'not connected'}. Run mapping again to check, or ask ${who(d.replaced_by.user)}.`
-        : `Cleared in Feed Portal by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}.`,
+        : partnerRemoval(d.replaced_by.note)
+          ? `${PARTNER_REMOVED} (${who(d.replaced_by.user)}), ${shortWhen(d.replaced_by.at)}${partnerRemoval(d.replaced_by.note)!.note ? `: “${partnerRemoval(d.replaced_by.note)!.note}”` : ''}.`
+          : `Cleared in Feed Portal by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}.`,
     );
   const reason = useRun ? end.reason : d.reason;
   const heads = useRun ? (end.reason_detail?.candidates?.length ?? 0) : d.candidates.length;

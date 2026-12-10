@@ -67,7 +67,7 @@ export function MiniRow({
     : row.candidates.map((c) => ({ name: c.name }));
   // S-1: no head, but a head with its shape was off only on size.
   const sm = sizeMismatchOf(end && !settledHere ? end.reason_detail?.size_mismatch : row.size_mismatch);
-  const size = sm ? sizeWords(row.cable_end.name, phases ?? 1, sm) : null;
+  const size = sm ? sizeWords(row.cable_end.name, phases ?? 1, sm, { score: false }) : null;
   // An answer that no longer counts says only that (its tag): the group's title says why.
   const why =
     (status === 'to_confirm' && !gone) || gone

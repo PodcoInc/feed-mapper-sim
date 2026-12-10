@@ -10,7 +10,7 @@ import { endBox } from './cableEnd';
 import { chColor } from './channels';
 import { waitingInConflict, who } from './results';
 import { Explain } from './ExplainBox';
-import { explainReason, sameRunMaps } from './explain';
+import { explainReason, replaceLabel, runWires, sameRunMaps, WIRE_CH_CLASS, wireName } from './explain';
 import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
 import { GoneChip, goneKey, LINE, LineBadge, lineDash, lineOfEnd, strokeOf, type LineKey, type LineLook, type LineShape } from './lineStates';
 import { shortWhen } from '../components/ui/rules';
@@ -199,6 +199,10 @@ export function TailCard({
   const others = inWay.filter((r) => r.id !== now?.id);
   const replaceIds = [...(now && !same ? [now.id] : []), ...others.map((r) => r.id)];
   const headName = (hid: string) => cands.find((c) => c.cable_end.id === hid)?.cable_end.name ?? hid;
+  // Each channel's wire (L) as this run recorded them, for setting the phases: the person picks knowing
+  // the wires. Not as a pick made for them: nothing is set until they tap.
+  const runW = run ? runWires(run.result?.pairs ?? []) : null;
+  const pickW = { h: pick ? runW?.get(pick) : undefined, t: runW?.get(id) };
   const confirm = () => void try_(id, () => api.confirm(site, id, { run_id: runId }));
   const decide = () =>
     void try_(id, () => api.decide(site, id, { run_id: runId, matched_end_id: pick!, ...(pairs && channelsUnclear ? { channel_pairs: pairs } : {}), note }));
@@ -409,14 +413,20 @@ export function TailCard({
             )}
           </div>
           {/* Only the phases set: a line appears as each is picked. */}
-          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={setSoFar} amps={amps} dashed={false} editable={false} onChange={setPairs} />
+          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={setSoFar} amps={amps} dashed={false} editable={false} onChange={setPairs} wires={pickW} />
           {runCaption}
-          <PhasePicker pairs={pairs} tails={tail?.channels.map((c) => c.channel) ?? []} onChange={setPairs} />
+          <PhasePicker
+            pairs={pairs}
+            tails={tail?.channels.map((c) => c.channel) ?? []}
+            onChange={setPairs}
+            phases={head.ce?.phases ?? tail?.phases ?? pairs.length}
+            wireOf={(side, ch) => pickW[side]?.get(ch) ?? (side === 'h' ? head.ce : tail)?.channels.find((c) => c.channel === ch)?.phase ?? null}
+          />
           {run && <PickEvidence site={site} run={run} tailId={id} headId={pick} setPairs={setSoFar.length ? setSoFar : null} cableEnds={cableEnds} />}
         </>
       ) : decidable && !settled && pick && run ? (
         <>
-          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={drawn} amps={amps} dashed line={drawn ? line : undefined} editable={false} onChange={setPairs} />
+          <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={drawn} amps={amps} dashed line={drawn ? line : undefined} editable={false} onChange={setPairs} wires={pickW} />
           {runCaption}
           {/* In the sheet, its own blocks show every candidate and mark the one picked. */}
           {!sheet && <PickEvidence site={site} run={run} tailId={id} headId={pick} cableEnds={cableEnds} />}
@@ -519,7 +529,10 @@ export function TailCard({
                 </Button>
               )}
               <Button className="flex-1" loading={busy === id} disabled={!note || (decidable && !pick) || !allSet} onClick={replace}>
-                ✓ Replace with this
+                {replaceLabel(newHead ? (e.matched_end?.id === newHead ? e.matched_end.name : headName(newHead)) : null, [
+                  ...(now && !same ? [now.matched_end?.name ?? null] : []),
+                  ...others.map((r) => `${r.cable_end.name} ↔ ${r.matched_end?.name ?? 'not connected'}`),
+                ])}
               </Button>
             </>
           ) : e.outcome === 'matched' ? (
@@ -558,14 +571,39 @@ function setPair(pairs: number[][], h: number, t: number): number[][] {
 }
 
 /** A row per head channel with a button per tail channel: tap the one it goes to (none is set at first). */
-function PhasePicker({ pairs, tails: given, onChange }: { pairs: number[][]; tails: number[]; onChange: (p: number[][]) => void }) {
+function PhasePicker({
+  pairs,
+  tails: given,
+  onChange,
+  wireOf,
+  phases,
+}: {
+  pairs: number[][];
+  tails: number[];
+  onChange: (p: number[][]) => void;
+  /** Each channel's wire (L), shown beside it so the person picks knowing the wires; none: the channel alone. */
+  wireOf?: (side: 'h' | 't', ch: number) => number | null;
+  phases?: number;
+}) {
   const tails = [...given].sort((a, b) => a - b);
+  // "L1 ch2", the L in its colour; no wire recorded: "ch2" (never worked out by order).
+  const name = (side: 'h' | 't', ch: number) => {
+    const w = wireOf?.(side, ch);
+    return w ? (
+      <span className="inline-flex items-baseline gap-1">
+        <b style={{ color: chColor(w) }}>{wireName(w, phases ?? 3)}</b>
+        <span className={`text-[10px] font-normal ${WIRE_CH_CLASS}`}>ch{ch}</span>
+      </span>
+    ) : (
+      <>ch{ch}</>
+    );
+  };
   return (
     <div className="mt-1 space-y-1.5">
       {pairs.map(([h, cur]) => (
         <div key={h} className="flex items-center gap-1.5 text-xs">
-          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: chColor(h) }} />
-          <span className="w-[74px] shrink-0 font-mono whitespace-nowrap">head ch{h} →</span>
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: chColor(wireOf?.('h', h) ?? h) }} />
+          <span className="shrink-0 font-mono whitespace-nowrap">head {name('h', h)} →</span>
           {tails.map((t) => {
             const on = t === cur;
             return (
@@ -574,9 +612,9 @@ function PhasePicker({ pairs, tails: given, onChange }: { pairs: number[][]; tai
                 type="button"
                 onClick={() => onChange(setPair(pairs, h, t))}
                 className={['min-h-9 flex-1 cursor-pointer rounded-lg border-[1.5px] font-mono', on ? 'font-bold' : 'border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-300'].join(' ')}
-                style={on ? { borderColor: chColor(h), background: `color-mix(in srgb, ${chColor(h)} 20%, transparent)` } : undefined}
+                style={on ? { borderColor: chColor(wireOf?.('h', h) ?? h), background: `color-mix(in srgb, ${chColor(wireOf?.('h', h) ?? h)} 20%, transparent)` } : undefined}
               >
-                ch{t}
+                {name('t', t)}
               </button>
             );
           })}
@@ -698,6 +736,7 @@ export function Wiring({
   flags = [],
   line,
   gone = false,
+  wires,
 }: {
   head?: CableEnd;
   headName: string | null;
@@ -717,6 +756,11 @@ export function Wiring({
   line?: LineLook;
   /** No longer counts: head and tail drawn as grey cards. */
   gone?: boolean;
+  /**
+   * Each channel's wire (L) as the run recorded them (h: the head's, t: the tail's), for settling a
+   * run's answer; else the cable ends' own channels say it. None recorded: by channel, as before.
+   */
+  wires?: { h?: Map<number, number>; t?: Map<number, number> } | null;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // The devices' live state and who is looking, from the site the page is in: the same second line
@@ -757,6 +801,11 @@ export function Wiring({
   // A channel's row: its name and current, and its port on the card's edge facing the other card
   // (a ring in its colour, filled when a line is drawn to it), as on the Map's cards.
   const linked = (side: 'h' | 't', ch: number) => !!pairs?.some(([h, t]) => (side === 'h' ? h : t) === ch);
+  // A channel's wire (L): as the run recorded it, else as its cable end says; none: by channel.
+  const wireOf = (side: 'h' | 't', ch: number) =>
+    wires?.[side]?.get(ch) ?? (side === 'h' ? head : tail)?.channels.find((c) => c.channel === ch)?.phase ?? null;
+  const phases = head?.phases ?? tail?.phases ?? headChs.length;
+  const colorOf = (side: 'h' | 't', ch: number) => chColor(wireOf(side, ch) ?? ch);
   const row = (side: 'h' | 't', ch: number, a: number | undefined, onClick?: () => void, on = false) => (
     <div
       key={ch}
@@ -772,11 +821,19 @@ export function Wiring({
         data-ch={`${side}${ch}`}
         className="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-[2.5px] bg-white dark:bg-gray-900"
         // Centred on the card's edge: out past its border (1.5px).
-        style={{ borderColor: chColor(ch), [side === 'h' ? 'right' : 'left']: 'calc(-1.5px - 6px)', ...(linked(side, ch) ? { background: chColor(ch) } : {}) }}
+        style={{ borderColor: colorOf(side, ch), [side === 'h' ? 'right' : 'left']: 'calc(-1.5px - 6px)', ...(linked(side, ch) ? { background: colorOf(side, ch) } : {}) }}
       />
-      <span className="font-semibold" style={{ color: chColor(ch) }}>
-        ch{ch}
-      </span>
+      {/* Its wire first (as the Map's cards), the device channel small after it; no wire: the channel. */}
+      {wireOf(side, ch) ? (
+        <span className="inline-flex items-baseline gap-1">
+          <b style={{ color: colorOf(side, ch) }}>{wireName(wireOf(side, ch)!, phases)}</b>
+          <span className={`text-[10px] ${WIRE_CH_CLASS}`}>ch{ch}</span>
+        </span>
+      ) : (
+        <span className="font-semibold" style={{ color: chColor(ch) }}>
+          ch{ch}
+        </span>
+      )}
       {a !== undefined && <span className="ml-auto text-gray-500 dark:text-gray-400">{a.toFixed(1)} A</span>}
     </div>
   );
@@ -809,7 +866,7 @@ export function Wiring({
                   <path
                     d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`}
                     fill="none"
-                    stroke={line ? strokeOf(line.key, h, line.phases) : chColor(h)}
+                    stroke={line ? strokeOf(line.key, wireOf('h', h) ?? h, line.phases) : colorOf('h', h)}
                     strokeWidth={2.5}
                     strokeDasharray={line ? lineDash(line.shape) : dashed ? '5 4' : undefined}
                   />

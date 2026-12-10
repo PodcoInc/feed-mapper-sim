@@ -1,3 +1,4 @@
+import { WirePairLabel } from './WireLabel';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { appApi, type ChannelPair, type EndResult, type PriorResult, type ResultDetail, type RunView } from '../api/app';
@@ -75,7 +76,7 @@ export function ConflictView({
         <div className="mb-0.5 text-[12px] font-semibold text-gray-800 dark:text-gray-100">
           {tail} on {head.name}, this run
         </div>
-        <Waves site={site} runId={run.id} tailId={d.cable_end.id} headId={head.id} />
+        <Waves site={site} run={run} runId={run.id} tailId={d.cable_end.id} headId={head.id} />
         <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">Blue = head, orange = tail, lined up as the run did.</p>
       </div>
       <p className="text-[12.5px] text-gray-700 dark:text-gray-200">If the run says {head.name} again, they may be on the same feeder: check on site.</p>
@@ -168,8 +169,7 @@ function Side({ title, run, map, tone, fallback }: { title: string; run: RunView
             return (
               <div key={`${p.head.channel}-${p.tail.channel}`} className="text-[11px]">
                 <div className="flex items-center gap-1">
-                  <span className="inline-block size-2 rounded-full" style={{ background: chColor(p.head.channel) }} />
-                  ch{p.head.channel}→ch{p.tail.channel}
+                  <WirePairLabel h={{ ch: p.head.channel, wire: p.head.phase }} t={{ ch: p.tail.channel, wire: p.tail.phase }} phases={rows.length} />
                   <span className={['ml-auto', why ? 'text-error-700 dark:text-error-400' : 'text-success-700 dark:text-success-400'].join(' ')}>{why ? '✕' : '✓'}</span>
                 </div>
                 <div className="mt-0.5 h-1.5 rounded-full bg-blue-600" style={{ width: `${(p.rms_head / top) * 100}%` }} />

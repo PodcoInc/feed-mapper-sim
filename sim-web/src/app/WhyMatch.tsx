@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type Candidate, type ChannelPair, type Overlay, type RunView, type Wave } from '../api/app';
-import { chColor } from './channels';
-import { phaseWhy, readingWhy } from './explain';
+import { phaseWhy, readingWhy, runWires } from './explain';
+import { WirePairLabel } from './WireLabel';
 
 const NO_READING = ['no_current', 'clipped', 'capture_missing'];
 const HEAD = '#2563eb';
@@ -24,7 +24,7 @@ export function WhyMatch({ site, run, tailId, headId, map, cableEnds }: { site: 
         <PhaseBars run={run} map={map} />
       </Block>
       <Block n="②" title="Waveforms on top of each other" note="Blue = head, orange = tail, lined up as the run did; amps as recorded (not resized).">
-        <Waves site={site} runId={run.id} tailId={tailId} headId={headId} />
+        <Waves site={site} run={run} runId={run.id} tailId={tailId} headId={headId} />
       </Block>
       <Block n="③" title="Compared with the other heads">
         <Others run={run} tailId={tailId} headId={headId} cableEnds={cableEnds} />
@@ -70,7 +70,23 @@ export function SameScale({ children }: { children: React.ReactNode }) {
 }
 
 /** ②: one small chart per channel pair, from the server's overlay; "no longer kept" on 410. `shared`: at the SameScale around it. */
-export function Waves({ site, runId, tailId, headId, shared = false }: { site: string; runId: string; tailId: string; headId: string; shared?: boolean }) {
+export function Waves({
+  site,
+  runId,
+  tailId,
+  headId,
+  shared = false,
+  run,
+}: {
+  site: string;
+  runId: string;
+  tailId: string;
+  headId: string;
+  shared?: boolean;
+  /** The run: each channel's wire (L) as it recorded them, for the labels (the overlay has none). */
+  run?: RunView | null;
+}) {
+  const wires = useMemo(() => (run ? runWires(run.result?.pairs ?? []) : null), [run]);
   const scale = useContext(ScaleCtx);
   const { user = '' } = useParams();
   const api = useMemo(() => appApi(user), [user]);
@@ -99,8 +115,11 @@ export function Waves({ site, runId, tailId, headId, shared = false }: { site: s
       {ov.channels.map((c) => (
         <div key={`${c.head.channel}-${c.tail.channel}`}>
           <div className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300">
-            <span className="inline-block size-2 rounded-full" style={{ background: chColor(c.head.channel) }} />
-            ch{c.head.channel} → ch{c.tail.channel}
+            <WirePairLabel
+              h={{ ch: c.head.channel, wire: wires?.get(headId)?.get(c.head.channel) }}
+              t={{ ch: c.tail.channel, wire: wires?.get(tailId)?.get(c.tail.channel) }}
+              phases={ov.channels.length}
+            />
           </div>
           <Chart from={ov.from_ms} to={ov.to_ms} waves={[c.head_wave, c.tail_wave]} amp={shared && scale?.amp ? scale.amp : undefined} />
         </div>
@@ -220,11 +239,8 @@ export function PhaseBars({ run, map }: { run: RunView; map: ChannelPair[] }) {
         {rows.map((p) => {
           const why = phaseWhy(p, { head: read(p.head.device_id, p.head.channel), tail: read(p.tail.device_id, p.tail.channel) }, ratioMax);
           return (
-            <div key={`${p.head.channel}-${p.tail.channel}`} className="grid grid-cols-[4.5rem_1fr_auto] items-center gap-2 text-[12px]">
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-block size-2 rounded-full" style={{ background: chColor(p.head.channel) }} />
-                ch{p.head.channel}→ch{p.tail.channel}
-              </span>
+            <div key={`${p.head.channel}-${p.tail.channel}`} className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-[12px]">
+              <WirePairLabel h={{ ch: p.head.channel, wire: p.head.phase }} t={{ ch: p.tail.channel, wire: p.tail.phase }} phases={rows.length} />
               <div className="space-y-0.5">
                 <Bar frac={p.rms_head / top} color={HEAD} label={`head ${p.rms_head.toFixed(1)} A`} />
                 <Bar frac={p.rms_tail / top} color={TAIL} label={`tail ${p.rms_tail.toFixed(1)} A`} />
@@ -291,7 +307,7 @@ export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: stri
                 On {c.cable_end.name}
                 {mark(c.cable_end.id)}
               </div>
-              <Waves site={site} runId={run.id} tailId={tailId} headId={c.cable_end.id} />
+              <Waves site={site} run={run} runId={run.id} tailId={tailId} headId={c.cable_end.id} />
             </div>
           ))}
         </div>
@@ -340,7 +356,7 @@ export function WhyPhases({ site, run, tailId, cand, first, waves = true }: { si
               : 'Blue = head, orange = tail, lined up as the run did. A guess only: set the phases from the phase marks.'
           }
         >
-          <Waves site={site} runId={run.id} tailId={tailId} headId={cand.cable_end.id} />
+          <Waves site={site} run={run} runId={run.id} tailId={tailId} headId={cand.cable_end.id} />
         </Block>
       )}
     </div>
@@ -375,7 +391,7 @@ export function WhyCandidates({ site, run, tailId, cands }: { site: string; run:
             {shown.map(({ c }) => (
               <div key={c.cable_end.id}>
                 <div className="mb-0.5 text-[12px] font-semibold text-gray-800 dark:text-gray-100">On {c.cable_end.name}</div>
-                <Waves site={site} runId={run.id} tailId={tailId} headId={c.cable_end.id} shared />
+                <Waves site={site} run={run} runId={run.id} tailId={tailId} headId={c.cable_end.id} shared />
               </div>
             ))}
           </div>
@@ -414,6 +430,8 @@ export function PickEvidence({
   const head = ce(headId);
   const tail = ce(tailId);
   const read = (dev: string | undefined, ch: number) => readings.find((r) => r.device_id === dev && r.channel === ch);
+  // Each channel's wire (L) as the run recorded them: the labels of a phase order set by hand.
+  const wires = runWires(run.result?.pairs ?? []);
   if (setPairs && head && tail) {
     const rows = setPairs.map(([h, t]) => ({ h, t, ha: read(head.device_id, h), ta: read(tail.device_id, t) }));
     const top = Math.max(1e-9, ...rows.flatMap((r) => [r.ha?.rms_a ?? 0, r.ta?.rms_a ?? 0]));
@@ -422,11 +440,8 @@ export function PickEvidence({
         <Block n="①" title="Your phase order: each pair's current" note="At the run, not now (RMS over the recording). The order is yours: the run did not measure it.">
           <div className="space-y-1.5">
             {rows.map((r) => (
-              <div key={`${r.h}-${r.t}`} className="grid grid-cols-[4.5rem_1fr] items-center gap-2 text-[12px]">
-                <span className="inline-flex items-center gap-1">
-                  <span className="inline-block size-2 rounded-full" style={{ background: chColor(r.h) }} />
-                  ch{r.h}→ch{r.t}
-                </span>
+              <div key={`${r.h}-${r.t}`} className="grid grid-cols-[auto_1fr] items-center gap-2 text-[12px]">
+                <WirePairLabel h={{ ch: r.h, wire: wires?.get(headId)?.get(r.h) }} t={{ ch: r.t, wire: wires?.get(tailId)?.get(r.t) }} phases={rows.length} />
                 <div className="space-y-0.5">
                   <Bar frac={(r.ha?.rms_a ?? 0) / top} color={HEAD} label={r.ha ? `head ${r.ha.rms_a.toFixed(1)} A` : 'head —'} />
                   <Bar frac={(r.ta?.rms_a ?? 0) / top} color={TAIL} label={r.ta ? `tail ${r.ta.rms_a.toFixed(1)} A` : 'tail —'} />
@@ -436,7 +451,7 @@ export function PickEvidence({
           </div>
         </Block>
         <Block n="②" title="The run's best guess of which phase is which" note="Blue = head, orange = tail, in the run's order, which may not be yours.">
-          <Waves site={site} runId={run.id} tailId={tailId} headId={headId} />
+          <Waves site={site} run={run} runId={run.id} tailId={tailId} headId={headId} />
         </Block>
       </div>
     );
@@ -447,7 +462,7 @@ export function PickEvidence({
         <PhaseBars run={run} map={pair.channel_map} />
       </Block>
       <Block n="②" title={`This tail on ${pair.head.name}`} note="Blue = head, orange = tail, lined up as the run did.">
-        <Waves site={site} runId={run.id} tailId={tailId} headId={headId} />
+        <Waves site={site} run={run} runId={run.id} tailId={tailId} headId={headId} />
       </Block>
     </div>
   );

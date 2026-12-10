@@ -247,13 +247,67 @@ export function sameRunMaps(
   return wireKey(chans(a)) === wireKey(chans(b));
 }
 
-/** "L1→L2, L2→L3": wire pairs in words, by the head's wire ("L→L" on a 1-phase cable). */
+/**
+ * Each end's wire (L) by channel, as a run recorded it on its channel pairs: endId → channel → L.
+ * Null when the run recorded no phase at all (an older run: its pictures stay by channel). A channel
+ * with no recorded phase is left out: never worked out by channel order.
+ */
+export function runWires(
+  pairs: { head: { id: string }; tail: { id: string }; channel_map: { head: { channel: number; phase?: number | null }; tail: { channel: number; phase?: number | null } }[] }[],
+): Map<string, Map<number, number>> | null {
+  const out = new Map<string, Map<number, number>>();
+  let any = false;
+  const put = (end: string, ch: number, phase: number | null | undefined) => {
+    if (!phase) return;
+    any = true;
+    if (!out.has(end)) out.set(end, new Map());
+    out.get(end)!.set(ch, phase);
+  };
+  for (const p of pairs)
+    for (const c of p.channel_map) {
+      put(p.head.id, c.head.channel, c.head.phase);
+      put(p.tail.id, c.tail.channel, c.tail.phase);
+    }
+  return any ? out : null;
+}
+
+/**
+ * A result cleared because the partner system removed its cable end: the rest of the note (null: none).
+ * Null for any other clear. Told only by the note the server writes on a removal ("cable end removed",
+ * or "cable end removed: <note>"); no field says it otherwise. Its "by" is the partner key's client
+ * name (or X-Operator), not a person in Feed Portal.
+ */
+export function partnerRemoval(note: string | null | undefined): { note: string | null } | null {
+  const m = note ? /^cable end removed(?::\s*([\s\S]*))?$/.exec(note) : null;
+  return m ? { note: m[1]?.trim() || null } : null;
+}
+
+/** The words for a removal by the partner system. */
+export const PARTNER_REMOVED = 'Cable end removed in the partner system';
+
+/**
+ * A signal source's (the building's) phase in the simulator: A, B, C. Not L: L1–L3 are a cable's own
+ * wires, so "L1 ← #2 B" reads as cable wire L1 on the source's phase B, and a rotation shows.
+ */
+export function sourcePhase(conductor: number | null | undefined): string {
+  const n = conductor || 1;
+  return 'ABC'[n - 1] ?? String(n);
+}
+
+/**
+ * The device channel beside a wire tag ("L1 ch2"), and channel names where colours are the wires':
+ * uncoloured, a light grey that still reads (at least 4.5:1 on the cards), below the L colours and the
+ * numbers. One class for the app, the portal and the simulator.
+ */
+export const WIRE_CH_CLASS = 'text-gray-600 dark:text-gray-300';
+
+/** "L1→L2 · L2→L3": wire pairs in words, by the head's wire ("L→L" on a 1-phase cable). */
 export function wirePairText(pairs: number[][], phases?: number | null): string {
   const n = phases ?? pairs.length;
   return [...pairs]
     .sort((x, y) => x[0] - y[0])
     .map(([h, t]) => `${wireName(h, n)}→${wireName(t, n)}`)
-    .join(', ');
+    .join(' · ');
 }
 
 /**
@@ -403,7 +457,11 @@ export function timesApart(ratio: number): string {
 const amp = (a: number) => `${a < 10 ? a.toFixed(2) : a.toFixed(1)} A`;
 const apart = (r: number) => (r >= 1 ? r : 1 / r);
 
-export function sizeWords(tail: string, phases: number, m: SizeMismatch): SizeWords | null {
+/**
+ * `score`: the engine's r in brackets after "rises and falls just like" (the portal's). The app says it
+ * without engine numbers (QA-50 #4).
+ */
+export function sizeWords(tail: string, phases: number, m: SizeMismatch, { score = true }: { score?: boolean } = {}): SizeWords | null {
   const heads = m.heads.filter((h) => h.channels.length);
   if (!heads.length) return null;
   const first = heads[0];
@@ -420,7 +478,7 @@ export function sizeWords(tail: string, phases: number, m: SizeMismatch): SizeWo
   const chs = phases > 1 && first.channels.length < phases ? first.channels.map((c) => `ch${c.tail_ch}`) : [];
   const chText = chs.length ? `${list(chs)} ` : '';
   const c = first.channels.reduce((a, b) => (apart(b.ratio) > apart(a.ratio) ? b : a));
-  const r = typeof first.score === 'number' ? ` (r ${first.score.toFixed(3)})` : '';
+  const r = score && typeof first.score === 'number' ? ` (r ${first.score.toFixed(3)})` : '';
   const max = `${m.ratioMax}×`;
   const short = `${orNames} ${soft ? 'similar' : 'same'} shape, ${chText}${times}× the current${soft ? ': check the CT' : ''}`;
   let headline: string;
@@ -556,6 +614,27 @@ export function noDeviceWords(name: string, at: string | null): { short: string;
     why: `No device on it now: its device was taken off${at ? ` (${at})` : ''}. The result stays: it is the cable's, not the device's.`,
     next: `Nothing to do. To check it again, install a device on ${name} and measure.`,
   };
+}
+
+/**
+ * The no-device box's line under a sheet that has its own Next: only how to measure again (not
+ * "Nothing to do", which the Next below would contradict; QA-50 #10).
+ */
+export function noDeviceMeasure(name: string): string {
+  return `To measure it again, install a device on ${name}.`;
+}
+
+/**
+ * The button that settles a run's answer over what stands: what it sets and what it replaces (QA-50
+ * #10), e.g. "✓ Not connected · replaces H-05", "✓ Confirm H-07 · replaces H-12". `head`: the head it
+ * sets (null: not connected); `replaced`: what each replaced result says (a head, or null: not
+ * connected), several counted.
+ */
+export function replaceLabel(head: string | null, replaced: (string | null)[]): string {
+  const set = head ? `Confirm ${head}` : 'Not connected';
+  if (!replaced.length) return `✓ ${set}`;
+  const what = replaced.length === 1 ? (replaced[0] ?? 'Not connected') : `${replaced.length} results`;
+  return `✓ ${set} · replaces ${what}`;
 }
 
 /** The short words for an end with no device now: "result kept" only when it has a result to keep. */
