@@ -48,7 +48,7 @@ type Load struct {
 // devices that read it, not here.
 type Source struct {
 	Name string `json:"name"`
-	// Phases: 1, or 3 for a three-phase line: conductors L1–L3 at PhaseDeg,
+	// Phases: 1, or 3 for a three-phase line: conductors A–C at PhaseDeg,
 	// +120° and +240°, with one load.
 	Phases    int        `json:"phases"`
 	FreqHz    float64    `json:"freq_hz"`
@@ -61,11 +61,11 @@ type Source struct {
 	// carry different loads); 0: the phases share one load exactly.
 	ImbalancePct float64 `json:"imbalance_pct,omitempty"`
 	// PhaseHarmonics: on a three-phase source, each phase's own harmonics
-	// (L1, L2, L3), for a feeder whose phases carry different single-phase
+	// (A, B, C), for a feeder whose phases carry different single-phase
 	// loads; nil: Harmonics on every phase.
 	PhaseHarmonics [][]Harmonic `json:"phase_harmonics,omitempty"`
-	// PhaseLoads: on a three-phase source, each phase's own load (L1, L2,
-	// L3), each with its own levels and moments; nil: Load on every phase,
+	// PhaseLoads: on a three-phase source, each phase's own load (A, B,
+	// C), each with its own levels and moments; nil: Load on every phase,
 	// with ImbalancePct. With them, ImbalancePct does nothing.
 	PhaseLoads []Load `json:"phase_loads,omitempty"`
 
@@ -154,7 +154,7 @@ func (s *Source) Validate() error {
 	if s.PhaseHarmonics != nil {
 		switch {
 		case s.Phases != 3 || len(s.PhaseHarmonics) != 3:
-			problems = append(problems, "phase_harmonics: three lists (L1, L2, L3), on a three-phase source only")
+			problems = append(problems, "phase_harmonics: three lists (A, B, C), on a three-phase source only")
 		case bad(s.PhaseHarmonics[0]) || bad(s.PhaseHarmonics[1]) || bad(s.PhaseHarmonics[2]):
 			problems = append(problems, "phase_harmonics: order 2–25, pct 0–100")
 		}
@@ -162,7 +162,7 @@ func (s *Source) Validate() error {
 	problems = append(problems, s.Load.problems("load")...)
 	if s.PhaseLoads != nil {
 		if s.Phases != 3 || len(s.PhaseLoads) != 3 {
-			problems = append(problems, "phase_loads: three loads (L1, L2, L3), on a three-phase source only")
+			problems = append(problems, "phase_loads: three loads (A, B, C), on a three-phase source only")
 		} else {
 			for i := range s.PhaseLoads {
 				problems = append(problems, s.PhaseLoads[i].problems(fmt.Sprintf("phase_loads[%d]", i))...)

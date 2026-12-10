@@ -577,7 +577,7 @@ func (s *Server) readings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"from_us": from, "step_ms": step, "channels": ch})
 }
 
-// sourcesTrend: every source's RMS (L1, shown with its own seed) every ?step_ms=
+// sourcesTrend: every source's RMS (A, shown with its own seed) every ?step_ms=
 // (default 125, at least 20) over ?ms= (default 10000, at most 60000) up to
 // now, or from ?from= (µs since the epoch): the moving curves of the list.
 func (s *Server) sourcesTrend(c *gin.Context) {

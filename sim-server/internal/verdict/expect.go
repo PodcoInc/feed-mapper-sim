@@ -386,7 +386,7 @@ func sortPairs(p [][2]int) {
 	})
 }
 
-// joinWhy puts the channels' reasons together: "both on P #1 L1, P #1 L2"
+// joinWhy puts the channels' reasons together: "both on P #1 A, P #1 B"
 // rather than the first alone.
 func joinWhy(list []one) string {
 	var names, other []string

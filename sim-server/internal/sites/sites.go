@@ -540,7 +540,7 @@ type Line struct {
 	// Key names the line: SITE/instance/conductor. Two slots with the same
 	// key are the two ends of one cable.
 	Key string `json:"key"`
-	// Name: "Feeder A #1", with " L2" on a three-phase instance.
+	// Name: "Feeder A #1", with " B" on a three-phase instance (its conductor: A, B, C).
 	Name string `json:"name"`
 	On   bool   `json:"on"`
 	// Source: the current (the source's parameters, with the instance's seed
@@ -595,19 +595,19 @@ func (s *Store) line(site string, in Instance, conductor int) *Line {
 	}
 	name := in.Label()
 	if src.Phases > 1 {
-		name += fmt.Sprintf(" L%d", max(conductor, 1))
+		name += " " + string(rune('A'+max(conductor, 1)-1))
 	}
 	return &Line{Key: fmt.Sprintf("%s/%s/%d", site, in.ID, max(conductor, 1)), Name: name, On: in.IsOn(), Source: cur}
 }
 
 // InstanceTrend is an instance's current over a stretch: its RMS every step,
-// one list per conductor (L1–L3 of a three-phase one).
+// one list per conductor (A–C of a three-phase one).
 type InstanceTrend struct {
 	ID  string      `json:"id"`
 	On  bool        `json:"on"`
 	Rms [][]float64 `json:"rms"`
 	// StepShift: on a steps load, how many twentieths of its period the
-	// instance's seed shifts its steps by (L1's).
+	// instance's seed shifts its steps by (A's).
 	StepShift int `json:"step_shift,omitempty"`
 	// Twins: the other instances a run cannot tell it from (their L1s alike,
 	// within the server's slide).

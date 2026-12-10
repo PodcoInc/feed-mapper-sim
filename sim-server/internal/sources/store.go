@@ -290,12 +290,12 @@ func MakePreview(src *Source, seed int64, fromUs int64, ms, waveMs int) Preview 
 
 func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
 
-// Trend is a source's current over time: RMS amps of L1 of an instance with
+// Trend is a source's current over time: RMS amps of A of an instance with
 // Seed (taken from the name, so sources alike still draw apart) every stepMs.
 type Trend struct {
 	Name string `json:"name"`
 	Seed int64  `json:"seed"`
-	// Rms: one list per conductor (L1–L3 on a three-phase source).
+	// Rms: one list per conductor (A–C on a three-phase source).
 	Rms [][]float64 `json:"rms"`
 }
 

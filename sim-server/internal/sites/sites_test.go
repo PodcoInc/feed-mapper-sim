@@ -125,7 +125,7 @@ func TestLines(t *testing.T) {
 		t.Fatalf("T L1: %+v %+v %v", sl, l, ok)
 	}
 	_, l2, _ := s.At("S", "H", 2)
-	if l2.Name != "P #1 L2" || l2.Source.PhaseDeg != 120 {
+	if l2.Name != "P #1 B" || l2.Source.PhaseDeg != 120 {
 		t.Fatalf("H L2: %+v", l2)
 	}
 	if _, _, ok := s.At("S", "T", 3); ok {
