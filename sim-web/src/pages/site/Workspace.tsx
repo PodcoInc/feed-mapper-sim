@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { phasesWord, sourcePhase, WIRE_CH_CLASS, wireName } from '../../app/explain';
 import { useSearchParams } from 'react-router-dom';
 import { errorText, sim } from '../../api/client';
@@ -41,12 +41,31 @@ let DV = 16; // a terminal's device line (the device installed on it, as the app
 let K = 1;
 /** Compact: each block no taller than K of its normal height, so stored places fit both ways. */
 function setDense(on: boolean) {
-  [TH, SH, SG, IH, CH, DV, K] = on ? [22, 18, 2, 24, 18, 13, 0.72] : [32, 26, 4, 34, 26, 16, 1];
+  [TH, SH, SG, IH, CH, DV, K, GL] = on ? [22, 18, 2, 24, 18, 13, 0.72, 12] : [32, 26, 4, 34, 26, 16, 1, 14];
 }
+/** A group header's line height on a multi-phase card (the line its slots are wired to). */
+let GL = 14;
+/** Characters a header line holds before it wraps to a second (the card is TW wide, 11px text). */
+const GROUP_CHARS = 26;
+/** Each instance's label (as the headers show it), for how tall a header is: set as the page draws. */
+let groupLabels = new Map<string, string>();
+/**
+ * On a multi-phase card, slot k starts a group when it is wired and the slot above is on another
+ * line: one header names the line ("← ● Feeder-3P-2 #6") over its slots. Its height, with the gap
+ * after it (0: no header). A long name wraps to two lines rather than being cut.
+ */
+const groupH = (t: Terminal, k: number): number => {
+  const s = t.slots[k];
+  if (t.slots.length < 2 || !s?.instance || (k > 0 && t.slots[k - 1].instance === s.instance)) return 0;
+  const lines = (groupLabels.get(s.instance)?.length ?? 0) + 4 > GROUP_CHARS ? 2 : 1;
+  return lines * GL + SG;
+};
+/** The headers above slot k (with k's own). */
+const groupsTo = (t: Terminal, k: number) => t.slots.slice(0, k + 1).reduce((a, _, j) => a + groupH(t, j), 0);
 const COLORS = ['#465fff', '#f79009', '#12b76a', '#ee46bc', '#06aed4', '#a48afb', '#f04438', '#84cc16', '#eab308', '#14b8a6'];
 
-const termH = (t: Terminal) => TH + DV + 8 + t.channels * (SH + SG);
-const slotY = (t: Terminal, k: number) => t.y + TH + DV + 6 + k * (SH + SG) + SH / 2;
+const termH = (t: Terminal) => TH + DV + 8 + t.channels * (SH + SG) + groupsTo(t, t.slots.length - 1);
+const slotY = (t: Terminal, k: number) => t.y + TH + DV + 6 + k * (SH + SG) + groupsTo(t, k) + SH / 2;
 const instH = (phases: number) => IH + (phases > 1 ? 3 * CH + 4 : 0);
 /** How far down an instance a plug is: a three-phase one's phase row, or the header. */
 const plugDY = (phases: number, conductor: number | null) => (conductor && phases > 1 ? IH + (conductor - 1) * CH + CH / 2 : IH / 2);
@@ -146,7 +165,7 @@ function lineUp(ws: WS, phasesOf: (i: Instance) => number): WS {
         if (ys.has(t.id)) continue;
         const kk = t.slots.findIndex((s) => s.instance === id);
         const tdy = plugDY(n, n > 1 ? (t.slots[kk].conductor ?? 1) : null);
-        const ty = Math.max(TOP, tailFloor, iy + tdy - (TH + 6 + kk * (SH + SG) + SH / 2));
+        const ty = Math.max(TOP, tailFloor, iy + tdy - (TH + 6 + kk * (SH + SG) + groupsTo(t, kk) + SH / 2));
         ys.set(t.id, ty);
         bottom = Math.max(bottom, ty + termH(t));
         tailFloor = ty + termH(t) + 12;
@@ -282,6 +301,7 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     }
   });
   setDense(compact);
+  groupLabels = new Map(raw.instances.map((i) => [i.id, label(i)]));
   // Stacked in each lane: a block's height needs its source's phases.
   const phasesOf = useCallback((i: Instance) => sources.find((x) => x.name === i.source)?.phases ?? 1, [sources]);
   const ws = useMemo(() => place(raw, cw, phasesOf), [raw, cw, compact, phasesOf]);
@@ -1561,9 +1581,26 @@ function TerminalNode({
         {t.slots.map((s, k) => {
           const i = s.instance ? inst(s.instance) : undefined;
           const adj = (s.scale && s.scale !== 1 ? ` ×${s.scale}` : '') + (s.invert ? ' ⇅' : '');
+          // A multi-phase card: the line's name once, in a header over its slots; each slot its wire
+          // and the line's phase only ("L1 ← A"), so no name is cut.
+          const grouped = t.slots.length > 1;
+          const hdr = grouped && i ? groupH(t, k) : 0;
+          const full = i ? `${label(i)}${phases(i) > 1 ? ` ${sourcePhase(s.conductor)}` : ''}` : '';
           return (
+            <Fragment key={k}>
+            {hdr > 0 && i && (
+              // Not a drop target (no data-slot): a line is dropped on a slot.
+              <div
+                className="flex items-start gap-1 overflow-hidden px-1 text-[11px] font-semibold break-words text-gray-800 dark:text-gray-100"
+                style={{ height: hdr - SG, lineHeight: `${GL}px` }}
+                title={label(i)}
+              >
+                <span className={`shrink-0 ${WIRE_CH_CLASS}`}>←</span>
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: i.color, marginTop: (GL - 8) / 2 }} />
+                <span className="min-w-0">{label(i)}</span>
+              </div>
+            )}
             <div
-              key={k}
               data-term={t.id}
               data-slot={k}
               className={[
@@ -1583,8 +1620,28 @@ function TerminalNode({
               <span className="w-6 shrink-0 font-mono text-[11px] font-bold" style={{ color: chColor(k + 1) }}>
                 {wireName(k + 1, t.phases ?? t.slots.length)}
               </span>
-              {i && phases(i) > 1 && <span className={`-ml-1 shrink-0 text-[10px] ${WIRE_CH_CLASS}`}>←</span>}
-              {i ? (
+              {i && (grouped || phases(i) > 1) && <span className={`-ml-1 shrink-0 text-[10px] ${WIRE_CH_CLASS}`}>←</span>}
+              {i && grouped ? (
+                <>
+                  {/* The line is named in the header above: the slot says its phase (A–C), or nothing on a 1-phase line. */}
+                  <span className="truncate font-semibold" title={full}>
+                    {phases(i) > 1 ? sourcePhase(s.conductor) : ''}
+                    {adj && <span className="font-normal text-gray-500">{adj}</span>}
+                  </span>
+                  {amps(k) !== null && <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-gray-700 dark:text-gray-200">{amps(k)!.toFixed(1)} A</span>}
+                  <button
+                    type="button"
+                    className={[amps(k) !== null ? '' : 'ml-auto', 'px-0.5 text-gray-400 hover:text-error-500'].join(' ')}
+                    title="Take the line off this slot"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onClear(k);
+                    }}
+                  >
+                    ×
+                  </button>
+                </>
+              ) : i ? (
                 <>
                   <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: i.color }} />
                   {/* Three-phase: which instance and the source's phase first (#1 B), the source after (may be cut). */}
@@ -1618,6 +1675,7 @@ function TerminalNode({
                 <span className="text-gray-400">drop a line here</span>
               )}
             </div>
+            </Fragment>
           );
         })}
       </div>
