@@ -67,7 +67,7 @@ function readFolded(): boolean {
 }
 
 /**
- * The simulator's area, like the portal's Feed Mapping: sidebar and top bar. On a wide screen the
+ * The simulator's area, like the Feed Mapper Portal: sidebar and top bar. On a wide screen the
  * sidebar folds to its icons (☰ in the top bar, remembered); on a narrow one it slides in.
  */
 export function Layout() {

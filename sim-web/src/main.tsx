@@ -22,7 +22,7 @@ import UsersPage from './pages/UsersPage';
 import './index.css';
 
 const router = createBrowserRouter([
-  // The simulator: sidebar and top bar, like the portal's Feed Mapping.
+  // The simulator: sidebar and top bar, like the Feed Mapper Portal.
   {
     path: '/',
     element: <Layout />,
