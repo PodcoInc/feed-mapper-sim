@@ -180,6 +180,56 @@ export function readingReason(reason: string | null | undefined, minAmps?: numbe
 }
 
 /**
+ * A cable's wire, as the maps name it: "L" on a 1-phase cable (its one live wire), else L1, L2, L3.
+ * The cable's own wires, not the building's phases.
+ */
+export function wireName(wire: number, phases: number | null | undefined): string {
+  return (phases ?? 1) > 1 ? `L${wire}` : 'L';
+}
+
+/**
+ * A stored result's wire pairs, [head L, tail L], as the server keeps them (phase_pairs): from what
+ * the run recorded, so they outlive the devices. Null when not given: never worked out by channel order.
+ */
+export function wirePairs(row: { phase_pairs?: number[][] | null }): [number, number][] | null {
+  return row.phase_pairs?.length ? row.phase_pairs.map((p) => [p[0], p[1]] as [number, number]) : null;
+}
+
+/**
+ * A run's own wire pairs, before any stored result: each channel pair by the phases that run recorded,
+ * sorted by the head's. Null when one has no phase (never by channel order).
+ */
+export function runWirePairs(map: { head: { phase?: number | null }; tail: { phase?: number | null } }[] | null | undefined): [number, number][] | null {
+  if (!map?.length || map.some((p) => !p.head.phase || !p.tail.phase)) return null;
+  return map.map((p) => [p.head.phase!, p.tail.phase!] as [number, number]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+/**
+ * How many wires a card draws: its cable's phases, or more when a result names a higher wire (an end
+ * set up again with fewer phases since). 0: not known.
+ */
+export function wireRows(phases: number | null | undefined, wires: number[]): number {
+  return Math.max(phases ?? 0, 0, ...wires);
+}
+
+/** An end's number of phases: its cable's own (kept when its device leaves), else its channels. */
+export function phaseCount(e: { phases?: number | null; channels?: unknown[] | null }): number {
+  return e.phases ?? e.channels?.length ?? 0;
+}
+
+/**
+ * Whether any end on the other side has this end's number of phases (the ends a run compares it
+ * with). By the cable's phases, not its channels: an end whose device was taken off has none.
+ */
+export function hasSameCount(
+  me: { side: string; phases?: number | null; channels?: unknown[] | null },
+  ends: { side: string; phases?: number | null; channels?: unknown[] | null }[],
+): boolean {
+  const k = phaseCount(me);
+  return ends.some((o) => o.side !== me.side && phaseCount(o) === k);
+}
+
+/**
  * No head (or tail) with the same number of phases: the run compares only ends of the same count,
  * so none was compared (the engine's "no end with the same channel count", lines audit P7).
  */
@@ -607,20 +657,35 @@ export function noMatchWhy(others: 'heads' | 'tails', closest: { name: string; s
 }
 
 /**
- * A tail the run found no head for: its closest head by the run's score, ruled out in plain words
- * (no numbers), phase by phase: its current does not follow the tail's over the recording, follows it
- * but not its size, or had no current (not compared). Not "shape": a few cycles of any two loads look
- * alike; the run compares how the currents rise and fall over the whole recording (c3).
- * It only says why that head is not the one; it never sends anyone to check it.
+ * Why one channel of the closest head did not fit (QA-50 #3), never guessed: no current on it (under
+ * min_amps: not compared), its shape off (nrmse over nrmse_max, whatever its size), or only its size
+ * (the shape passed, the RMS ratio past rms_ratio_max). `other`: a limit not known, or the shape and
+ * the size both passed (the lag, or a rival): it does not fit, with no reason claimed. `same`: it fits.
  */
-export function closestNoFit(c: { tail: string; head: string; phases: number; shape: number; size: number; noCurrent: number }): { title: string; why: string } {
+export function channelMiss(
+  ch: { same_line: boolean; rms_head: number; rms_tail: number; nrmse: number; rms_ratio?: number },
+  t: { minAmps?: number | null; ratioMax?: number | null; nrmseMax?: number | null },
+): 'same' | 'noCurrent' | 'shape' | 'size' | 'other' {
+  if (ch.same_line) return 'same';
+  const minA = t.minAmps ?? 0;
+  if (ch.rms_head < minA || ch.rms_tail < minA) return 'noCurrent';
+  if (t.nrmseMax == null) return 'other';
+  if (ch.nrmse > t.nrmseMax) return 'shape';
+  if (t.ratioMax == null) return 'other';
+  const ratio = ch.rms_ratio ?? (ch.rms_tail > 0 ? ch.rms_head / ch.rms_tail : Infinity);
+  return ratio > t.ratioMax || ratio < 1 / t.ratioMax ? 'size' : 'other';
+}
+
+export function closestNoFit(c: { tail: string; head: string; phases: number; shape: number; size: number; noCurrent: number; other?: number }): { title: string; why: string } {
   const title = `The closest head, ${c.head}, doesn't fit`;
   if (c.phases <= 1) {
     const why = c.noCurrent
       ? 'There was no current on its phase, so it could not be compared.'
-      : c.size
-        ? `Its current follows ${c.tail}'s but is not the same size.`
-        : `Its current does not rise and fall with ${c.tail}'s over the recording.`;
+      : c.shape
+        ? `Its current does not rise and fall with ${c.tail}'s over the recording.`
+        : c.size
+          ? `Its current follows ${c.tail}'s but is not the same size.`
+          : `It does not fit ${c.tail} on its phase.`;
     return { title, why };
   }
   const of = (n: number) => `${n} of its ${c.phases} phases`;
@@ -628,6 +693,7 @@ export function closestNoFit(c: { tail: string; head: string; phases: number; sh
     c.shape ? `its current does not rise and fall with ${c.tail}'s on ${of(c.shape)}` : '',
     c.size ? `it follows ${c.tail}'s but is not the same size on ${of(c.size)}` : '',
     c.noCurrent ? `no current on ${of(c.noCurrent)}, so ${c.noCurrent === 1 ? 'that one' : 'those'} could not be compared` : '',
+    c.other ? `it does not fit on ${of(c.other)}` : '',
   ].filter(Boolean);
   const s = parts.join('; ');
   return { title, why: `${s.charAt(0).toUpperCase()}${s.slice(1)}.` };

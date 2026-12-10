@@ -3,7 +3,7 @@ import type { EndResult, ResultRow } from '../api/app';
 import { chColor } from './channels';
 import { GoneChip, goneKey, type LineKey } from './lineStates';
 import { boxHeight, EndBox, PORT_GAP, Wires, type WireLabel, type WireLine } from './Wires';
-import { shortReason, sizeMismatchOf, sizeWords } from './explain';
+import { runWirePairs, shortReason, sizeMismatchOf, sizeWords, wirePairs } from './explain';
 import { reasonDetail, STATUS, StatusChip, statusOfEnd, statusOfOutcome, type Status } from './StatusChip';
 
 const NO_READING: Record<string, string> = {
@@ -57,10 +57,11 @@ export function MiniRow({
 
   // What to draw: a cable (head + channel pairs), candidate heads, or nothing.
   const head = end && !settledHere ? (end.outcome === 'matched' ? end.matched_end : null) : row.matched_end;
+  // By the cable's wires (L1…): the run's own as it recorded them, else as the result keeps them.
   const pairs: number[][] =
     end && !settledHere && end.channel_map?.length
-      ? end.channel_map.map((p) => [p.head.channel, p.tail.channel])
-      : (row.channel_pairs ?? []);
+      ? (runWirePairs(end.channel_map) ?? [])
+      : (wirePairs(row) ?? []);
   const cands: { name: string; to?: string }[] = end
     ? (end.reason_detail?.candidates ?? []).map((c) => ({ name: c.cable_end.name, to: c.matched_to?.name }))
     : row.candidates.map((c) => ({ name: c.name }));
@@ -217,11 +218,11 @@ function Drawing({
   const badges: { k: LineKey; x?: number; y: number; r?: number }[] = [];
   const left: { y: number; node: ReactNode; key: string }[] = [];
   if (head) {
-    // Strands of a cable: the head's channels in order, each from its port to its tail channel's port.
+    // Strands of a cable: the head's wires (L1…) in order, each from its port to its tail wire's port.
     const k = hs.length;
     const y = (i: number) => tailY + (i - (k - 1) / 2) * PORT_GAP;
     hs.forEach(([h, t], i) => lines.push({ y1: y(i), y2: y(ts.indexOf(t)), color: ink ?? chColor(h), width: 2.6 }));
-    // Its channels not known: one grey line box to box, not a made-up ch1 → ch1 (lines audit P10).
+    // Its wires not known: one grey line box to box, not a made-up L1 → L1 (lines audit P10).
     if (k === 0) lines.push({ y1: tailY, y2: tailY, color: 'var(--color-gray-400)', width: 2.6 });
     left.push({ key: 'head', y: tailY, node: <EndBox side="head" size="lg" name={head} grey={grey} ports={k > 1 ? hs.map((p) => p[0]) : []} /> });
   }

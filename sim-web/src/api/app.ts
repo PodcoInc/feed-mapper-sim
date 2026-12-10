@@ -259,13 +259,15 @@ export interface Overlay {
  */
 export interface RunView extends RunSummary {
   result: { ends: EndResult[]; pairs?: RunPair[]; detail?: { channels?: RunChannelReading[] } | null } | null;
-  thresholds?: { rms_ratio_max?: number; min_amps?: number; margin_min?: number } | null;
+  thresholds?: { rms_ratio_max?: number; min_amps?: number; margin_min?: number; nrmse_max?: number } | null;
 }
 
 export interface ChannelRef {
   device_id: string;
   channel: number;
   ct: string;
+  /** Which wire (L1…) the channel reads, as the run recorded it. */
+  phase?: number;
 }
 
 export type EndStatus = 'untested' | 'suggested' | 'matched' | 'conflict' | 'inconclusive' | 'no_match';

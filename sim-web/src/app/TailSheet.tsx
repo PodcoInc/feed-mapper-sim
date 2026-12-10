@@ -4,7 +4,7 @@ import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
-import { closestNoFit, explainSheet, noDeviceWords, pairLabel, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
+import { channelMiss, closestNoFit, explainSheet, hasSameCount, phaseCount, noDeviceWords, pairLabel, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
 import { reasonDetail, StatusChip, type Status } from './StatusChip';
@@ -460,8 +460,8 @@ function sheetView(
 
   const noHead = (): { c: SheetCase; status: Status; table: ReactNode; detail?: string } => {
     const t = ce(d.cable_end.id);
-    const k = t?.channels.length ?? 0;
-    const heads = cableEnds.filter((c) => c.side === 'head' && c.channels.length === k);
+    const k = phaseCount(t ?? d.cable_end);
+    const heads = cableEnds.filter((c) => c.side === 'head' && phaseCount(c) === k);
     const inRun = (id: string) => runEnds.find((x) => x.cable_end.id === id);
     const notCompared = heads
       .filter((h) => NO_READING.includes(inRun(h.id)?.reason ?? ''))
@@ -475,7 +475,8 @@ function sheetView(
           .filter(({ r }) => r && (!r.active || r.clipped))
           .map(({ c, r }) => ({ name: h.name, channel: c.channel, why: readingWhy(r) })),
       );
-    const sameCount = heads.some((h) => inRun(h.id)) || !run;
+    // By the cable's phases: after its devices were taken off, the ends have no channels (QA-50).
+    const sameCount = !run || hasSameCount({ side: 'tail', phases: k }, runEnds.map((x) => x.cable_end));
     // S-1: a head with the tail's shape on every phase failed on size only: named, with the CT to check.
     const sm = sizeMismatchOf(end?.outcome === 'no_match' ? end.reason_detail?.size_mismatch : d.size_mismatch);
     const size = sm ? sizeWords(tail, k || 1, sm) : null;
@@ -519,17 +520,11 @@ function sheetView(
     const closest = (run?.result?.pairs ?? []).filter((p) => p.tail.id === d.cable_end.id).sort((a, b) => b.score - a.score)[0];
     let closestNode: ReactNode = null;
     if (closest && run) {
-      const minA = run.thresholds?.min_amps ?? 0;
-      const ratioMax = run.thresholds?.rms_ratio_max ?? 1.5;
-      const count = { shape: 0, size: 0, noCurrent: 0 };
+      const th = { minAmps: run.thresholds?.min_amps, ratioMax: run.thresholds?.rms_ratio_max, nrmseMax: run.thresholds?.nrmse_max };
+      const count = { shape: 0, size: 0, noCurrent: 0, other: 0 };
       for (const ch of closest.channel_map) {
-        if (ch.same_line) continue;
-        if (ch.rms_head < minA || ch.rms_tail < minA) count.noCurrent++;
-        else {
-          const ratio = ch.rms_ratio ?? (ch.rms_tail > 0 ? ch.rms_head / ch.rms_tail : Infinity);
-          if (ratio > ratioMax || ratio < 1 / ratioMax) count.size++;
-          else count.shape++;
-        }
+        const m = channelMiss(ch, th);
+        if (m !== 'same') count[m]++;
       }
       const w = closestNoFit({ tail, head: closest.head.name, phases: closest.channel_map.length, ...count });
       closestNode = (

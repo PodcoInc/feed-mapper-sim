@@ -15,7 +15,7 @@ import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
 import { reasonDetail, statusOfEnd, type Status } from '../../app/StatusChip';
-import { readingReason, sizeMismatchOf, sizeWords } from '../../app/explain';
+import { readingReason, sizeMismatchOf, sizeWords, wirePairs, wireRows } from '../../app/explain';
 import { LivePill } from '../../app/LivePill';
 import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
 import { issueSentence } from '../../app/startCheck';
@@ -301,6 +301,9 @@ export default function SitePage() {
 }
 
 /** A cable end on the board: a terminal of the site, and the app's cable end there (if installed). */
+/** An end's number of wires: its cable's phases, else its terminal's channels. */
+const phasesOf = (e: BoardEnd) => e.end?.phases ?? e.kept?.phases ?? e.channels;
+
 interface BoardEnd {
   id: string;
   name: string;
@@ -384,7 +387,7 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
     case 'to_confirm':
     case 'conflict':
       return r.matched_end
-        ? { status, gone: null, draw: { kind: 'cable', head: r.matched_end.external_id, status, pairs: r.channel_pairs }, grey: false }
+        ? { status, gone: null, draw: { kind: 'cable', head: r.matched_end.external_id, status, pairs: wirePairs(r) }, grey: false }
         : { status, gone: null, draw: null, grey: false };
     case 'phases_unclear':
       // On one head: that cable, orange dashed (which phase goes where is not known). On several: as cannot tell.
@@ -437,7 +440,7 @@ function SiteSummary({ show, setShow, counts }: { show: Show; setShow: (k: Show)
               Show all
             </button>
           ) : (
-            <LegendLink />
+            <LegendLink by="wire" />
           )
         }
       />
@@ -483,9 +486,11 @@ function SiteBoard({
     const d = looks.get(t.id)?.draw;
     if (d?.kind !== 'cable' || !headIds.has(d.head)) return [];
     const h = heads.find((x) => x.id === d.head);
-    return [{ head: d.head, tail: t.id, tailId: t.end?.id ?? t.kept?.id ?? null, status: d.status, pairs: d.status === 'phases_unclear' ? null : fillPairs(d.pairs, h?.end?.channels, t.end?.channels) }];
+    return [{ head: d.head, tail: t.id, tailId: t.end?.id ?? t.kept?.id ?? null, status: d.status, pairs: d.status === 'phases_unclear' ? null : fillPairs(d.pairs, h ? phasesOf(h) : 0, phasesOf(t)) }];
   });
+  // By the cable's wires (L1…), as the result keeps them: they outlive the devices.
   const linked = linkedChannels(cables);
+  const wiresOf = (e: BoardEnd) => wireRows(phasesOf(e), linked.get(e.id) ?? []);
   const sel = tails.find((t) => t.end && t.end.id === selected);
   const selDraw = sel ? looks.get(sel.id)?.draw : undefined;
   const ringed = new Set(selDraw?.kind === 'cands' ? selDraw.heads : []);
@@ -542,10 +547,13 @@ function SiteBoard({
         issues={warnings.filter((w) => w.device_id && w.device_id === e.end?.device_id)}
         live={!!e.end && watching.includes(e.end.device_id)}
         linked={linked.get(e.id)}
+        wires={wiresOf(e)}
+        phases={e.end?.phases ?? e.kept?.phases ?? null}
         action={
           <span className="rounded-full border-[1.5px] border-brand-500 px-2 text-[11px] font-semibold text-brand-600 dark:text-brand-400">+ Install</span>
         }
-        kept={l?.noDevice ? { at: e.kept?.device_left_at ? dayTime(e.kept.device_left_at) : null } : undefined}
+        // Its device was taken off, it stays (a head too: its wires keep their lines; QA-50 #8).
+        kept={(e.side === 'head' ? !!e.kept : l?.noDevice) ? { at: e.kept?.device_left_at ? dayTime(e.kept.device_left_at) : null } : undefined}
         onClick={() => (tested && endId ? onTail(endId) : onOpen(e))}
       />
     );

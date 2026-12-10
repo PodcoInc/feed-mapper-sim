@@ -1,5 +1,5 @@
 import { ColTitle } from '../components/ui/rules';
-import { noDeviceTip, phaseTag } from './explain';
+import { noDeviceTip, wireName } from './explain';
 import { NoDeviceIcon } from './NoDeviceIcon';
 import { PhaseChip } from './PhaseChip';
 import type { CableEnd, DeviceView, Issue } from '../api/app';
@@ -30,6 +30,8 @@ export function CableEndCard({
   issues = [],
   live = false,
   linked = [],
+  wires = 0,
+  phases,
   action,
   selected = false,
   ringed = false,
@@ -63,8 +65,12 @@ export function CableEndCard({
   issues?: Issue[];
   /** Someone watches its device's current (`watched`): a WATCHING tag after its device. */
   live?: boolean;
-  /** Its channels with a line drawn to them: their ports are filled. */
+  /** Its wires (L1…) with a line drawn to them: their ports are filled. */
   linked?: number[];
+  /** Its cable's wires (L1…): its phases, or more when a line names a higher one; 0: not known. */
+  wires?: number;
+  /** Its cable's phases (1: its one wire is "L"). */
+  phases?: number | null;
   /** Beside the name when no device is on it, e.g. "+ Install". */
   action?: React.ReactNode;
   selected?: boolean;
@@ -103,6 +109,12 @@ export function CableEndCard({
           {gone ? <GoneChip k={gone} className="shrink-0 !px-1.5 !py-0 text-[10px]" /> : status && <StatusChip status={status} className="shrink-0 !px-1.5 !py-0 text-[10px]" />}
           <span className="shrink-0">{action}</span>
         </div>
+        {/* Its cable's wires stay, with no device on them: the lines still reach their ports. */}
+        {wires > 0 && (
+          <div className="px-2.5 pb-1.5">
+            <Amps title={noDeviceTip(true)} id={id} side={side} linked={linked} phases={phases} wires={wires} chans={[]} />
+          </div>
+        )}
       </Tag>
     );
   if (!end)
@@ -169,7 +181,10 @@ export function CableEndCard({
           id={id}
           side={side}
           linked={linked}
-          chans={end.channels.map((c) => ({ ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null, l: phaseTag(c.phase, end.phases) }))}
+          phases={end.phases}
+          wires={Math.max(wires, end.phases ?? end.channels.length)}
+          // The device's channel on each wire: by its phase, else by order (as the server fills it).
+          chans={end.channels.map((c, j) => ({ w: c.phase ?? j + 1, ch: c.channel, a: device?.channels.find((x) => x.channel === c.channel)?.rms_a ?? null }))}
         />
       </div>
     </Tag>
@@ -210,16 +225,18 @@ export function EndInfoLine({ end, device, wrap = false }: { end: CableEnd; devi
 }
 
 /**
- * Each channel on a row of its own, as the wiring draws them: its name and current, and its port on
- * the card's edge facing the other side (a head's right, a tail's left), a ring in the channel's
- * colour where its line is drawn to; filled when a line is drawn. As many rows as the cable end has
- * wires.
+ * Each of its cable's wires on a row of its own (L1…, "L" on one phase) in its colour: the device's
+ * channel on it and its current when a device is on it ("—" when none), and its port on the card's
+ * edge facing the other side (a head's right, a tail's left), a ring in the wire's colour; filled
+ * when a line is drawn to it.
  */
 function Amps({
   title,
   id,
   side,
   linked,
+  phases,
+  wires,
   chans,
 }: {
   /** How current the numbers are (readingOf). */
@@ -227,27 +244,30 @@ function Amps({
   id: string;
   side: 'head' | 'tail';
   linked: number[];
-  /** `l`: its phase on a 2- or 3-phase end ("L1"), from the server; none otherwise. */
-  chans: { ch: number; a: number | null; l?: string | null }[];
+  phases?: number | null;
+  wires: number;
+  /** The device's channels: `w` the wire each is on. */
+  chans: { w: number; ch: number; a: number | null }[];
 }) {
   // Out past the padding (10px) and the border (1.5px), centred on the card's edge.
   const edge = 'calc(-0.625rem - 1.5px - 6px)';
   return (
     <div className="mt-0.5 min-w-0 flex-1 font-mono text-[11px]">
-      {chans.map((c) => {
-        const on = linked.includes(c.ch);
+      {Array.from({ length: wires }, (_, i) => i + 1).map((w) => {
+        const on = linked.includes(w);
+        const c = chans.find((x) => x.w === w);
         return (
-          <div key={c.ch} className="relative flex h-5 items-center gap-1.5">
+          <div key={w} className="relative flex h-5 items-center gap-1.5">
             <span
-              data-ch={`${id}|${c.ch}`}
+              data-ch={`${id}|${w}`}
               className="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-[2.5px] bg-white dark:bg-gray-900"
-              style={{ borderColor: chColor(c.ch), [side === 'head' ? 'right' : 'left']: edge, ...(on ? { background: chColor(c.ch) } : {}) }}
+              style={{ borderColor: chColor(w), [side === 'head' ? 'right' : 'left']: edge, ...(on ? { background: chColor(w) } : {}) }}
             />
-            {c.l && <span className="text-gray-500 dark:text-gray-400">{c.l}</span>}
-            <span className="font-semibold" style={{ color: chColor(c.ch) }}>
-              ch{c.ch}
+            <span className="w-5 font-semibold" style={{ color: chColor(w) }}>
+              {wireName(w, phases)}
             </span>
-            <span className="ml-auto text-gray-800 dark:text-gray-100" title={title}>{c.a === null ? '—' : `${c.a.toFixed(1)} A`}</span>
+            {c && <span className="text-gray-500 dark:text-gray-400">ch{c.ch}</span>}
+            <span className="ml-auto text-gray-800 dark:text-gray-100" title={title}>{!c || c.a === null ? '—' : `${c.a.toFixed(1)} A`}</span>
           </div>
         );
       })}
@@ -256,15 +276,15 @@ function Amps({
 }
 
 /**
- * A line's channel pairs; when the result has none (e.g. confirmed without a run's channel map) and
- * each end has a single channel, the one pair there can be, so the line still joins the two ports.
+ * A line's wire pairs; when the result has none and each end has one wire (1-phase), the one pair
+ * there can be, so the line still joins the two ports.
  */
-export function fillPairs(pairs: number[][] | null, head?: { channel: number }[], tail?: { channel: number }[]): number[][] | null {
+export function fillPairs(pairs: number[][] | null, headWires: number, tailWires: number): number[][] | null {
   if (pairs?.length) return pairs;
-  return head?.length === 1 && tail?.length === 1 ? [[head[0].channel, tail[0].channel]] : null;
+  return headWires === 1 && tailWires === 1 ? [[1, 1]] : null;
 }
 
-/** Each cable end's channels with a line drawn to them, from the lines of a board. */
+/** Each cable end's wires (L1…) with a line drawn to them, from the lines of a board. */
 export function linkedChannels(lines: { head: string; tail: string; pairs: number[][] | null }[]): Map<string, number[]> {
   const m = new Map<string, number[]>();
   const add = (id: string, ch: number) => m.set(id, [...(m.get(id) ?? []), ch]);

@@ -222,6 +222,7 @@ export function StateWire({ k, shape, ch, phases = false, className = 'w-5' }: {
 export const LEGEND_WORDS = {
   lines: 'Lines',
   solid: "Solid: one head found. Each line in its channel's colour.",
+  solidWire: "Solid: one head found. Each line in its wire's colour (L1, L2, L3).",
   dashed: 'Dashed: heads it could not tell apart, one line to each.',
   orange: 'Orange dashed: which phase goes with which is not known.',
   dotted: 'Dotted, no head: the run found none.',
@@ -256,9 +257,9 @@ function ShapeSample({ kind }: { kind: 'solid' | 'dashed' | 'orange' | 'dotted' 
  * The legend: the lines' shapes once (their colour is the channel's), then the badge on the line, a
  * row a state in two groups (still counts; does not count any more), and no head under it.
  */
-export function LineLegend() {
+export function LineLegend({ by = 'channel' }: { by?: 'wire' | 'channel' } = {}) {
   const shapes: { kind: 'solid' | 'dashed' | 'orange' | 'dotted'; text: string }[] = [
-    { kind: 'solid', text: LEGEND_WORDS.solid },
+    { kind: 'solid', text: by === 'wire' ? LEGEND_WORDS.solidWire : LEGEND_WORDS.solid },
     { kind: 'dashed', text: LEGEND_WORDS.dashed },
     { kind: 'orange', text: LEGEND_WORDS.orange },
     { kind: 'dotted', text: LEGEND_WORDS.dotted },
@@ -301,7 +302,8 @@ export function LineLegend() {
                   {[1, 2, 3].map((c) => (
                     <span key={c} className="ml-1 inline-flex items-center gap-0.5">
                       <span className="inline-block size-2 rounded-full" style={{ background: chColor(c) }} />
-                      ch{c}
+                      {/* The map: the cable's wires (L1…); elsewhere the device's channels. */}
+                      {by === 'wire' ? `L${c}` : `ch${c}`}
                     </span>
                   ))}
                 </span>
@@ -338,7 +340,7 @@ export function LineLegend() {
 }
 
 /** "What the lines mean": a link that opens the legend in a sheet from the bottom (no dim backdrop). */
-export function LegendLink({ className = '' }: { className?: string }) {
+export function LegendLink({ className = '', by = 'channel' }: { className?: string; by?: 'wire' | 'channel' }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   // A tap outside the sheet closes it.
@@ -376,7 +378,7 @@ export function LegendLink({ className = '' }: { className?: string }) {
               Close
             </button>
           </div>
-          <LineLegend />
+          <LineLegend by={by} />
         </div>
       )}
     </>

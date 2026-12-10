@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { appApi, type ChannelPair, type EndResult, type PriorResult, type ResultDetail, type RunView } from '../api/app';
 import { chColor } from './channels';
-import { phaseWhy } from './explain';
+import { phaseWhy, runWirePairs } from './explain';
 import { who } from './results';
 import { Waves } from './WhyMatch';
 import { EndBox, Wires, type WireLine } from './Wires';
@@ -56,8 +56,8 @@ export function ConflictView({
         confirmed={otherName}
         confirmedBy={other ? `confirmed · ${who(other.user)}` : 'confirmed'}
         mine={tail}
-        minePairs={(end.channel_map ?? []).map((p) => [p.head.channel, p.tail.channel])}
-        confirmedPairs={otherMap?.map((p) => [p.head.channel, p.tail.channel]) ?? null}
+        minePairs={runWirePairs(end.channel_map) ?? []}
+        confirmedPairs={runWirePairs(otherMap)}
       />
       <p className="text-[16px] font-semibold text-gray-900 dark:text-white">{head.name} can only be on one of them.</p>
 
@@ -116,7 +116,7 @@ function Picture({
   const y1 = 28;
   const y2 = 84;
   const hy = (y1 + y2) / 2;
-  // Strands: each head channel in order at the head, each to its tail channel's place at the tail.
+  // Strands: each head wire (L1…) in order at the head, each to its tail wire's place at the tail.
   // Its channels not known (the run not loaded yet): one grey line box to box, not a made-up
   // ch → same ch (lines audit P10).
   const strands = (pairs: number[][] | null, y: number): WireLine[] => {
