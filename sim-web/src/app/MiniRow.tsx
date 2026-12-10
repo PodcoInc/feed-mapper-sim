@@ -2,8 +2,9 @@ import { useState, type ReactNode } from 'react';
 import type { EndResult, ResultRow } from '../api/app';
 import { chColor } from './channels';
 import { GoneChip, goneKey, type LineKey } from './lineStates';
-import { boxHeight, EndBox, PORT_GAP, Wires, type WireLabel, type WireLine } from './Wires';
-import { runWirePairs, shortReason, sizeMismatchOf, sizeWords, wirePairs } from './explain';
+import { boxHeight, EndBox, Wires, WireBox, wireBoxHeight, wireRowY, type WireLabel, type WireLine, type WireRow } from './Wires';
+import { shortReason, sizeMismatchOf, sizeWords } from './explain';
+import type { ChannelPair } from '../api/app';
 import { reasonDetail, STATUS, StatusChip, statusOfEnd, statusOfOutcome, type Status } from './StatusChip';
 
 const NO_READING: Record<string, string> = {
@@ -31,7 +32,6 @@ export function MiniRow({
   onOpen,
   actions,
   sameCount,
-  minAmps,
   phases,
   note,
 }: {
@@ -44,8 +44,6 @@ export function MiniRow({
   actions?: { busy: boolean; onConfirm: () => void; onReject: () => void };
   /** No head: false when the run compared it with no head (none had its number of channels). */
   sameCount?: boolean;
-  /** The run's thresholds.min_amps: said in the step for no current (P3). */
-  minAmps?: number | null;
   /** The tail's number of phases: a head off on size on some of them names those (S-1). */
   phases?: number;
   /** A line of its own beside the chip, inside the card (e.g. "confirmed from the newer run of …"). */
@@ -60,11 +58,13 @@ export function MiniRow({
 
   // What to draw: a cable (head + channel pairs), candidate heads, or nothing.
   const head = end && !settledHere ? (end.outcome === 'matched' ? end.matched_end : null) : row.matched_end;
-  // By the cable's wires (L1…): the run's own as it recorded them, else as the result keeps them.
-  const pairs: number[][] =
+  // Each wire pair as the run recorded it (L and channel per side), else as the result keeps them
+  // (channel_pairs with phase_pairs); a side with no wire recorded keeps its channel only (C).
+  const fromMap = (m: ChannelPair[]): Strand[] => m.map((c) => ({ h: { w: c.head.phase ?? null, ch: c.head.channel }, t: { w: c.tail.phase ?? null, ch: c.tail.channel } }));
+  const strands: Strand[] =
     end && !settledHere && end.channel_map?.length
-      ? (runWirePairs(end.channel_map) ?? [])
-      : (wirePairs(row) ?? []);
+      ? fromMap(end.channel_map)
+      : (row.channel_pairs ?? []).map((cp, i) => ({ h: { w: row.phase_pairs?.[i]?.[0] ?? null, ch: cp[0] }, t: { w: row.phase_pairs?.[i]?.[1] ?? null, ch: cp[1] } }));
   const cands: { name: string; to?: string }[] = end
     ? (end.reason_detail?.candidates ?? []).map((c) => ({ name: c.cable_end.name, to: c.matched_to?.name }))
     : row.candidates.map((c) => ({ name: c.name }));
@@ -82,7 +82,7 @@ export function MiniRow({
           gone,
           rejected: row.rejected && !row.how,
           sameCount,
-          minAmps,
+          minAmps: null,
           size: status === 'no_head' ? size : null,
         });
   // After the status, why (P3): "no current", "recording missing", "2 heads look the same".
@@ -90,6 +90,9 @@ export function MiniRow({
   const detail =
     status === 'cannot_tell' || status === 'not_tested' ? reasonDetail(reasonCode, cands.length) : status === 'no_head' && !gone && size ? size.short : undefined;
   const fork = !head && (status === 'cannot_tell' || status === 'phases_unclear') && !reading && cands.length > 0;
+  // Phases unclear on one head: both ends' wires, bracketed (which goes with which is the question).
+  const oneCand = end && !settledHere && status === 'phases_unclear' ? end.reason_detail?.candidates : undefined;
+  const unclear = oneCand?.length === 1 && oneCand[0].channel_map?.length ? { head: oneCand[0].cable_end, strands: fromMap(oneCand[0].channel_map) } : null;
 
   return (
     <div
@@ -106,8 +109,11 @@ export function MiniRow({
       <Drawing
         tail={row.cable_end.name}
         head={head?.name ?? null}
-        pairs={pairs}
-        fork={fork ? cands : []}
+        headPhases={head?.phases ?? null}
+        tailPhases={row.cable_end.phases ?? end?.cable_end.phases ?? null}
+        strands={strands}
+        unclear={unclear}
+        fork={fork && !unclear ? cands : []}
         status={status}
         reading={reading}
         // A run's answer is its own: drawn as the run found it, in its colours, even when a newer run
@@ -188,10 +194,16 @@ function badgeOf(status: Status, reading: boolean): LineKey | null {
 }
 
 /** head box ─ strands ─ tail box: the ends in the map's looks (HTML), the lines and badge between. */
+type Strand = { h: WireRow; t: WireRow };
+const byWire = (a: WireRow, b: WireRow) => (a.w ?? 9) - (b.w ?? 9) || a.ch - b.ch;
+
 function Drawing({
   tail,
   head,
-  pairs,
+  headPhases,
+  tailPhases,
+  strands,
+  unclear,
   fork,
   status,
   reading,
@@ -200,7 +212,10 @@ function Drawing({
 }: {
   tail: string;
   head: string | null;
-  pairs: number[][];
+  headPhases: number | null;
+  tailPhases: number | null;
+  strands: Strand[];
+  unclear: { head: { name: string; phases?: number | null }; strands: Strand[] } | null;
   fork: { name: string; to?: string }[];
   status: Status;
   reading: string | null;
@@ -211,30 +226,49 @@ function Drawing({
   const shown = fork.slice(0, MAX_FORK);
   const more = fork.length - shown.length;
   const rows = Math.max(1, shown.length);
-  // Large boxes (the map's looks, a big icon) and their ports, so each strand is seen going in.
-  const hs = head ? [...pairs].sort((a, b) => a[0] - b[0]) : [];
-  const ts = head ? [...pairs].map((p) => p[1]).sort((a, b) => a - b) : [];
-  const boxH = boxHeight('lg', hs.length);
+  // Boxes with a row per wire (C): the run's pairs drawn port to port by wire, crossing on a rotation.
+  const cable = head ? strands : (unclear?.strands ?? []);
+  const hs = [...cable.map((x) => x.h)].sort(byWire);
+  const ts = [...cable.map((x) => x.t)].sort(byWire);
+  const n = Math.max(hs.length, ts.length);
+  const bh = wireBoxHeight(n);
   const rowH = boxHeight('lg') + 6;
-  const forkH = head ? boxH + (hs.length > 1 ? 22 : 8) : rows * rowH + 4;
+  const withBoxes = (!!head || !!unclear) && n > 0;
+  const roomAbove = withBoxes && n > 1 && !unclear;
+  const forkH = withBoxes ? bh + (roomAbove ? 22 : 8) : head ? boxHeight('lg') + 8 : rows * rowH + 4;
   const H = forkH + (more > 0 ? 14 : 0);
-  // Room above a bundle for its badge: the boxes sit a little lower.
-  const tailY = forkH / 2 + (head && hs.length > 1 ? 7 : 0);
+  // Room above the boxes for the badge: they sit a little lower.
+  const tailY = roomAbove ? forkH / 2 + 9 : forkH / 2;
+  const rowAt = (i: number) => tailY - bh / 2 + wireRowY(i);
   const ink = grey ? 'var(--color-gray-400)' : undefined;
   const lines: WireLine[] = [];
   const labels: WireLabel[] = [];
   const badges: { k: LineKey; x?: number; y: number; r?: number }[] = [];
   const left: { y: number; node: ReactNode; key: string }[] = [];
-  if (head) {
-    // Strands of a cable: the head's wires (L1…) in order, each from its port to its tail wire's port.
-    const k = hs.length;
-    const y = (i: number) => tailY + (i - (k - 1) / 2) * PORT_GAP;
-    hs.forEach(([h, t], i) => lines.push({ y1: y(i), y2: y(ts.indexOf(t)), color: ink ?? chColor(h), width: 2.6 }));
+  let tailNode: ReactNode = <EndBox side="tail" size="lg" name={tail} grey={grey} />;
+  if (withBoxes) {
+    tailNode = <WireBox side="tail" name={tail} phases={tailPhases ?? ts.length} rows={ts} grey={grey} />;
+    left.push({ key: 'head', y: tailY, node: <WireBox side="head" name={head ?? unclear!.head.name} phases={headPhases ?? unclear?.head.phases ?? hs.length} rows={hs} grey={grey} dashed={!head} /> });
+    if (head)
+      cable.forEach((x) => lines.push({ y1: rowAt(hs.indexOf(x.h)), y2: rowAt(ts.indexOf(x.t)), color: ink ?? chColor(x.h.w ?? x.h.ch), width: 2.6 }));
+    else {
+      // Bracketed on both sides, one dashed line between: not a pairing.
+      const c = STATUS.phases_unclear.color;
+      const y0 = rowAt(0) - 4;
+      const y1 = rowAt(n - 1) + 4;
+      for (const [edge, x] of [[2, 9], [98, 91]] as const) {
+        lines.push({ x1: x, x2: x, y1: y0, y2: y1, color: ink ?? c, width: 2 });
+        lines.push({ x1: edge, x2: x, y1: y0, y2: y0, color: ink ?? c, width: 2 });
+        lines.push({ x1: edge, x2: x, y1: y1, y2: y1, color: ink ?? c, width: 2 });
+      }
+      lines.push({ x1: 9, x2: 91, y1: (y0 + y1) / 2, y2: (y0 + y1) / 2, color: ink ?? c, dash: '6 4', width: 3 });
+    }
+  } else if (head) {
     // Its wires not known: one grey line box to box, not a made-up L1 → L1 (lines audit P10).
-    if (k === 0) lines.push({ y1: tailY, y2: tailY, color: 'var(--color-gray-400)', width: 2.6 });
-    left.push({ key: 'head', y: tailY, node: <EndBox side="head" size="lg" name={head} grey={grey} ports={k > 1 ? hs.map((p) => p[0]) : []} /> });
+    lines.push({ y1: tailY, y2: tailY, color: 'var(--color-gray-400)', width: 2.6 });
+    left.push({ key: 'head', y: tailY, node: <EndBox side="head" size="lg" name={head} grey={grey} /> });
   }
-  if (!head)
+  if (!head && !unclear)
     shown.forEach((c, i) => {
       const y = shown.length === 1 ? tailY : 2 + rowH / 2 + i * rowH;
       const one = status === 'phases_unclear' && fork.length === 1;
@@ -243,7 +277,7 @@ function Drawing({
       if (c.to) labels.push({ x: 4, y: y - 10, text: `matched to ${c.to}`, className: 'text-[10px] text-warning-700 dark:text-warning-400' });
     });
   if (more > 0) left.push({ key: 'more', y: H - 6, node: <span className="text-[11px] text-gray-500 dark:text-gray-400">+{more} more</span> });
-  if (!head && !shown.length) {
+  if (!head && !unclear && !shown.length) {
     if (reading) {
       // Not tested (its recording missing): grey, not the orange of could not tell.
       lines.push({ x1: 62, y1: tailY, y2: tailY, color: ink ?? (status === 'not_tested' ? 'var(--color-gray-400)' : STATUS.cannot_tell.color), width: 2.6 });
@@ -255,7 +289,8 @@ function Drawing({
   }
   // On a cable or a fork: the badge in the middle, over the lines.
   // A cable of several strands: above the bundle, so where the phases cross stays in view.
-  if (badge && (head || shown.length > 0)) badges.push({ k: badge, x: 50, y: hs.length > 1 ? tailY - ((hs.length - 1) / 2) * PORT_GAP - 14 : tailY, r: 11 });
+  if (badge && withBoxes) badges.push({ k: badge, x: 50, y: unclear && !head ? (rowAt(0) + rowAt(n - 1)) / 2 : n > 1 ? tailY - bh / 2 - 2 : rowAt(0), r: 11 });
+  else if (badge && (head || shown.length > 0)) badges.push({ k: badge, x: 50, y: tailY, r: 11 });
   return (
     <div className="mt-1.5">
       <Wires
@@ -263,7 +298,7 @@ function Drawing({
         leftW="35%"
         rightW="35%"
         left={left}
-        right={[{ key: 'tail', y: tailY, node: <EndBox side="tail" size="lg" name={tail} grey={grey} ports={hs.length > 1 ? ts : []} /> }]}
+        right={[{ key: 'tail', y: tailY, node: tailNode }]}
         lines={lines}
         labels={labels}
         badges={badges}
