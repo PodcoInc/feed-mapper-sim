@@ -831,6 +831,30 @@ export function closestNoFit(c: { tail: string; head: string; phases: number; sh
 }
 
 /**
+ * The RMS chart's plain line for the pair shown (a head and a tail, by the run's own figures): the same
+ * words as the app's closest-head sheet (closestNoFit / channelMiss), with the head named, and no
+ * engine words. `miss`: how many of its phases fit (same), or missed on shape, on size, for no current,
+ * or otherwise. The figures go after it, muted, by the caller.
+ */
+export function curveWords(c: { head: string; tail: string; phases: number; same: number; shape: number; size: number; noCurrent: number; other?: number }): string {
+  if (c.same >= c.phases && c.phases > 0) return 'One line on top of the other: the same current.';
+  if (c.phases <= 1) {
+    if (c.noCurrent) return 'There was no current on one of them, so they could not be compared.';
+    if (c.shape) return `${c.head}'s current does not rise and fall with ${c.tail}'s over the recording.`;
+    if (c.size) return `${c.head}'s current follows ${c.tail}'s but is not the same size.`;
+    return `${c.head} does not fit ${c.tail}.`;
+  }
+  const of = (n: number) => `${n} of its ${c.phases} phases`;
+  const parts = [
+    c.shape ? `does not rise and fall with ${c.tail}'s on ${of(c.shape)}` : '',
+    c.size ? `follows ${c.tail}'s but is not the same size on ${of(c.size)}` : '',
+    c.noCurrent ? `has no current to compare on ${of(c.noCurrent)}` : '',
+    c.other ? `does not fit on ${of(c.other)}` : '',
+  ].filter(Boolean);
+  return `${c.head}'s current ${parts.join('; ')}.`;
+}
+
+/**
  * Cannot tell, the case the run met (the portal, from its stored figures): (a) the best is matched to
  * another end; (d) the best fit is unclear on its phases while a lower one passed; (c) the best two fit
  * about the same (this end's margin under the limit); (b) the best goes to, or fits as well, another end.
