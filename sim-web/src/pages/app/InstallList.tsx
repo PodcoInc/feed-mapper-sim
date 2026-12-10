@@ -4,12 +4,17 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { CableEnd } from '../../api/app';
 import { sim } from '../../api/client';
 import type { Site } from '../../api/types';
-import { endBox } from '../../app/cableEnd';
+import { endBox, notInstalledEdge } from '../../app/cableEnd';
 import { Amps } from '../../app/DeviceCard';
 import { appBase } from '../../app/results';
 import { BottomBar } from '../../app/BottomBar';
 import { InstallOverlay } from './InstallPage';
 import { SiteHeader } from '../../app/SiteHeader';
+import { EndFilter, passesEndFilter, type EndFilterValue } from '../../app/EndFilter';
+import { PhaseChip } from '../../app/PhaseChip';
+import { NoDeviceIcon } from '../../app/NoDeviceIcon';
+import { noDeviceTip } from '../../app/explain';
+import { HeadIcon, TailIcon } from '../site/Workspace';
 import { useSite } from '../../app/SiteLayout';
 
 interface Item {
@@ -17,6 +22,7 @@ interface Item {
   name: string;
   side: 'head' | 'tail';
   end: CableEnd | null;
+  phases: number | null;
 }
 
 /**
@@ -66,12 +72,21 @@ export default function InstallList() {
 
   const items = useMemo<Item[]>(() => {
     const byExt = new Map((d.state?.cable_ends ?? []).map((c) => [c.external_id, c]));
-    const out: Item[] = (rec?.terminals ?? []).map((t) => ({ id: t.id, name: t.name || t.id, side: t.side, end: byExt.get(t.id) ?? null }));
-    for (const c of d.state?.cable_ends ?? []) if (!out.some((e) => e.id === c.external_id)) out.push({ id: c.external_id, name: c.name, side: c.side, end: c });
-    // Without a device first, then the board's order.
-    return out.sort((a, b) => Number(!!a.end) - Number(!!b.end) || a.id.localeCompare(b.id, undefined, { numeric: true }));
+    // Its phases: the cable end on mapper-server, else the one kept with no device on it, else the simulator's terminal.
+    const keptByExt = new Map((d.state?.cable_ends_without_device ?? []).map((c) => [c.external_id, c]));
+    const out: Item[] = (rec?.terminals ?? []).map((t) => ({
+      id: t.id,
+      name: t.name || t.id,
+      side: t.side,
+      end: byExt.get(t.id) ?? null,
+      phases: byExt.get(t.id)?.phases ?? keptByExt.get(t.id)?.phases ?? t.phases ?? null,
+    }));
+    for (const c of d.state?.cable_ends ?? []) if (!out.some((e) => e.id === c.external_id)) out.push({ id: c.external_id, name: c.name, side: c.side, end: c, phases: c.phases ?? null });
+    // One order, the board's (by name, numbers as numbers), installed or not: a card never jumps.
+    return out.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   }, [rec, d.state]);
   const installed = items.filter((e) => e.end).length;
+  const [filter, setFilter] = useState<EndFilterValue>({ q: '', phases: null });
   const total = items.length;
 
   const listRef = useRef<HTMLDivElement>(null);
@@ -91,11 +106,21 @@ export default function InstallList() {
           key={e.id}
           to={to}
           data-end={e.id}
-          className={`flex items-center gap-2 rounded-lg border-[1.5px] border-dashed border-gray-400 bg-white px-2.5 py-1.5 hover:border-brand-500 dark:border-gray-500 dark:bg-gray-900 ${ring}`}
+          // Its side's look, as on the map (head: blue bar on the left, tail: orange on the right, on its
+          // tint); not installed: a dashed edge and the words, never a grey or faded card.
+          className={`flex items-center gap-2 px-2.5 py-1.5 hover:shadow-md ${endBox(e.side)} ${notInstalledEdge(e.side)} ${ring}`}
         >
           <span className="min-w-0 flex-1">
-            <b className="block truncate text-sm text-gray-900 dark:text-white">{e.name}</b>
-            <span className="text-[11px] text-gray-500 dark:text-gray-400">not installed</span>
+            {/* The name whole on its own line (never cut); its phases and "not installed" under it. */}
+            <span className="flex min-w-0 items-center gap-1">
+              {e.side === 'head' ? <HeadIcon /> : <TailIcon />}
+              <b className="min-w-0 text-sm break-words text-gray-900 dark:text-white">{e.name}</b>
+              <NoDeviceIcon title={noDeviceTip(false)} />
+            </span>
+            <span className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-gray-600 dark:text-gray-300">
+              <PhaseChip phases={e.phases} />
+              not installed
+            </span>
           </span>
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-lg leading-none font-semibold text-white">＋</span>
         </Link>
@@ -107,11 +132,13 @@ export default function InstallList() {
         data-end={e.id}
         className={['block px-2.5 py-1.5 hover:shadow-md', endBox(e.side), ring].join(' ')}
       >
-        <span className="flex items-baseline gap-1">
-          <b className="min-w-0 flex-1 truncate text-sm text-gray-900 dark:text-white">{e.name}</b>
+        <span className="flex items-center gap-1">
+          {e.side === 'head' ? <HeadIcon /> : <TailIcon />}
+          <b className="min-w-0 flex-1 text-sm break-words text-gray-900 dark:text-white">{e.name}</b>
           <Amps dev={dev} say />
         </span>
         <span className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300">
+          <PhaseChip phases={e.phases} />
           <span className={['h-1.5 w-1.5 shrink-0 rounded-full', dev?.online ? 'bg-success-500' : 'bg-gray-300 dark:bg-gray-600'].join(' ')} />
           <span className="truncate">{dev?.online ? (dev.name ?? dev.device_id) : 'Offline'}</span>
         </span>
@@ -119,8 +146,11 @@ export default function InstallList() {
     );
   };
 
-  const heads = items.filter((e) => e.side === 'head');
-  const tails = items.filter((e) => e.side === 'tail');
+  // The one way in to install (the site page's + Install): a long site's end found by name or phases.
+  const kinds = [...new Set(items.map((e) => e.phases).filter((n): n is number => !!n))].sort();
+  const shown = items.filter((e) => passesEndFilter(filter, e));
+  const heads = shown.filter((e) => e.side === 'head');
+  const tails = shown.filter((e) => e.side === 'tail');
   return (
     <div className="mx-auto max-w-xl pb-28">
       <SiteHeader user={user} site={site} title="Install" back={{ to: base, label: 'Map' }} history={false} />
@@ -135,6 +165,8 @@ export default function InstallList() {
           </div>
         </div>
       </div>
+      <EndFilter value={filter} onChange={setFilter} kinds={kinds} shown={shown.length} total={total} />
+      {shown.length === 0 && <p className="text-sm text-gray-600 dark:text-gray-300">No cable end matches.</p>}
       <div ref={listRef} className="grid grid-cols-2 gap-x-3">
         {[
           ['Heads', heads],

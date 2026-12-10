@@ -7,19 +7,21 @@ import { chColor } from '../../app/channels';
 import InstallList from './InstallList';
 import { OwnerTag } from '../../app/CableEndCard';
 import { Sheet } from '../../app/Sheet';
-import { endBox } from '../../app/cableEnd';
+import { endBox, notInstalledEdge } from '../../app/cableEnd';
 import { useSite } from '../../app/SiteLayout';
 import { appErrorNode } from '../../app/ErrorText';
 import { BlockedBanner, BlockedBox } from '../../app/Blocked';
 import { HeadIcon, TailIcon } from '../site/Workspace';
 import { useTokenRenewed } from '../../app/UserBar';
 import { Badge, Button, Card, ErrorBanner, inputClass } from '../../components/ui';
+import { EndFilter, passesEndFilter, type EndFilterValue } from '../../app/EndFilter';
 import { useConfirm } from '../../components/ui/Confirm';
 import { WatchTag } from '../../app/WatchTag';
 import { useSim } from '../../context/SimContext';
 import { SideBadge } from '../../components/ui/rules';
-import { draftView, isPhases, phasesWord, phaseSlots, sameDraft, tapPort, type InstallDraft, type Phases } from '../../app/explain';
+import { draftView, isPhases, noDeviceTip, phasesWord, phaseSlots, sameDraft, tapPort, type InstallDraft, type Phases } from '../../app/explain';
 import { PhaseChip } from '../../app/PhaseChip';
+import { NoDeviceIcon } from '../../app/NoDeviceIcon';
 import { useSimHint } from '../../app/simHints';
 import { defaultSlots, effectiveSlots, pickSlot, sameSlots, wiringWords, type Slots } from '../../app/wiring';
 import { changeStep1, differing, fromSaved, NO_OWN, overRange, portModels, setPortModel, type Own } from '../../app/ctPorts';
@@ -433,7 +435,12 @@ function InstallSteps() {
         // Signed out or no server: no list of cable ends or devices that would look free.
         <BlockedBox user={user} />
       ) : !term ? (
-        <EndChooser site={siteRec} taken={new Set((d.state?.cable_ends ?? []).map((c) => c.external_id))} onPick={setEndId} />
+        <EndChooser
+          site={siteRec}
+          taken={new Set((d.state?.cable_ends ?? []).map((c) => c.external_id))}
+          onPick={setEndId}
+          keptPhases={new Map((d.state?.cable_ends_without_device ?? []).map((c) => [c.external_id, c.phases]))}
+        />
       ) : !chosen && all === null ? (
         <BlockedBox user={user} loading />
       ) : !chosen ? (
@@ -721,13 +728,34 @@ function InstallSteps() {
 }
 
 /** Which cable end, when none was given: the site's terminals without a device. */
-function EndChooser({ site, taken, onPick }: { site: Site | null; taken: Set<string>; onPick: (id: string) => void }) {
-  const free = (site?.terminals ?? []).filter((t) => !taken.has(t.id)).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+function EndChooser({
+  site,
+  taken,
+  onPick,
+  keptPhases,
+}: {
+  site: Site | null;
+  taken: Set<string>;
+  onPick: (id: string) => void;
+  /** Phases of the ends kept with no device on them (by external id): before the terminal's own. */
+  keptPhases?: Map<string, number | null | undefined>;
+}) {
+  const phasesOf = (t: { id: string; phases?: number | null }) => keptPhases?.get(t.id) ?? t.phases ?? null;
+  const all = (site?.terminals ?? []).filter((t) => !taken.has(t.id)).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  // Found by name (contains, any case) and, when the site has more than one kind, by phases.
+  const [f, setF] = useState<EndFilterValue>({ q: '', phases: null });
+  const kinds = [...new Set(all.map(phasesOf).filter((n): n is number => !!n))].sort();
+  const free = all.filter((t) => passesEndFilter(f, { name: t.name, id: t.id, phases: phasesOf(t) }));
   return (
     <Card header={<span className="font-medium">Which cable end?</span>}>
-      {free.length === 0 ? (
+      {all.length === 0 ? (
         <p className="text-sm text-gray-500">Every cable end of this site has a device.</p>
       ) : (
+        <>
+        <EndFilter value={f} onChange={setF} kinds={kinds} shown={free.length} total={all.length} />
+        {free.length === 0 ? (
+          <p className="text-sm text-gray-500">No cable end matches.</p>
+        ) : (
         <div className="grid grid-cols-2 gap-2">
           {free.map((t) => (
             <button
@@ -736,11 +764,13 @@ function EndChooser({ site, taken, onPick }: { site: Site | null; taken: Set<str
               onClick={() => onPick(t.id)}
               // Shaped as its card everywhere (head: blue bar on the left, tail: orange on the right, on a
               // fill of its colour); dashed: no device on it yet.
-              className={`cursor-pointer border-dashed px-3 py-2 text-left hover:shadow-md ${endBox(t.side)}`}
+              className={`cursor-pointer px-3 py-2 text-left hover:shadow-md ${endBox(t.side)} ${notInstalledEdge(t.side)}`}
             >
               <span className="flex items-center gap-1.5">
                 {t.side === 'head' ? <HeadIcon /> : <TailIcon />}
                 <b className="min-w-0 text-sm break-words">{t.name || t.id}</b>
+                <NoDeviceIcon title={noDeviceTip(false)} />
+                <PhaseChip phases={phasesOf(t)} />
               </span>
               <div className="text-[11px] text-gray-500 dark:text-gray-400">
                 {t.side} · {t.channels} ch
@@ -748,6 +778,8 @@ function EndChooser({ site, taken, onPick }: { site: Site | null; taken: Set<str
             </button>
           ))}
         </div>
+        )}
+        </>
       )}
     </Card>
   );

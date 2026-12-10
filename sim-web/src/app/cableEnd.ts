@@ -8,6 +8,13 @@ export const endBox = (side: 'head' | 'tail') =>
     ? 'rounded-md border-[1.5px] border-l-[6px] border-brand-500 bg-[#eef1ff] dark:bg-brand-500/20'
     : 'rounded-2xl border-[1.5px] border-r-[6px] border-warning-500 bg-[#fff4e5] dark:bg-warning-500/20';
 
+/**
+ * Not installed: the thin edge dashed, the side's thick bar (head left, tail right) kept solid, so the
+ * card reads as its side, whole, and only the edge says "no device yet".
+ */
+export const notInstalledEdge = (side: 'head' | 'tail') =>
+  side === 'head' ? 'border-dashed [border-left-style:solid]' : 'border-dashed [border-right-style:solid]';
+
 /** A cable end's name in a line of text: blue for a head, orange for a tail. */
 export const sideText = (side: 'head' | 'tail') =>
   side === 'head' ? 'font-semibold text-brand-600 dark:text-brand-300' : 'font-semibold text-warning-600 dark:text-warning-400';
