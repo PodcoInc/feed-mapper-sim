@@ -13,11 +13,12 @@ import { useTokenRenewed } from '../../app/UserBar';
 import { WatchTag } from '../../app/WatchTag';
 import { appBase, who } from '../../app/results';
 import { ConnLabel, fullWhen, shortWhen, SideBadge, Spinner } from '../../components/ui';
+import { MIN_CURRENT_A } from '../../app/current';
 
 /** Under this a battery is low, as mapper-server's readiness says (LOW_BATTERY_PCT). */
 const LOW_BATTERY = 20;
-/** Under this a channel carries no current (scale::MIN_CURRENT_A). */
-const MIN_CURRENT = 2;
+/** Under this a channel carries no current: the engine's min_amps (app/current.ts). */
+const MIN_CURRENT = MIN_CURRENT_A;
 
 type Filter = 'all' | 'online' | 'offline' | 'watching' | 'low';
 const FILTERS: { k: Filter; label: string; dot?: string }[] = [

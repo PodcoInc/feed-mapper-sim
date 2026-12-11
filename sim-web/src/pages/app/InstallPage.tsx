@@ -26,6 +26,7 @@ import { NoDeviceIcon } from '../../app/NoDeviceIcon';
 import { useSimHint } from '../../app/simHints';
 import { defaultSlots, effectiveSlots, pickSlot, sameSlots, wiringWords, type Slots } from '../../app/wiring';
 import { changeStep1, differing, fromSaved, NO_OWN, overRange, portModels, setPortModel, type Own } from '../../app/ctPorts';
+import { MIN_CURRENT_A } from '../../app/current';
 
 const CT_KEY = 'feed_mapper_sim_last_ct';
 
@@ -1112,7 +1113,7 @@ function CheckLine({ ports, amps, state, models, cts }: { ports: boolean[]; amps
     );
   // Mixed models: each reading says its CT.
   const mixed = new Set(models.filter((m, i) => ports[i] && m)).size > 1;
-  const none = ports.flatMap((on, i) => (on && amps[i] < 0.5 ? [i + 1] : []));
+  const none = ports.flatMap((on, i) => (on && amps[i] < MIN_CURRENT_A ? [i + 1] : []));
   if (none.length)
     return (
       <div className="rounded-xl bg-warning-50 px-3 py-2 text-sm font-medium text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
