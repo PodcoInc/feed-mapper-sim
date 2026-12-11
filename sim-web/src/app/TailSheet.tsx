@@ -285,7 +285,7 @@ function replacedWords(d: ResultDetail, end: EndResult): string {
     : `It was confirmed, then replaced${by ? ` (${by})` : ''}; ${head} is free again: confirm it if ${tail} is on ${head}.`;
 }
 
-function Next({ text }: { text: string }) {
+export function Next({ text }: { text: string }) {
   return (
     <p className="rounded-md border-l-4 border-brand-500 bg-brand-50 px-2.5 py-1.5 text-[13px] text-gray-800 dark:bg-brand-500/10 dark:text-gray-100">
       <b className="text-brand-700 dark:text-brand-300">Next: </b>
@@ -342,6 +342,12 @@ function sheetView(
   const phases = (map: ChannelPair[] | null | undefined, sameRun: boolean): ReactNode => {
     const rows = (map ?? []).filter((p) => typeof p.r === 'number' && typeof p.rms_head === 'number');
     if (!rows.length) return null;
+    if (run && sameRun)
+      return (
+        <Block n="①" title="Each phase's current" note="At the run, not now.">
+          <PhaseBars run={run} map={rows} />
+        </Block>
+      );
     return (
       <div>
         <table className="w-full text-[13px]">
@@ -516,15 +522,6 @@ function sheetView(
     // S-1: a head with the tail's shape on every phase failed on size only: named, with the CT to check.
     const sm = sizeMismatchOf(end?.outcome === 'no_match' ? end.reason_detail?.size_mismatch : d.size_mismatch);
     const size = sm ? sizeWords(tail, k || 1, sm, { score: false }) : null;
-    if (size && sm) {
-      const pair = (run?.result?.pairs ?? []).find((p) => p.tail.id === d.cable_end.id && p.head.name === sm.heads[0].name);
-      return {
-        c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases, size },
-        status: 'no_head',
-        detail: size.short,
-        table: pair ? phases(pair.channel_map, true) : tailOnly(),
-      };
-    }
     const listNode =
       sameCount && run ? (
         <div className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-[13px] dark:border-gray-700">
@@ -552,7 +549,9 @@ function sheetView(
       ) : null;
     // The run's closest head by its own score (as the portal names it): ① its currents beside this
     // tail's, ② its waveforms on this tail's, ③ every head and why it does not fit (D). None compared: the tail's own.
-    const closest = (run?.result?.pairs ?? []).filter((p) => p.tail.id === d.cable_end.id).sort((a, b) => b.score - a.score)[0];
+    // S-1: the head off on size only is the one shown (its currents say why), with the same ① ② ③.
+    const ours = (run?.result?.pairs ?? []).filter((p) => p.tail.id === d.cable_end.id);
+    const closest = (size && sm ? ours.find((p) => p.head.name === sm.heads[0].name) : undefined) ?? [...ours].sort((a, b) => b.score - a.score)[0];
     const table: ReactNode =
       closest && run ? (
         <div className="space-y-3">
@@ -573,11 +572,9 @@ function sheetView(
           {tailOnly()}
         </>
       );
-    return {
-      c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases },
-      status: 'no_head',
-      table,
-    };
+    return size
+      ? { c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases, size }, status: 'no_head', detail: size.short, table }
+      : { c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases }, status: 'no_head', table };
   };
 
   // ① and ② of a head on this tail (a conflict: ③ is no help, both answers fit), from the run when it is this answer's.

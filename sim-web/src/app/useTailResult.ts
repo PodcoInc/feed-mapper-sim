@@ -24,8 +24,10 @@ export function useTailResult(api: AppApi, site: string, tailId: string, runId: 
       setRow(rows ? (rows.ends.find((r) => r.cable_end.id === tailId) ?? null) : a);
       setD(a);
       setCableEnds(dom.cable_ends);
-      // A settled result: the run it was settled from, for its evidence (D).
-      const rid = runId ?? a.run_id ?? a.confirmed?.from_run_id ?? null;
+      // The run the answer's evidence is from (D): a suggestion's own run (its owner may have no run:
+      // run_id is the owner's latest, QA-50 T-02), else the owner's latest, else a settled result's.
+      const suggests = a.status === 'suggested' || a.status === 'conflict' ? a.from_run_id : null;
+      const rid = runId ?? suggests ?? a.run_id ?? a.confirmed?.from_run_id ?? null;
       setRun(rid ? await api.run(site, rid).catch(() => null) : null);
       setError(null);
     } catch (e) {
