@@ -135,9 +135,9 @@ function StateTag({ children }: { children: ReactNode }) {
  * A board's column title (rule 9): the column in small capitals, what it shows in plain words:
  * "HEADS · current now".
  */
-export function ColTitle({ main, sub, subTitle, className = '' }: { main: string; sub?: string; subTitle?: string; className?: string }) {
+export function ColTitle({ main, sub, subTitle, className = '', right }: { main: string; sub?: string; subTitle?: string; className?: string; right?: ReactNode }) {
   return (
-    <div className={`text-[11px] font-semibold tracking-wide text-gray-500 dark:text-gray-400 ${className}`}>
+    <div className={`text-[11px] font-semibold tracking-wide text-gray-500 dark:text-gray-400 ${right ? 'flex flex-wrap items-center gap-x-1 gap-y-1' : ''} ${className}`}>
       <span className="uppercase">{main}</span>
       {sub && (
         <span className="font-normal tracking-normal" title={subTitle}>
@@ -145,6 +145,7 @@ export function ColTitle({ main, sub, subTitle, className = '' }: { main: string
           {sub}
         </span>
       )}
+      {right && <span className="ml-auto">{right}</span>}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { ColTitle } from '../components/ui/rules';
 import { noDeviceTip, wireName } from './explain';
 import { NoDeviceIcon } from './NoDeviceIcon';
 import { PhaseChip } from './PhaseChip';
-import type { CableEnd, DeviceView, Issue } from '../api/app';
+import type { CableEnd, DeviceView, Issue, UserRef } from '../api/app';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
 import { chColor } from './channels';
@@ -42,6 +42,7 @@ export function CableEndCard({
   note,
   noReading,
   kept,
+  owner,
   onClick,
 }: {
   side: 'head' | 'tail';
@@ -83,6 +84,8 @@ export function CableEndCard({
   noReading?: string | null;
   /** No device on it now, its result kept (its device was taken off, `at` when): the dashed slot. */
   kept?: { at: string | null };
+  /** Whose tail it is, by its result (kept when no device is on it); else its configuration's. */
+  owner?: UserRef | null;
   onClick?: () => void;
 }) {
   // Its currents: from its device's last report, or live while watched.
@@ -111,6 +114,12 @@ export function CableEndCard({
           {gone ? <GoneChip k={gone} className="shrink-0 !px-1.5 !py-0 text-[10px]" /> : status && <StatusChip status={status} className="shrink-0 !px-1.5 !py-0 text-[10px]" />}
           {action && <span className="shrink-0">{action}</span>}
         </div>
+        {/* Whose tail, with no device on it too (by its result). */}
+        {side === 'tail' && owner && (
+          <div className="-mt-1 flex px-2.5 pb-1.5">
+            <OwnerTag owner={owner} user={user} />
+          </div>
+        )}
         {/* Its cable's wires stay, with no device on them: the lines still reach their ports. */}
         {wires > 0 && (
           <div className="px-2.5 pb-1.5">
@@ -158,7 +167,7 @@ export function CableEndCard({
       <div className="px-2.5 pt-0.5 pb-1.5">
         {/* Second row: whose tail, then its device and CT, on as many lines as they need. */}
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-          <OwnerTag end={end} user={user} />
+          <OwnerTag end={end} owner={owner} user={user} />
           <EndInfoLine end={end} device={device} wrap />
           {live && <WatchTag state="watching" small />}
           {/* Offline is said on the device's line already. */}
@@ -300,34 +309,43 @@ export function linkedChannels(lines: { head: string; tail: string; pairs: numbe
 }
 
 /**
- * A tail's owner, in its card's top right corner: "You (Amy)" in the brand colour on your own tail,
- * the owner's name on someone else's. Heads have no owner.
+ * A tail's owner on its card (and its sheet): your own tail solid in the brand colour, "● Yours"; someone
+ * else's their name on grey. Heads have no owner. `owner`, when given (null too), wins over `end.user`:
+ * the results' owner, kept after its device is taken off.
  */
-export function OwnerTag({ end, user }: { end?: Pick<CableEnd, 'side' | 'user'>; user: string }) {
-  if (!end || end.side !== 'tail' || !end.user) return null;
-  const mine = end.user.id === user;
-  const name = end.user.name ?? end.user.id;
+export function OwnerTag({ end, owner, user }: { end?: Pick<CableEnd, 'side' | 'user'>; owner?: UserRef | null; user: string }) {
+  const who = owner !== undefined ? owner : end?.user;
+  if ((end && end.side !== 'tail') || !who) return null;
+  const mine = who.id === user;
+  const name = who.name ?? who.id;
+  if (mine)
+    return (
+      <span
+        title="Your tail: you run its tests and settle its results"
+        className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-brand-600 px-1.5 py-px text-[10.5px] font-semibold whitespace-nowrap text-white dark:bg-brand-500"
+      >
+        <span className="size-1.5 shrink-0 rounded-full bg-white" aria-hidden />
+        <span className="truncate">Yours</span>
+      </span>
+    );
   return (
     <span
-      title={mine ? 'Your tail: on your device; you run its tests and settle its results' : `${name}'s tail: ${name} runs its tests and settles its results`}
-      className={[
-        'inline-flex max-w-full min-w-0 items-center gap-1 rounded-full px-1.5 py-px text-[10.5px] font-semibold whitespace-nowrap',
-        mine ? 'bg-brand-500/15 text-brand-600 dark:text-brand-300' : 'bg-gray-500/15 text-gray-600 dark:text-gray-300',
-      ].join(' ')}
+      title={`${name}'s tail: ${name} runs its tests and settles its results`}
+      className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-gray-500/15 px-1.5 py-px text-[10.5px] font-semibold whitespace-nowrap text-gray-600 dark:text-gray-300"
     >
       <svg viewBox="0 0 16 16" className="size-3 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
         <circle cx="8" cy="5.5" r="2.5" />
         <path d="M3 14c.6-2.6 2.6-4 5-4s4.4 1.4 5 4" />
       </svg>
-      <span className="truncate">{mine ? `You (${name})` : name}</span>
+      <span className="truncate">{name}</span>
     </span>
   );
 }
 
 /** Above a board's column: "Heads" or "Tails", and that its cards show each channel's current. */
-export function ColumnTitle({ children }: { children: string }) {
+export function ColumnTitle({ children, right }: { children: string; right?: React.ReactNode }) {
   return (
-    <ColTitle main={children} sub="current now" subTitle="Each channel's current now, as its device last reported it (a run's own currents are in its sheet)" className="mb-2" />
+    <ColTitle main={children} sub="current now" subTitle="Each channel's current now, as its device last reported it (a run's own currents are in its sheet)" className="mb-2" right={right} />
   );
 }
 

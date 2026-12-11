@@ -26,6 +26,7 @@ import { TailSheet } from '../../app/TailSheet';
 import { EndSheet } from '../../app/EndSheet';
 import { useSimHint } from '../../app/simHints';
 import { BackLink, dayTime } from '../../components/ui/rules';
+import { tailKey, type TailKey } from '../../app/tailKey';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
@@ -155,14 +156,30 @@ export default function SitePage() {
   const settle = useMemo(() => settleRows(results, user), [results, user]);
   // The site at a glance: every tail (everyone's) by where it stands; a row filters the board.
   const tailEnds = ends.filter((e) => e.side === 'tail');
-  const kindOf = (e: BoardEnd): Show => {
-    const l = looks.get(e.id);
-    // No device now but a result kept (cable-end-persist): counted by its result, not as uninstalled.
-    return !e.end && !l?.noDevice ? 'uninstalled' : l?.gone ? 'gone' : (l?.status ?? 'not_tested');
-  };
+  // As the Sites list counts it (tailKey): no device now but a result kept is counted by its result.
+  const kindOf = (e: BoardEnd): Show => tailKey(rowOf.get(e.id), { device: !!e.end, kept: !!e.kept });
   const counts = new Map<Show, number>();
   for (const e of tailEnds) counts.set(kindOf(e), (counts.get(kindOf(e)) ?? 0) + 1);
+  // Whose each tail is: by its result (kept after its device is taken off), else its configuration's.
+  const ownerOf = (e: BoardEnd) => rowOf.get(e.id)?.cable_end.user ?? e.end?.user ?? null;
+  const myTails = tailEnds.filter((e) => ownerOf(e)?.id === user);
+  // Mine (?mine=1): only your tails and the heads they are drawn to, their lines kept; the summary stays the site's.
+  const mineOn = params.get('mine') === '1' && myTails.length > 0;
+  const myHeads = new Set(
+    myTails.flatMap((e) => {
+      const dr = looks.get(e.id)?.draw;
+      return dr?.kind === 'cable' ? [dr.head] : dr?.kind === 'cands' ? dr.heads : [];
+    }),
+  );
+  const setMine = (on: boolean) =>
+    setParams((p) => {
+      const n = new URLSearchParams(p);
+      if (on) n.set('mine', '1');
+      else n.delete('mine');
+      return n;
+    });
   const shows = (e: BoardEnd): boolean => {
+    if (mineOn && !(e.side === 'tail' ? ownerOf(e)?.id === user : myHeads.has(e.id))) return false;
     if (show === 'all') return true;
     // A filter on tails: the heads stay, so the lines still have their two ends.
     if (e.side === 'head') return !!e.end;
@@ -190,7 +207,7 @@ export default function SitePage() {
 
   return (
     <div className="mx-auto max-w-xl pb-40">
-      <SiteHeader user={user} site={site} tab="map" badge={<ConnBadge conn={d.conn} blocked={d.blocked} />} refresh={results} banner={!boxed} />
+      <SiteHeader user={user} site={site} tab="map" badge={<ConnBadge conn={d.conn} blocked={d.blocked} />} refresh={results} banner={!boxed} mine={myTails.length} />
 
       {error && !d.blocked && (
         <div className="mb-3">
@@ -222,6 +239,14 @@ export default function SitePage() {
       ) : (
         <>
           <SiteSummary show={show} setShow={setShow} counts={counts} />
+          {mineOn && (
+            <div className="mb-2.5 rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1 text-[11.5px] font-semibold text-brand-700 dark:border-brand-500/35 dark:bg-brand-500/15 dark:text-brand-300">
+              Only your tails ({myTails.length}) and their heads ·{' '}
+              <button type="button" onClick={() => setMine(false)} className="cursor-pointer underline">
+                Show all
+              </button>
+            </div>
+          )}
         <SiteBoard
           ends={ends.filter(shows)}
           looks={looks}
@@ -235,6 +260,25 @@ export default function SitePage() {
           warnings={state?.warnings ?? []}
           watching={(state?.devices ?? []).filter((x) => x.watched).map((x) => x.device_id)}
           user={user}
+          // Your tails here (none: no chip): the board shows only them while on.
+          tailsRight={
+            myTails.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMine(!mineOn)}
+                aria-pressed={mineOn}
+                title={mineOn ? 'Showing only your tails: tap to show all' : 'Show only your tails and their heads'}
+                className={[
+                  'cursor-pointer rounded-full border-[1.5px] px-2 py-px text-[10.5px] font-semibold tracking-normal whitespace-nowrap',
+                  mineOn
+                    ? 'border-brand-600 bg-brand-600 text-white dark:border-brand-500 dark:bg-brand-500'
+                    : 'border-brand-500 bg-white text-brand-600 dark:border-brand-400 dark:bg-transparent dark:text-brand-300',
+                ].join(' ')}
+              >
+                {mineOn ? '✓ ' : ''}Mine · {myTails.length}
+              </button>
+            )
+          }
         />
         </>
       )}
@@ -317,7 +361,14 @@ export default function SitePage() {
                 disabled: !!state && mine.length === 0,
               }
         }
-        note={mine.length === 0 && !runGoing && state ? 'Install a tail first: then the test can start.' : undefined}
+        // No tail of yours at all, or yours have no device on them now (their results kept).
+        note={
+          mine.length === 0 && !runGoing && state
+            ? myTails.length > 0
+              ? 'Put a device on one of your tails first: then the test can start.'
+              : 'Install a tail first: then the test can start.'
+            : undefined
+        }
       />
     </div>
   );
@@ -355,7 +406,7 @@ function board(site: Site | null, cableEnds: CableEnd[], withoutDevice: EndWitho
 }
 
 /** What the board shows: everything, or the tails of one state (cannot tell and phases unclear together: ≈). */
-type Show = 'all' | 'uninstalled' | 'gone' | Status;
+type Show = 'all' | TailKey;
 
 /** Why a run could not use an end's recording, in a word or two (a head's chip, a tail's note). */
 const NO_READING: Record<string, string> = { no_current: 'No current', clipped: 'Above CT range', capture_missing: 'No recording' };
@@ -484,6 +535,7 @@ function SiteBoard({
   watching,
   user,
   onCard,
+  tailsRight,
 }: {
   ends: BoardEnd[];
   looks: Map<string, Look>;
@@ -504,6 +556,8 @@ function SiteBoard({
   user: string;
   /** Open the sheet of a card with no tail sheet: a head, or a tail never installed (its external id). */
   onCard: (id: string) => void;
+  /** At the right of the Tails title: the Mine chip. */
+  tailsRight?: ReactNode;
 }) {
   const heads = ends.filter((e) => e.side === 'head');
   const tails = ends.filter((e) => e.side === 'tail');
@@ -578,6 +632,7 @@ function SiteBoard({
         // No "+ Install" on the cards: a device goes on with the site page's + Install (the one way in).
         // Its device was taken off, it stays (a head too: its wires keep their lines; QA-50 #8).
         kept={(e.side === 'head' ? !!e.kept : l?.noDevice) ? { at: e.kept?.device_left_at ? dayTime(e.kept.device_left_at) : null } : undefined}
+        owner={e.side === 'tail' ? (rowOf.get(e.id)?.cable_end.user ?? e.end?.user ?? null) : undefined}
         onClick={e.side === 'tail' && endId ? () => onTail(endId) : () => onCard(e.id)}
       />
     );
@@ -623,7 +678,7 @@ function SiteBoard({
         </div>
         <div />
         <div>
-          <ColumnTitle>Tails</ColumnTitle>
+          <ColumnTitle right={tailsRight}>Tails</ColumnTitle>
           {tails.map(block)}
         </div>
       </div>

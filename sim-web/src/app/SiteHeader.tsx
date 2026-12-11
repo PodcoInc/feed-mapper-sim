@@ -31,6 +31,7 @@ export function SiteHeader({
   back,
   title,
   history = true,
+  mine: mineGiven,
 }: {
   user: string;
   site: string;
@@ -45,6 +46,8 @@ export function SiteHeader({
   title?: string;
   /** The History › link (off on History itself). */
   history?: boolean;
+  /** Your tails, when the page knows them by their results (no device on them too); else by the devices' cable ends. */
+  mine?: number;
 }) {
   const api = useMemo(() => appApi(user), [user]);
   const [rec, setRec] = useState<Site | null>(null);
@@ -72,7 +75,7 @@ export function SiteHeader({
   const online = devs.filter((x) => x.online).length;
   const watched = devs.filter((x) => x.watched).length;
   const ends = state?.cable_ends ?? [];
-  const mine = ends.filter((c) => c.side === 'tail' && c.user?.id === user).length;
+  const mine = mineGiven ?? ends.filter((c) => c.side === 'tail' && c.user?.id === user).length;
   // Every cable end once: the site's terminals and its cable ends, matched by side and id.
   const total = allEnds(rec?.terminals ?? [], ends);
   const summary = [

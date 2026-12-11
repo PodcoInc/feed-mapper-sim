@@ -5,7 +5,7 @@ import { errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
 import { endKey, notInstalled } from '../../app/installed';
 import { toSettle, who } from '../../app/results';
-import { statusOfEnd, type Status } from '../../app/StatusChip';
+import { tailKey, type TailKey } from '../../app/tailKey';
 import { StatusSummary } from '../../app/StatusSummary';
 import { useAppUser } from '../../app/UserBar';
 import { useSimHint } from '../../app/simHints';
@@ -13,8 +13,8 @@ import { Card, ErrorBanner, Spinner } from '../../components/ui';
 
 /** What the home shows of a site once its results are read (kept in sessionStorage, shown first next time). */
 type Standing = {
-  /** Every tail's status, in the results' order. */
-  tails: Status[];
+  /** Every tail as the site's map counts it (tailKey), in the results' order. */
+  tails: TailKey[];
   /** Cable ends on mapper-server as endKey (side:external_id): a terminal not among them is not installed yet. */
   installed: string[];
   toSettle: number;
@@ -26,7 +26,7 @@ type Standing = {
 /** At most this many sites are read at once. */
 const IN_FLIGHT = 4;
 // app-home2: the Standing before `installed` (counts only) is not read.
-const cacheKey = (user: string, site: string) => `app-home2:${user}:${site}`;
+const cacheKey = (user: string, site: string) => `app-home3:${user}:${site}`;
 const cached = (user: string, site: string): Standing | null => {
   try {
     const s = sessionStorage.getItem(cacheKey(user, site));
@@ -89,9 +89,13 @@ export default function SitesListPage() {
       try {
         const [d, results] = await Promise.all([api.domain(site), api.results(site)]);
         const tails = results.ends.filter((r: ResultRow) => r.cable_end.side === 'tail');
+        const dev = new Set(d.cable_ends.filter((c) => c.side === 'tail').map((c) => c.external_id));
+        const kept = new Set((d.cable_ends_without_device ?? []).filter((c) => c.side === 'tail').map((c) => c.external_id));
         const st: Standing = {
-          tails: tails.map((r) => statusOfEnd(r.status, r.how, r.reason)),
-          installed: d.cable_ends.map(endKey),
+          // Each tail as the site's map counts it (tailKey): a kept end (no device now) by its result.
+          tails: tails.map((r) => tailKey(r, { device: dev.has(r.cable_end.external_id), kept: kept.has(r.cable_end.external_id) })),
+          // A cable end with no device now but its result kept counts as installed, as on the site's map.
+          installed: [...d.cable_ends, ...(d.cable_ends_without_device ?? [])].map(endKey),
           toSettle: toSettle(results.ends, user),
           myUntested: tails.filter((r) => r.cable_end.user?.id === user && r.status === 'untested').length,
           running: d.active_run ? (d.active_run.user.id === user ? 'your run' : `${who(d.active_run.user)}'s run`) : null,
@@ -166,8 +170,9 @@ function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Stand
   const endsOut = installed ? notInstalled(site.terminals, installed) : null;
   const tailsOut = installed ? notInstalled(site.terminals.filter((t) => t.side === 'tail'), installed) : 0;
   const online = devs?.filter((d) => d.online).length ?? 0;
-  const counts = new Map<Status, number>();
-  for (const t of st?.tails ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
+  // As the site's map: a kept end not tested counts as not installed (tailKey), with the terminals with no cable end.
+  const counts = new Map<string, number>();
+  for (const t of st?.tails ?? []) counts.set(t === 'uninstalled' ? 'not_installed' : t, (counts.get(t === 'uninstalled' ? 'not_installed' : t) ?? 0) + 1);
   const total = (st?.tails.length ?? 0) + tailsOut;
   const next = !devs
     ? null
@@ -214,7 +219,7 @@ function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Stand
       </div>
       {known && total > 0 && (
         <div className="mt-2.5">
-          <StatusSummary counts={{ ...Object.fromEntries(counts), not_installed: tailsOut }} size="sm" />
+          <StatusSummary counts={{ ...Object.fromEntries(counts), not_installed: (counts.get('not_installed') ?? 0) + tailsOut }} size="sm" />
         </div>
       )}
       {known && next && (
