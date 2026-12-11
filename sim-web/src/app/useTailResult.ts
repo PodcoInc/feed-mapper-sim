@@ -25,9 +25,10 @@ export function useTailResult(api: AppApi, site: string, tailId: string, runId: 
       setD(a);
       setCableEnds(dom.cable_ends);
       // The run the answer's evidence is from (D): a suggestion's own run (its owner may have no run:
-      // run_id is the owner's latest, QA-50 T-02), else the owner's latest, else a settled result's.
+      // run_id is the owner's latest, QA-50 T-02), else the owner's latest, else the run the status
+      // came from (an owner with no run of their own, QA-50 T-08), else a settled result's.
       const suggests = a.status === 'suggested' || a.status === 'conflict' ? a.from_run_id : null;
-      const rid = runId ?? suggests ?? a.run_id ?? a.confirmed?.from_run_id ?? null;
+      const rid = runId ?? suggests ?? a.run_id ?? a.from_run_id ?? a.confirmed?.from_run_id ?? null;
       setRun(rid ? await api.run(site, rid).catch(() => null) : null);
       setError(null);
     } catch (e) {

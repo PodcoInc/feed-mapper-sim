@@ -93,7 +93,11 @@ export function TailSheet({
   // (Replace back when its head is confirmed elsewhere, Confirm when it is free), with the tag.
   const later = !!runEnd && runEnd.standing === 'replaced' && replacedLive(d) && d!.run_id === run?.id;
   const end = later ? { ...runEnd!, standing: 'waiting' as const } : runEnd;
-  const settle = !!end && end.standing === 'waiting' && run!.user.id === user;
+  // Only the tail's owner settles, and only their own run's answer (the server's not_run_owner): a run
+  // of someone else (the tail moved to another owner since, QA-50 T-08) is read only, its waves shown.
+  const owner = d?.cable_end.user ?? null;
+  const othersRun = !!end && end.standing === 'waiting' && !!run && owner?.id !== run.user.id;
+  const settle = !!end && end.standing === 'waiting' && run!.user.id === user && !othersRun;
   const [picked, setPicked] = useState<string | null>(null);
   // A run's match against a confirmed result: drawn first (head with both tails), then two choices.
   const conflictPicture = !!d && !!run && end?.outcome === 'matched' && !!end.matched_end && (settle ? waitingInConflict(end.standing, d) : d.status === 'conflict' && d.run_id === run.id);
@@ -124,7 +128,8 @@ export function TailSheet({
         ? `${d!.cable_end.name} is on ${stands.matched_end?.name ?? ''}`
         : `${d!.cable_end.name} is not connected to any head`
       : x!.title;
-  const nextText = !view || view.gone ? null : agrees ? AGREES_NEXT : sheetNextFor(view.c, actor ? who(actor) : null, !!actor && actor.id === user, d!.cable_end.installed === false || !d!.cable_end.device_id ? d!.cable_end.name : null);
+  // Not the owner's run: no Next for anyone; the sheet only shows what the run found.
+  const nextText = !view || view.gone || othersRun ? null : agrees ? AGREES_NEXT : sheetNextFor(view.c, actor ? who(actor) : null, !!actor && actor.id === user, d!.cable_end.installed === false || !d!.cable_end.device_id ? d!.cable_end.name : null);
   const lead = !view || agrees ? null : [x!.sub, x!.why].filter(Boolean).join(' ') || null;
   const foot: ReactNode =
     agrees && stands ? (
