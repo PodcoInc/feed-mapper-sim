@@ -658,7 +658,8 @@ export interface HeadTail {
  */
 export function headWords(head: string, tails: HeadTail[]): { title: string; next: string | null; lead: string | null } {
   const n = tails.length;
-  if (!n) return { title: `No run has found a tail for ${head}`, next: null, lead: null };
+  // "Now": true also when a run did find one that was cleared or removed since (full-3 #5, H-42).
+  if (!n) return { title: `No tail on ${head} now`, next: null, lead: null };
   // Next only for the reader's own tails not settled yet: another's tail is its owner's (their sheet says so).
   const mine = tails.filter((t) => !t.settled && t.mine).map((t) => t.name);
   return {
@@ -676,6 +677,25 @@ export function headWords(head: string, tails: HeadTail[]): { title: string; nex
 export function headStatusOfTails(statuses: string[]): 'conflict' | 'to_confirm' | 'matched' | null {
   if (!statuses.length) return null;
   return statuses.includes('conflict') ? 'conflict' : statuses.includes('suggested') ? 'to_confirm' : 'matched';
+}
+
+/**
+ * A settled result's line in the site views (a tail's sheet, the portal's cable end panel): who chose
+ * it and how they know, when (decided-mark A2, user 2026-12-11), e.g. "Chong chose CB-2 · “Phase
+ * marks” · 12-11 13:11", "Chong decided not connected · …". A confirmed one has its own footer, so a
+ * line only when it replaced another result ("FX Dan confirmed H-15 · replaced T-15A's result · …").
+ * `head`: the head it is on (null: not connected); `replaced`: the tails whose results it replaced.
+ */
+export function settledLine(o: { how: 'confirmed' | 'decided'; who: string; head: string | null; note?: string | null; at: string; replaced?: string[] }): string | null {
+  const rep = o.replaced?.length ? ` · replaced ${list(o.replaced.map((t) => `${t}'s`))} result${o.replaced.length > 1 ? 's' : ''}` : '';
+  if (o.how === 'confirmed' && !rep) return null;
+  const what = o.how === 'decided' ? (o.head ? `${o.who} chose ${o.head}` : `${o.who} decided not connected`) : `${o.who} confirmed ${o.head ?? 'not connected'}`;
+  return `${what}${o.note ? ` · “${o.note}”` : ''}${rep} · ${o.at}`;
+}
+
+/** A result another one replaced: whose result on which tail took its place, and when ("Replaced by Chong's result on T-15B · 12-11 13:40"). */
+export function replacedByLine(o: { who: string; tail: string; at: string }): string {
+  return `Replaced by ${o.who}'s result on ${o.tail} · ${o.at}`;
 }
 
 /** A sheet's one grey hint for a cable end's device: it is changed only from the site page's + Install (one way in). */
@@ -1185,7 +1205,8 @@ export function shortReason(o: {
     case 'replaced':
       return 'Replaced by another result';
     case 'cleared':
-      return 'Cleared in Feed Portal';
+      // Not "in Feed Portal": the portal and the admin API clear alike (full-3 #10).
+      return 'Cleared by an admin';
     case 'not_right':
       return 'Marked not right: check the clamps, run again';
   }

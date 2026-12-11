@@ -8,7 +8,8 @@ import type { DomainState } from '../api/app';
 export function deviceLabel(state: DomainState | null | undefined, id: string, name?: string | null): string {
   const dev = state?.devices.find((d) => d.device_id === id);
   const n = dev?.name ?? name ?? id;
-  const ends = (state?.cable_ends ?? []).filter((c) => c.device_id === id).map((c) => c.name);
+  // A name that already says its cable end ("E50 T-23") is not followed by "on T-23" (full-3 #8).
+  const ends = (state?.cable_ends ?? []).filter((c) => c.device_id === id && !n.includes(c.name)).map((c) => c.name);
   return ends.length ? `${n} on ${ends.join(' / ')}` : n;
 }
 

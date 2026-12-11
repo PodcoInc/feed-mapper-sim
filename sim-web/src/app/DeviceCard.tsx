@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
 import type { DeviceView, DomainState } from '../api/app';
+import { ampsText } from './current';
 
 /**
  * A card's state: a problem (red stops the run, orange worth a look), in this run, not in it, done,
@@ -149,7 +150,7 @@ export function Amps({ dev, say = false }: { dev?: DeviceView; say?: boolean }) 
   if (!dev?.online || used.length === 0) return null;
   const none = used.some((c) => c.current === false);
   const a = used.map((c) => c.rms_a).filter((x): x is number => x != null);
-  const text = a.length ? `${Math.max(...a).toFixed(1)} A` : '—';
+  const text = a.length ? `${ampsText(Math.max(...a))} A` : '—';
   return <span className={['shrink-0 font-mono text-[11px] tabular-nums', none ? 'font-semibold text-warning-600 dark:text-warning-400' : 'text-gray-600 dark:text-gray-300'].join(' ')}>{none && say ? `${text} no current` : text}</span>;
 }
 

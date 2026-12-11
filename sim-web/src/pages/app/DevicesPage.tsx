@@ -13,7 +13,7 @@ import { useTokenRenewed } from '../../app/UserBar';
 import { WatchTag } from '../../app/WatchTag';
 import { appBase, who } from '../../app/results';
 import { ConnLabel, fullWhen, shortWhen, SideBadge, Spinner } from '../../components/ui';
-import { MIN_CURRENT_A } from '../../app/current';
+import { ampsText, MIN_CURRENT_A } from '../../app/current';
 
 /** Under this a battery is low, as mapper-server's readiness says (LOW_BATTERY_PCT). */
 const LOW_BATTERY = 20;
@@ -249,7 +249,7 @@ function Amps({ chans, end }: { chans: Chan[]; end?: string }) {
         <span key={c.ch}>
           {i > 0 && <span className="text-gray-400"> · </span>}
           {c.l && <span className="font-normal text-gray-500 dark:text-gray-400">{c.l} </span>}
-          <span style={{ color: chColor(c.ch) }}>ch{c.ch}</span> {c.a == null ? '—' : c.a.toFixed(1)}
+          <span style={{ color: chColor(c.ch) }}>ch{c.ch}</span> {c.a == null ? '—' : ampsText(c.a)}
         </span>
       ))}
       <span>A{none ? ' · no current' : ''}</span>
@@ -386,7 +386,7 @@ function DeviceSheet({
           {c.endName && <b className="text-gray-900 dark:text-white">{c.endName}</b>}
           ch{c.ch}
         </span>
-        <b className={['block text-base tabular-nums', lo ? 'text-warning-700 dark:text-warning-400' : 'text-gray-900 dark:text-white'].join(' ')}>{c.a == null ? '—' : `${c.a.toFixed(1)} A`}</b>
+        <b className={['block text-base tabular-nums', lo ? 'text-warning-700 dark:text-warning-400' : 'text-gray-900 dark:text-white'].join(' ')}>{c.a == null ? '—' : `${ampsText(c.a)} A`}</b>
         {lo && <span className="text-warning-700 dark:text-warning-400">no current</span>}
       </div>
     );

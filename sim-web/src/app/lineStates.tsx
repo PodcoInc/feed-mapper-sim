@@ -142,13 +142,13 @@ const MARK: Record<LineKey, string> = {
  * with a white mark; no longer counts, a step bigger (r + 1) on the graph, r 10.3 white with a 1.5
  * grey ring and a gray-700 mark (dark: gray-900 with a gray-200 mark).
  */
-export function LineBadge({ k, cx, cy, r = 10 }: { k: LineKey; cx: number; cy: number; r?: number }) {
+export function LineBadge({ k, cx, cy, r = 10, person = false }: { k: LineKey; cx: number; cy: number; r?: number; person?: boolean }) {
   const s = LINE[k];
   const rr = s.live ? r : r + 1;
   const sc = rr / 11;
   return (
     <g className="pointer-events-auto">
-      <title>{`${s.label}: ${s.meaning}`}</title>
+      <title>{person ? `${s.label} by a person: ${PERSON_MEANING}` : `${s.label}: ${s.meaning}`}</title>
       {s.live ? (
         <circle cx={cx} cy={cy} r={rr} fill={s.color} />
       ) : (
@@ -163,6 +163,21 @@ export function LineBadge({ k, cx, cy, r = 10 }: { k: LineKey; cx: number; cy: n
         strokeLinejoin="round"
         className={s.live ? 'stroke-white' : 'stroke-gray-700 dark:stroke-gray-200'}
       />
+      {person && <PersonMark cx={cx + rr * 0.85} cy={cy + rr * 0.75} r={rr * 0.6} color={s.color} />}
+    </g>
+  );
+}
+
+/** A decided result's words (the legend's row and the badge's hover): someone chose it, the run could not. */
+export const PERSON_MEANING = 'the run could not tell; someone chose this head (or which wire goes where) and said how they know.';
+
+/** A decided result's mark on its badge's lower right: a small person on white, ringed in the badge's colour. */
+export function PersonMark({ cx, cy, r, color }: { cx: number; cy: number; r: number; color: string }) {
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r={r} className="fill-white dark:fill-gray-900" stroke={color} strokeWidth={1.2} />
+      <circle cx={cx} cy={cy - r * 0.3} r={r * 0.3} fill={color} />
+      <path d={`M${cx - r * 0.55} ${cy + r * 0.6} q${r * 0.55} ${-r * 0.75} ${r * 1.1} 0`} fill="none" stroke={color} strokeWidth={1.1} strokeLinecap="round" />
     </g>
   );
 }
@@ -229,6 +244,7 @@ export const LEGEND_WORDS = {
   badge: 'The badge on the line',
   live: 'Still counts',
   gone: 'Needs a new run — the badge says why',
+  person: 'Matched by a person',
   noHead: 'No head (no line): the run found no head — check the clamps, then run mapping again.',
 };
 
@@ -265,7 +281,7 @@ export function LineLegend({ by = 'channel' }: { by?: 'wire' | 'channel' } = {})
     { kind: 'dotted', text: LEGEND_WORDS.dotted },
   ];
   const rows = (live: boolean) =>
-    LINE_STATES.filter((s) => s.live === live && s.key !== 'no_head').map((s) => (
+    LINE_STATES.filter((s) => s.live === live && s.key !== 'no_head').flatMap((s) => [
       <tr key={s.key} className="border-t border-gray-100 align-top dark:border-gray-700">
         <td className="py-1.5 pr-1">
           {/* Every badge 24 px here, live or not. */}
@@ -278,8 +294,23 @@ export function LineLegend({ by = 'channel' }: { by?: 'wire' | 'channel' } = {})
         </td>
         <td className="py-1.5 pr-1.5 text-gray-700 dark:text-gray-200">{s.meaning}</td>
         <td className="py-1.5 text-gray-600 dark:text-gray-300">{s.todo}</td>
-      </tr>
-    ));
+      </tr>,
+      // Under Matched: the same, chosen by a person (decided), its badge with the person mark (A2).
+      ...(s.key === 'matched'
+        ? [
+            <tr key="matched-person" className="border-t border-gray-100 align-top dark:border-gray-700">
+              <td className="py-1.5 pr-1">
+                <svg viewBox="0 0 28 26" className="h-6.5 w-7" aria-hidden>
+                  <LineBadge k="matched" cx={11} cy={11} r={10} person />
+                </svg>
+              </td>
+              <td className="py-1.5 pr-1.5 font-semibold text-gray-800 dark:text-gray-100">{LEGEND_WORDS.person}</td>
+              <td className="py-1.5 pr-1.5 text-gray-700 dark:text-gray-200">{PERSON_MEANING.charAt(0).toUpperCase() + PERSON_MEANING.slice(1)}</td>
+              <td className="py-1.5 text-gray-600 dark:text-gray-300">{s.todo}</td>
+            </tr>,
+          ]
+        : []),
+    ]);
   const group = (text: string) => (
     <tr>
       <td colSpan={4} className="bg-gray-50 px-1.5 pt-2 pb-1 text-[11px] font-semibold text-gray-700 dark:bg-gray-800 dark:text-gray-200">

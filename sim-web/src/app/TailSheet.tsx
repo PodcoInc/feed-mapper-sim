@@ -5,7 +5,7 @@ import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
-import { agreesWords, explainSheet, noDeviceLine, sameRunMaps, sheetNextFor, hasSameCount, phaseCount, pairLabel, removedEarlier, runWires, partnerRemoval, PARTNER_REMOVED, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
+import { agreesWords, replacedByLine, settledLine, explainSheet, noDeviceLine, sameRunMaps, sheetNextFor, hasSameCount, phaseCount, pairLabel, removedEarlier, runWires, partnerRemoval, PARTNER_REMOVED, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
 import { reasonDetail, STATUS, StatusChip, type Status } from './StatusChip';
@@ -107,7 +107,10 @@ export function TailSheet({
   const [picked, setPicked] = useState<string | null>(null);
   // A run's match against a confirmed result: drawn first (head with both tails), then two choices.
   const conflictPicture = !!d && !!run && end?.outcome === 'matched' && !!end.matched_end && (settle ? waitingInConflict(end.standing, d) : !record && d.status === 'conflict' && d.run_id === run.id);
-  const view = d ? sheetView(site, d, run, end, cableEnds, user, !!runId || settle, picked, settle, record) : null;
+  // Site mode, a settled result standing and the owner's newer run waiting with another answer: the sheet
+  // says what stands (as the card), the newer run's answer under its headline (full-3 #3, T-05).
+  const standsNow = !record && !runId && !!d?.how && !!d.confirmed && d.confirmed.from_run_id !== run?.id;
+  const view = d ? sheetView(site, d, run, end, cableEnds, user, !!runId || (settle && !standsNow), picked, settle, record) : null;
   // The run's answer is what already stands (no head against a confirmed Not connected, or the same
   // head on the same wires against a confirmed match; DEMO-50 DB-26): nothing to settle, its why folded.
   const stands = d?.confirmed && d.confirmed.from_run_id !== run?.id ? d.confirmed : null;
@@ -149,7 +152,8 @@ export function TailSheet({
           </Link>
         )}
       </p>
-    ) : x?.foot ? (
+    ) : x?.foot && !(!record && d && byLine(d)) ? (
+      // (Site mode: the line under the header already says who settled it, how and when.)
       <p>
         {x.foot}
         {x.note && <span className="block text-gray-500 dark:text-gray-400">“{x.note}”</span>}
@@ -174,11 +178,19 @@ export function TailSheet({
                 detail={stands.outcome === 'matched' ? `${stands.matched_end?.name ?? ''} · ${agreeW.detail}` : agreeW.detail}
                 className="min-w-0 !whitespace-normal"
               />
+            ) : view.c.k === 'not_right' ? (
+              // Marked Not right: the card's chip (✕ Not right), not a bare No head (full-3 #4).
+              <GoneChip k="not_right" />
             ) : view.found ? (
               // A run's record: what it found, not what stands now.
               <FoundChip head={view.found} />
             ) : (
-              <StatusChip status={view.status} detail={view.detail ?? reasonDetail(view.reason, view.heads)} className={view.detail ? 'min-w-0 !whitespace-normal' : undefined} />
+              <StatusChip
+                status={view.status}
+                // Site mode: a person's choice says so ("Matched · decided", "Not connected · decided"; A2).
+                detail={view.detail ?? (!record && d?.how === 'decided' && (view.status === 'matched' || view.status === 'not_connected') ? 'decided' : reasonDetail(view.reason, view.heads))}
+                className={view.detail ? 'min-w-0 !whitespace-normal' : undefined}
+              />
             ))}
           {view && !view.gone && later && <GoneChip k="replaced" />}
           {!record && <EndWatchTag deviceId={watchEnd?.device_id} />}
@@ -189,10 +201,20 @@ export function TailSheet({
         {/* Whose it is and its device now, ▶ Watch at its end; then the run the evidence below is from (my-tails §5). */}
         {/* Site mode only: a run's record says what the run found, not the device on it now. */}
         {d && !record && <EndHeadLine side="tail" end={watchEnd} owner={d.cable_end.user ?? null} />}
-        {view?.runAt && run && (
-          <Link to={`${base}/runs/${run.id}`} className="text-[12px] text-brand-600 hover:underline dark:text-brand-400">
-            Run of {view.runAt} ›
+        {/* Site mode: who settled what stands and how they know (decided-mark A2), or whose result replaced it. */}
+        {d && !record && byLine(d) && <p className="mt-1 rounded-lg bg-success-50 px-2 py-1 text-[12.5px] font-semibold text-success-800 dark:bg-success-500/10 dark:text-success-300">{byLine(d)}</p>}
+        {/* What stands came from an earlier run: its link (the newer one is in the ↻ line), else the run shown. */}
+        {standsNow && d?.confirmed?.from_run_id ? (
+          <Link to={`${base}/runs/${d.confirmed.from_run_id}`} className="text-[12px] text-brand-600 hover:underline dark:text-brand-400">
+            The run it came from ›
           </Link>
+        ) : (
+          view?.runAt &&
+          run && (
+            <Link to={`${base}/runs/${run.id}`} className="text-[12px] text-brand-600 hover:underline dark:text-brand-400">
+              Run of {view.runAt} ›
+            </Link>
+          )
         )}
       </div>
       <ScrollBody className="px-4 pt-2 pb-3">
@@ -222,6 +244,15 @@ export function TailSheet({
               </p>
             )}
             <p className="text-[16px] leading-snug font-semibold text-gray-900 dark:text-white">{headline}</p>
+            {standsNow && settle && !agrees && end && run && (
+              <p className="rounded-lg border border-gray-300 bg-gray-50 px-2.5 py-1.5 text-[13px] text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100">
+                ↻ Newer run{' '}
+                <Link to={`${base}/runs/${run.id}`} className="font-semibold text-brand-600 hover:underline dark:text-brand-400">
+                  {dayTime(run.finished_at ?? run.queued_at)} ›
+                </Link>
+                : {end.outcome === 'matched' ? `found ${end.matched_end?.name ?? 'a head'}` : end.outcome === 'no_match' ? 'no head' : end.reason === 'channel_ambiguous' ? 'phases unclear' : 'cannot tell'}. It waits for you below; until then {d.cable_end.name} stays as it is.
+              </p>
+            )}
             {nextText && <Next text={nextText} />}
             {lead && <p className="text-[13px] text-gray-600 dark:text-gray-300">{lead}</p>}
             {conflictPicture ? (
@@ -291,12 +322,29 @@ export function TailSheet({
                 : 'bg-brand-600 text-white hover:bg-brand-700',
             ].join(' ')}
           >
-            {nextLabel ?? 'Next'} ›
+            {nextLabel ?? 'Next tail'} ›
           </button>
         )}
       </ScrollBody>
     </div>
   );
+}
+
+/**
+ * The site sheet's line under its header: a decided result (or one that replaced another), who and how
+ * they know; a result another replaced, by whom. None for a plain confirmed one (its footer says it).
+ */
+function byLine(d: ResultDetail): string | null {
+  // The other tails' results it replaced (confirmed.replaced; an item on this very tail is its own earlier one).
+  const replaced = ((d.confirmed as (ResultDetail['confirmed'] & { replaced?: { cable_end: { id: string; name: string } }[] }) | null)?.replaced ?? [])
+    .filter((r) => r.cable_end.id !== d.cable_end.id)
+    .map((r) => r.cable_end.name);
+  if (d.how && d.decided_by && (d.status === 'matched' || d.status === 'no_match')) {
+    const line = settledLine({ how: d.how, who: who(d.decided_by), head: d.status === 'matched' ? (d.matched_end?.name ?? null) : null, note: d.confirmed?.note, at: dayTime(d.decided_at), replaced });
+    if (line) return `${d.how === 'decided' ? '👤 ' : '✓ '}${line}`;
+  }
+  if (d.replaced_by?.result) return `⇄ ${replacedByLine({ who: who(d.replaced_by.result.user ?? d.replaced_by.user), tail: d.replaced_by.result.cable_end.name, at: dayTime(d.replaced_by.at) })}`;
+  return null;
 }
 
 /** A replaced result that still stands as a suggestion: what happened, and what can be done now. */
@@ -722,7 +770,7 @@ function sheetView(
         ? `Its confirmed result was replaced by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}. What stands: ${who(d.replaced_by.result.user)}'s ${d.replaced_by.result.cable_end.name} ↔ ${d.replaced_by.result.matched_end?.name ?? 'not connected'}. Run mapping again to check, or ask ${who(d.replaced_by.user)}.`
         : partnerRemoval(d.replaced_by.note)
           ? `${PARTNER_REMOVED} (${who(d.replaced_by.user)}), ${shortWhen(d.replaced_by.at)}${partnerRemoval(d.replaced_by.note)!.note ? `: “${partnerRemoval(d.replaced_by.note)!.note}”` : ''}.`
-          : `Cleared in Feed Portal by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}.`,
+          : `Cleared by an admin (${who(d.replaced_by.user)}), ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}.`,
     );
   const reason = useRun ? end.reason : d.reason;
   const heads = useRun ? (end.reason_detail?.candidates?.length ?? 0) : d.candidates.length;

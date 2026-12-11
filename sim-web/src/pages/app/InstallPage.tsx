@@ -26,7 +26,7 @@ import { NoDeviceIcon } from '../../app/NoDeviceIcon';
 import { useSimHint } from '../../app/simHints';
 import { defaultSlots, effectiveSlots, pickSlot, sameSlots, wiringWords, type Slots } from '../../app/wiring';
 import { changeStep1, differing, fromSaved, NO_OWN, overRange, portModels, setPortModel, type Own } from '../../app/ctPorts';
-import { MIN_CURRENT_A } from '../../app/current';
+import { ampsText, MIN_CURRENT_A } from '../../app/current';
 
 const CT_KEY = 'feed_mapper_sim_last_ct';
 
@@ -1271,7 +1271,7 @@ function CtBinding({
                     <span className={`block text-xs ${on ? 'font-semibold' : 'font-normal'}`} style={{ color: col }}>
                       ch{i + 1}
                     </span>
-                    <span className="block font-mono text-[11px] text-gray-600 dark:text-gray-300">{on ? (a === undefined ? 'in use' : `${a.toFixed(1)} A`) : 'not used'}</span>
+                    <span className="block font-mono text-[11px] text-gray-600 dark:text-gray-300">{on ? (a === undefined ? 'in use' : `${ampsText(a)} A`) : 'not used'}</span>
                   </span>
                 </button>
                 {/* The socket on the device's edge the CT's lead comes out of: on 2 or 3 phases its line

@@ -120,7 +120,7 @@ export default function SettleList() {
             tailId={sheetTail}
             onClose={() => open(null)}
             onNext={next ? () => open(next.cable_end.id) : undefined}
-            nextLabel={next ? `Next: ${next.cable_end.name}` : undefined}
+            nextLabel={next ? `Next tail: ${next.cable_end.name}` : undefined}
             onChanged={load}
           />
         </SheetDock>

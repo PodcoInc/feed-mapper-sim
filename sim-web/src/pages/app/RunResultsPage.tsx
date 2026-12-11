@@ -190,7 +190,7 @@ export default function RunResultsPage() {
             runId={runId}
             onClose={() => setParams({})}
             onNext={nextId ? () => open(nextId) : undefined}
-            nextLabel={nextName ? `Next: ${nextName}` : undefined}
+            nextLabel={nextName ? `Next tail: ${nextName}` : undefined}
             onChanged={load}
             record
           />

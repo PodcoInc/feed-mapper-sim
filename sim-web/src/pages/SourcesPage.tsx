@@ -208,6 +208,10 @@ function peakOf(d: Pick<Draft, 'rms_a' | 'harmonics' | 'load'> & Partial<Pick<Dr
   return Math.max(1, d.rms_a * Math.SQRT2 * Math.max(...each));
 }
 
+/** Scroll's speeds (real time, 1/10, 1/50: a 50 Hz source a cycle a second, 1/60: a 60 Hz one) and where the last one chosen is kept. */
+const SCROLL_SPEEDS = [1, 0.1, 0.02, 1 / 60];
+const SCROLL_SPEED_KEY = 'sim.sources.scrollSpeed';
+
 /** mapper-server's default min_amps: below it, RMS over a capture, a channel carries no usable current. */
 const SERVER_MIN_AMPS = 0.5;
 
@@ -398,7 +402,11 @@ function Editor({
   const [show, setShow] = useState<'one' | 'three' | 'beside'>('one');
   const [beside, setBeside] = useState('');
   const [steady, setSteady] = useState(true);
-  const [speed, setSpeed] = useState(1);
+  // Scroll's speed: 1/60 (a 60 Hz cycle a second) unless chosen otherwise (remembered in this browser; user 2026-12-11).
+  const [speed, setSpeed] = useState<number>(() => {
+    const v = Number(localStorage.getItem(SCROLL_SPEED_KEY));
+    return SCROLL_SPEEDS.includes(v) ? v : 1 / 60;
+  });
   const [seconds, setSeconds] = useState(30);
   const [cycles, setCycles] = useState(1);
   const [parts, setParts] = useState(false);
@@ -406,6 +414,8 @@ function Editor({
   const perPhase = draft.phases === 3 && draft.phase_harmonics?.length === 3;
   const perPhaseLoad = draft.phases === 3 && draft.phase_loads?.length === 3;
   const clock = useMemo(() => new Clock(), []);
+  // The clock runs at Scroll's speed only while scrolling; held still, it keeps real time as before.
+  useEffect(() => clock.setSpeed(steady ? 1 : speed), [clock, steady, speed]);
   const saved = JSON.stringify(draftOf(s));
   const dirty = JSON.stringify(draft) !== saved;
   // A saved change from elsewhere comes back with the list.
@@ -680,13 +690,14 @@ function Editor({
                   value={speed}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    clock.setSpeed(v);
                     setSpeed(v);
+                    localStorage.setItem(SCROLL_SPEED_KEY, String(v));
                   }}
                 >
                   <option value={1}>real time</option>
                   <option value={0.1}>1/10 speed</option>
                   <option value={0.02}>1/50 speed</option>
+                  <option value={1 / 60}>1/60 speed</option>
                 </select>
               )}
             </div>

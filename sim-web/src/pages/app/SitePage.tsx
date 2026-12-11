@@ -352,7 +352,8 @@ export default function SitePage() {
       )}
       <GeneralWarnings warnings={state?.warnings ?? []} />
 
-      {sheetTail && (
+      {/* No sheet over the Signed out / cannot reach box: nothing to show in it (full-3 #7). */}
+      {sheetTail && !boxed && (
         // The tail's sheet over the map's bottom: the map stays as it is behind it, no dim backdrop.
         // `app-bar`: the page's bottom bar while it is open, so floating buttons sit above it, not on its buttons.
         <SheetDock onClose={() => openTail(null)}>
@@ -362,12 +363,12 @@ export default function SitePage() {
             runId={sheetRun}
             onClose={() => openTail(null)}
             onNext={next ? () => openTail(next.cable_end.id) : undefined}
-            nextLabel={next ? `Next: ${next.cable_end.name}` : undefined}
+            nextLabel={next ? `Next tail: ${next.cable_end.name}` : undefined}
             onChanged={loadResults}
           />
         </SheetDock>
       )}
-      {cardEnd && (
+      {cardEnd && !boxed && (
         <SheetDock onClose={() => setOver('card', null)}>
           <EndSheet
             name={cardEnd.name}
@@ -481,7 +482,7 @@ const NO_READING: Record<string, string> = { no_current: 'No current', clipped: 
 
 /** What the board draws for a tail. */
 type Draw =
-  | { kind: 'cable'; head: string; status: Status; pairs: number[][] | null }
+  | { kind: 'cable'; head: string; status: Status; pairs: number[][] | null; person?: boolean }
   | { kind: 'cands'; heads: string[]; k: 'cannot_tell' | 'phases_unclear' }
   | { kind: 'edge'; k: LineKey; stub: boolean };
 
@@ -522,6 +523,13 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
   // Replaced, its suggestion still standing (P2): as its status, with the tag.
   if (replacedLive(r)) return { ...lookOf(e, { ...r, replaced: false }), later: 'replaced' };
   const status = statusOfEnd(r.status, r.how, r.reason);
+  // Settled, and its owner's newer run recorded it since (still to settle): said on the card (full-3 #3).
+  // The server's newer_agrees: false, a newer run with another answer; true, the same (no news); absent
+  // (an older server): any newer run not settled yet.
+  const na = (r as ResultRow & { newer_agrees?: boolean | null }).newer_agrees;
+  const newer = (na === undefined ? !!r.how && !!r.run_id && !!r.from_run_id && r.run_id !== r.from_run_id : na === false) ? '↻ Newer run to settle' : undefined;
+  // Settled by a person's choice (decided), not by confirming a run's answer: said on the chip, marked on the line (A2).
+  const decided = r.how === 'decided' && (status === 'matched' || status === 'not_connected') ? 'decided' : undefined;
   const cands = r.candidates.map((c) => c.external_id);
   const names = r.candidates.map((c) => c.name).join(' / ');
   switch (status) {
@@ -529,8 +537,8 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
     case 'to_confirm':
     case 'conflict':
       return r.matched_end
-        ? { status, gone: null, draw: { kind: 'cable', head: r.matched_end.external_id, status, pairs: wirePairs(r) }, grey: false }
-        : { status, gone: null, draw: null, grey: false };
+        ? { status, detail: decided, gone: null, draw: { kind: 'cable', head: r.matched_end.external_id, status, pairs: wirePairs(r), person: !!decided }, note: newer, grey: false }
+        : { status, detail: decided, gone: null, draw: null, note: newer, grey: false };
     case 'phases_unclear':
       // On one head: that cable, orange dashed (which phase goes where is not known). On several: as cannot tell.
       return cands.length === 1
@@ -548,7 +556,7 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
       return { status, detail: size?.short, gone: null, draw: { kind: 'edge', k: 'no_head', stub: false }, grey: false };
     }
     case 'not_connected':
-      return { status, gone: null, draw: null, grey: true };
+      return { status, detail: decided, gone: null, draw: null, note: newer, grey: true };
     default:
       // Not tested; its recording missing says so (P3).
       return { status, detail: reasonDetail(r.reason), gone: null, draw: null, note: readingReason(r.reason)?.short, grey: status === 'not_tested' };
@@ -682,7 +690,7 @@ function SiteBoard({
     const d = looks.get(t.id)?.draw;
     if (d?.kind !== 'cable' || !headIds.has(d.head)) return [];
     const h = heads.find((x) => x.id === d.head);
-    return [{ head: d.head, tail: t.id, tailId: t.end?.id ?? t.kept?.id ?? null, status: d.status, pairs: d.status === 'phases_unclear' ? null : fillPairs(d.pairs, h ? phasesOf(h) : 0, phasesOf(t)) }];
+    return [{ head: d.head, tail: t.id, tailId: t.end?.id ?? t.kept?.id ?? null, status: d.status, person: !!d.person, pairs: d.status === 'phases_unclear' ? null : fillPairs(d.pairs, h ? phasesOf(h) : 0, phasesOf(t)) }];
   });
   // By the cable's wires (L1…), as the result keeps them: they outlive the devices.
   const linked = linkedChannels(cables);
@@ -778,6 +786,7 @@ function SiteBoard({
               tail={l.tail}
               pairs={l.pairs}
               status={l.status}
+              person={l.person}
               onTap={l.tailId ? () => onTail(l.tailId!) : undefined}
             />
           ))}

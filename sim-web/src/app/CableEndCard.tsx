@@ -12,6 +12,7 @@ import { GoneChip, LineBadge, lineDash, strokeOf, type LineKey } from './lineSta
 import { noteClass, readingOf } from './reading';
 import { useNow } from './UserBar';
 import { issueSentence } from './startCheck';
+import { ampsText } from './current';
 
 /**
  * A cable end as a card, the same on the app's Map and Results: its icon and name, a status chip and
@@ -279,7 +280,7 @@ function Amps({
               {wireName(w, phases)}
             </span>
             {c && <span className="text-gray-500 dark:text-gray-400">ch{c.ch}</span>}
-            <span className="ml-auto text-gray-800 dark:text-gray-100" title={title}>{!c || c.a === null ? '—' : `${c.a.toFixed(1)} A`}</span>
+            <span className="ml-auto text-gray-800 dark:text-gray-100" title={title}>{!c || c.a === null ? '—' : `${ampsText(c.a)} A`}</span>
           </div>
         );
       })}
@@ -411,12 +412,15 @@ export function CableLines({
   status,
   lineKey,
   onTap,
+  person = false,
 }: {
   at: Map<string, DOMRect>;
   head: string;
   tail: string;
   pairs: number[][] | null;
   status?: Status;
+  /** A decided result: its badge carries the person mark. */
+  person?: boolean;
   /** The line's state when not one of the live statuses (a grey one: replaced, cleared, not right). */
   lineKey?: LineKey;
   /** A tap on the line (its badge or a wire): open its tail. */
@@ -449,7 +453,7 @@ export function CableLines({
         <path d={path(y1, ty, x1, t.left)} fill="none" stroke={strokeOf(k, mid.hc)} strokeWidth={2.2} strokeDasharray={dash} />
         {k && (
           <g {...tap}>
-            <LineBadge k={k} cx={(x1 + t.left) / 2} cy={(y1 + ty) / 2} r={8} />
+            <LineBadge k={k} cx={(x1 + t.left) / 2} cy={(y1 + ty) / 2} r={8} person={person} />
           </g>
         )}
       </>
@@ -487,7 +491,7 @@ export function CableLines({
           <path d={path(bh.y, bt.y, bh.x, bt.x)} fill="none" stroke={ink} strokeWidth={2.2} strokeDasharray={dash} />
           {k && (
             <g {...tap}>
-              <LineBadge k={k} cx={(bh.x + bt.x) / 2} cy={(bh.y + bt.y) / 2} r={8} />
+              <LineBadge k={k} cx={(bh.x + bt.x) / 2} cy={(bh.y + bt.y) / 2} r={8} person={person} />
             </g>
           )}
         </>
@@ -499,7 +503,7 @@ export function CableLines({
         <path d={path(y1, y2, h.right + 10, t.left - 10)} fill="none" stroke={unsure ? STATUS.cannot_tell.color : 'var(--color-gray-400)'} strokeWidth={3.5} strokeLinecap="round" strokeDasharray={dash} />
         {k && (
           <g {...tap}>
-            <LineBadge k={k} cx={(h.right + t.left) / 2} cy={(y1 + y2) / 2} r={8} />
+            <LineBadge k={k} cx={(h.right + t.left) / 2} cy={(y1 + y2) / 2} r={8} person={person} />
           </g>
         )}
       </>
@@ -525,7 +529,7 @@ export function CableLines({
       ))}
       {k && (
         <g {...tap}>
-          <LineBadge k={k} cx={cx} cy={cy} r={8} />
+          <LineBadge k={k} cx={cx} cy={cy} r={8} person={person} />
         </g>
       )}
     </>
