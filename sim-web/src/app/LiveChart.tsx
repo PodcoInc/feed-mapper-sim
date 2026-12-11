@@ -23,7 +23,7 @@ function axis(max: number): { step: number; top: number } {
 }
 
 /**
- * A watched device's current, one line per wire, over the last 20 s (the readings kept): amps from 0
+ * A watched device's current, one line per wire (the grid and labels recessive, light and dark), over the last 20 s (the readings kept): amps from 0
  * on the left, the newest value written at each line's end. RMS each reading, never a waveform.
  */
 export function LiveChart({ sets, wires }: { sets: LiveSet[]; wires: LiveWire[] }) {
@@ -51,16 +51,16 @@ export function LiveChart({ sets, wires }: { sets: LiveSet[]; wires: LiveWire[] 
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" className="block" role="img" aria-label={`Current of ${wires.map((w) => w.label).join(', ')}, last ${secs} s`}>
       {ticks.map((a, i) => (
         <g key={i}>
-          <line x1={L} x2={L + pw} y1={y(a)} y2={y(a)} stroke="#eaecf0" />
-          <text x={L - 4} y={y(a) + 3.5} fontSize="9.5" textAnchor="end" fill="#475467">
+          <line x1={L} x2={L + pw} y1={y(a)} y2={y(a)} strokeWidth="0.6" className="stroke-gray-200 dark:stroke-gray-700" />
+          <text x={L - 4} y={y(a) + 3.5} fontSize="9.5" textAnchor="end" className="fill-gray-500 dark:fill-gray-400">
             {Number(a.toFixed(2))} A
           </text>
         </g>
       ))}
-      <text x={L} y={H - 5} fontSize="9.5" fill="#475467">
+      <text x={L} y={H - 5} fontSize="9.5" className="fill-gray-500 dark:fill-gray-400">
         −{secs} s
       </text>
-      <text x={L + pw} y={H - 5} fontSize="9.5" textAnchor="end" fill="#475467">
+      <text x={L + pw} y={H - 5} fontSize="9.5" textAnchor="end" className="fill-gray-500 dark:fill-gray-400">
         now
       </text>
       {wires.map((w) => {

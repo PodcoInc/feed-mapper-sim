@@ -1,6 +1,6 @@
 import type { CableEnd, ResultRow } from '../api/app';
-import { EndWatch, EndWatchTag } from './EndWatch';
-import { DEVICE_HINT, explainSheet, headStatusOfTails, headWords, noDeviceLine, sheetNextFor } from './explain';
+import { EndHeadLine, EndWatch, EndWatchTag } from './EndWatch';
+import { DEVICE_HINT, explainSheet, headStatusOfTails, headWords, noDeviceLine, noDeviceNext, sheetNextFor } from './explain';
 import { ScrollBody } from './ScrollBody';
 import { StatusChip, statusOfEnd, type Status } from './StatusChip';
 import { Next } from './TailSheet';
@@ -21,7 +21,7 @@ const settledBy = (r: ResultRow) => (r.how && r.decided_by ? `${r.how === 'decid
 /**
  * The sheet of a card that has no tail sheet (D, the same skeleton, no settle buttons): a head (its tails,
  * each opening its own sheet), or a tail the app has no record of yet (never installed). Its device
- * is one line with its ▶ Watch (EndWatch); it is changed only from the site page's + Install (one way in).
+ * is a header line with its ▶ Watch (EndHeadLine, EndWatch); it is changed only from the site page's + Install (one way in).
  */
 export function EndSheet({
   name,
@@ -53,12 +53,17 @@ export function EndSheet({
 }) {
   const head = side === 'head';
   const tails = head ? tailsOfHead(rows, id) : [];
-  // A head: what its tails say. A tail never installed: as a tail sheet's Not tested.
+  // A result to keep when its device is gone: a tail on it (a head is settled by its tails; its own
+  // No tail row is not one: QA-50 H-27). A tail never installed has none.
+  const hasResult = tails.length > 0;
+  // A head: what its tails say (no device and no result: put one on). A tail never installed: as a tail sheet's Not tested.
   const words = head
-    ? headWords(
-        name,
-        tails.map((t) => ({ name: t.cable_end.name, settled: t.status === 'matched', owner: t.cable_end.user ? who(t.cable_end.user) : null, mine: t.cable_end.user?.id === user })),
-      )
+    ? !end && !hasResult
+      ? { title: headWords(name, []).title, next: noDeviceNext(name, 'head'), lead: null }
+      : headWords(
+          name,
+          tails.map((t) => ({ name: t.cable_end.name, settled: t.status === 'matched', owner: t.cable_end.user ? who(t.cable_end.user) : null, mine: t.cable_end.user?.id === user })),
+        )
     : (() => {
         const c = { k: 'not_tested' as const, notRecorded: false, tail: name, noDevice: !end };
         return { title: explainSheet(c).title, next: sheetNextFor(c, null, true, end ? null : name), lead: null };
@@ -81,11 +86,16 @@ export function EndSheet({
             ×
           </button>
         </div>
+        {/* Whose it is and its device now, ▶ Watch at its end (my-tails §5). */}
+        <EndHeadLine side={side} end={end} owner={row?.cable_end.user ?? end?.user ?? null} />
       </div>
       <ScrollBody className="px-4 pt-2 pb-3">
         <div className="space-y-2.5 pt-1.5 text-sm">
+          {/* Its watch first (the live current, or why not): now, before what the runs found. */}
+          {end && <EndWatch end={end} owner={row?.cable_end.user ?? end.user ?? null} />}
           <p className="text-[16px] leading-snug font-semibold text-gray-900 dark:text-white">{words.title}</p>
-          <Next text={words.next} />
+          {/* Next only when the reader has something to do. */}
+          {words.next && <Next text={words.next} />}
           {words.lead && <p className="text-[13px] text-gray-600 dark:text-gray-300">{words.lead}</p>}
           {/* Its tails, each with its status and who settled it: a tap opens that tail's sheet. */}
           {tails.length > 0 && (
@@ -107,15 +117,13 @@ export function EndSheet({
               ))}
             </ul>
           )}
-          {/* Footer: its device in one line with its watch (or none now), and where a device is changed. */}
+          {/* Footer: no device now (the result stays only when there is one), or where a device is changed. */}
           <div className="space-y-1 border-t border-gray-100 pt-2 text-[12.5px] text-gray-700 dark:border-gray-800 dark:text-gray-200">
             {end ? (
-              // Its device in one line and its watch (heads and your own tails, online).
-              <EndWatch end={end} />
+              <p className="text-gray-500 dark:text-gray-400">{DEVICE_HINT}</p>
             ) : (
-              <p className="text-gray-600 dark:text-gray-300">{kept ? noDeviceLine(name, keptAt) : `No device on ${name} yet.`}</p>
+              <p className="text-gray-600 dark:text-gray-300">{kept ? noDeviceLine(name, keptAt, !hasResult) : `No device on ${name} yet.`}</p>
             )}
-            {end && <p className="text-gray-500 dark:text-gray-400">{DEVICE_HINT}</p>}
           </div>
         </div>
       </ScrollBody>

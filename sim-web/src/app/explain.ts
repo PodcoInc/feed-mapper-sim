@@ -626,9 +626,17 @@ export function noDeviceMeasure(name: string, first = false): string {
   return `To measure it${first ? '' : ' again'}, install a device on ${name} with + Install on the site page.`;
 }
 
-/** The tail sheet's one grey line for a cable end with no device (D): the result stays with the cable. */
+/**
+ * A sheet's one grey line for a cable end with no device (D): when its device was taken off, and,
+ * only when it has a result, that the result stays with the cable. `untested`: no result.
+ */
 export function noDeviceLine(name: string, at: string | null, untested = false): string {
-  return untested ? `No device on ${name} now.` : `No device on ${name} now${at ? ` (taken off ${at})` : ''}; the result stays with the cable.`;
+  return `No device on ${name} now${at ? ` (taken off ${at})` : ''}${untested ? '.' : '; the result stays with the cable.'}`;
+}
+
+/** Next for a cable end with no device and no result: put one on (one way in), then a run can find its other end. */
+export function noDeviceNext(name: string, side: 'head' | 'tail'): string {
+  return `Put a device on ${name} with + Install on the site page; a run can then find its ${side === 'head' ? 'tail' : 'head'}.`;
 }
 
 /** One tail found on a head (a result or a suggestion on it), as the head's sheet and panel list it. */
@@ -643,24 +651,19 @@ export interface HeadTail {
 }
 
 /**
- * A head's sheet (D, as a tail's): the headline, Next for whoever reads it (the owners of its tails
- * not settled yet), and a lead when more than one tail is on it (a cable connects to one cable only).
+ * A head's sheet (D, as a tail's): the headline, Next only when the reader has something to do (their
+ * own tails not settled yet; null: no Next box), and a lead when more than one tail is on it (a cable
+ * connects to one cable only).
  * A head is never settled on its own: its tails are, so its sheet has no buttons.
  */
-export function headWords(head: string, tails: HeadTail[]): { title: string; next: string; lead: string | null } {
+export function headWords(head: string, tails: HeadTail[]): { title: string; next: string | null; lead: string | null } {
   const n = tails.length;
-  if (!n) return { title: `No run has found a tail for ${head}`, next: 'Nothing to do.', lead: null };
-  const open = tails.filter((t) => !t.settled);
-  const mine = open.filter((t) => t.mine).map((t) => t.name);
-  const byOwner = new Map<string, string[]>();
-  for (const t of open.filter((x) => !x.mine)) byOwner.set(t.owner ?? 'Its owner', [...(byOwner.get(t.owner ?? 'Its owner') ?? []), t.name]);
-  const parts = [
-    ...(mine.length ? [`Open ${list(mine)} below and settle ${mine.length > 1 ? 'them' : 'it'}.`] : []),
-    ...[...byOwner].map(([o, names]) => `${o} settles ${list(names)}.`),
-  ];
+  if (!n) return { title: `No run has found a tail for ${head}`, next: null, lead: null };
+  // Next only for the reader's own tails not settled yet: another's tail is its owner's (their sheet says so).
+  const mine = tails.filter((t) => !t.settled && t.mine).map((t) => t.name);
   return {
     title: `${head} has ${n} tail${n > 1 ? 's' : ''}`,
-    next: !open.length ? 'Nothing to do.' : `${parts.join(' ')}${mine.length ? '' : ' Nothing for you to do.'}`,
+    next: mine.length ? `Open ${list(mine)} below and settle ${mine.length > 1 ? 'them' : 'it'}.` : null,
     lead: n > 1 ? `Only one of them can be on ${head}.` : null,
   };
 }
@@ -1272,32 +1275,17 @@ export function measureWhere(next: string, noDevice?: string | null): string {
   return next.replace(/\b(run mapping again(?: from the site)?|run again|measure again)\b/i, (m) => `${m[0] === m[0].toUpperCase() ? 'M' : 'm'}easure again with ▶ Measure on the site page`);
 }
 
-/** A run's answer that says what already stands: its Next on the tail sheet. */
-export const AGREES_NEXT = 'This run says the same as what stands. Nothing to do.';
-
 /**
- * The tail sheet's Next for whoever reads it (D): the owner's step (explainSheet's), or, for anyone
- * else, who does it and that there is nothing for them to do. `runner`: who ran it, as the page names
- * people; `mine`: the reader is that person; `noDevice`: the end's name when it has no device now (the
- * step then puts one on first; the footer does not repeat it).
+ * The tail sheet's Next for whoever reads it (D), only when they have something to do: the owner's
+ * step (explainSheet's); null (no Next box) when there is nothing to do, or when the step is
+ * `runner`'s and the reader is someone else (`mine` false). `noDevice`: the end's name when it has no device now (the step
+ * then puts one on first; the footer does not repeat it); no device and never measured: put one on.
  */
-export function sheetNextFor(c: SheetCase, runner: string | null, mine: boolean, noDevice?: string | null): string {
+export function sheetNextFor(c: SheetCase, runner: string | null, mine: boolean, noDevice?: string | null): string | null {
+  if (runner && !mine) return null;
+  if (c.k === 'not_tested' && noDevice) return noDeviceNext(noDevice, 'tail');
   const own = measureWhere(explainSheet(c).next, noDevice);
-  if (mine || !runner) return own;
-  switch (c.k) {
-    case 'to_confirm':
-      return `${runner}, who ran it, checks on site and confirms. Nothing for you to do.`;
-    case 'conflict':
-    case 'cannot_tell':
-    case 'phases_unclear':
-    case 'no_head':
-      return `${runner}, who ran it, checks on site and settles it. Nothing for you to do.`;
-    case 'no_reading':
-    case 'not_right':
-      return `${runner}, who ran it, measures again. Nothing for you to do.`;
-    default:
-      return own;
-  }
+  return /^Nothing to do\.?$/.test(own) ? null : own;
 }
 
 /** A cable end removed in the partner system, then added again: a neutral line of its history (not a problem). */

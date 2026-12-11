@@ -4,14 +4,14 @@ import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
-import { AGREES_NEXT, agreesWords, explainSheet, noDeviceLine, sameRunMaps, sheetNextFor, hasSameCount, phaseCount, pairLabel, removedEarlier, runWires, partnerRemoval, PARTNER_REMOVED, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
+import { agreesWords, explainSheet, noDeviceLine, sameRunMaps, sheetNextFor, hasSameCount, phaseCount, pairLabel, removedEarlier, runWires, partnerRemoval, PARTNER_REMOVED, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
 import { reasonDetail, StatusChip, type Status } from './StatusChip';
 import { saidByCard, TailCard } from './TailCard';
 import { WireTag } from './WireLabel';
 import { useTailResult } from './useTailResult';
-import { EndWatch, EndWatchTag } from './EndWatch';
+import { EndHeadLine, EndWatch, EndWatchTag } from './EndWatch';
 import { ConflictView } from './ConflictView';
 import { CandidatePicture } from './CandidatePicture';
 import { ScrollBody } from './ScrollBody';
@@ -51,7 +51,7 @@ export function TailSheet({
   const [, setParams] = useSearchParams();
   const [busy, setBusy] = useState<string | null>(null);
   const { run: live, blocked, state: siteState } = useSite();
-  // Its cable end with a device on it now: its device line and ▶ Watch in the footer.
+  // Its cable end with a device on it now: its device and ▶ Watch in the header, its watch atop the body.
   const watchEnd = siteState?.cable_ends.find((c) => c.id === tailId) ?? null;
   // Any run of the site finishing may take this one over: read again.
   const liveDone = live && ['done', 'failed', 'cancelled'].includes(live.run.state) ? live.run.id : null;
@@ -118,7 +118,7 @@ export function TailSheet({
     agrees && stands
       ? agreesWords({ found: stands.outcome === 'matched' ? (stands.matched_end?.name ?? null) : null, by: who(stands.user), at: dayTime(stands.decided_at), how: stands.how })
       : null;
-  // The skeleton's words (D): the headline, Next for this reader (whoever must act, or Nothing to do), the lead, the footer.
+  // The skeleton's words (D): the headline, Next for this reader (null: nothing for them to do, no box), the lead, the footer.
   const x = view ? explainSheet(view.c) : null;
   const actor = view?.c.k === 'not_right' ? d?.cable_end.user : (run?.user ?? d?.cable_end.user);
   const headline = !view
@@ -129,7 +129,7 @@ export function TailSheet({
         : `${d!.cable_end.name} is not connected to any head`
       : x!.title;
   // Not the owner's run: no Next for anyone; the sheet only shows what the run found.
-  const nextText = !view || view.gone || othersRun ? null : agrees ? AGREES_NEXT : sheetNextFor(view.c, actor ? who(actor) : null, !!actor && actor.id === user, d!.cable_end.installed === false || !d!.cable_end.device_id ? d!.cable_end.name : null);
+  const nextText = !view || view.gone || othersRun ? null : agrees ? null : sheetNextFor(view.c, actor ? who(actor) : null, !!actor && actor.id === user, d!.cable_end.installed === false || !d!.cable_end.device_id ? d!.cable_end.name : null);
   const lead = !view || agrees ? null : [x!.sub, x!.why].filter(Boolean).join(' ') || null;
   const foot: ReactNode =
     agrees && stands ? (
@@ -175,6 +175,8 @@ export function TailSheet({
             ×
           </button>
         </div>
+        {/* Whose it is and its device now, ▶ Watch at its end; then the run the evidence below is from (my-tails §5). */}
+        {d && <EndHeadLine side="tail" end={watchEnd} owner={d.cable_end.user ?? null} />}
         {view?.runAt && run && (
           <Link to={`${base}/runs/${run.id}`} className="text-[12px] text-brand-600 hover:underline dark:text-brand-400">
             Run of {view.runAt} ›
@@ -190,7 +192,8 @@ export function TailSheet({
         {!d && !error && <Spinner />}
         {d && view && (
           <div className="space-y-2.5 pt-1.5 text-sm">
-            {/* One skeleton for every status (D): headline → Next for this reader → ① ② ③ → footer. */}
+            {/* One skeleton for every status (D): its watch (now) → headline → Next for this reader (only when they have something to do) → ① ② ③ → footer. */}
+            {watchEnd && <EndWatch end={watchEnd} owner={d.cable_end.user ?? null} />}
             {later && d.replaced_by && (
               <p className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
                 {replacedWords(d, end!)}
@@ -254,12 +257,6 @@ export function TailSheet({
                     {noDeviceLine(d.cable_end.name, d.cable_end.device_left_at ? dayTime(d.cable_end.device_left_at) : null, view.c.k === 'not_tested')}
                   </p>
                 )}
-              </div>
-            )}
-            {/* Its device now and its watch (yours only; another user's tail says why not): live, not the run's. */}
-            {watchEnd && (
-              <div className="border-t border-gray-100 pt-2 text-[12.5px] text-gray-700 dark:border-gray-800 dark:text-gray-200">
-                <EndWatch end={watchEnd} />
               </div>
             )}
             {!conflictPicture && !agrees && settle && (
