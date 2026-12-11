@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
  *   with which is not clear;
  * - conflict: against another confirmed result;
  * - no_head: a run found no head with the same current; not_connected: a person confirmed that;
+ * - no_tail: a head that a run compared and found no tail for (heads only: not in the tail counts);
  * - not_tested: no run has compared it yet.
  */
 export type Status =
@@ -19,6 +20,7 @@ export type Status =
   | 'phases_unclear'
   | 'conflict'
   | 'no_head'
+  | 'no_tail'
   | 'not_connected'
   | 'not_tested';
 
@@ -62,6 +64,12 @@ export const STATUS: Record<Status, { label: string; icon: Icon; chip: string; c
     chip: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
     color: 'var(--color-gray-400)',
   },
+  no_tail: {
+    label: 'No tail',
+    icon: 'cross',
+    chip: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
+    color: 'var(--color-gray-400)',
+  },
   not_connected: {
     label: 'Not connected',
     icon: 'cross',
@@ -80,7 +88,7 @@ export const STATUS: Record<Status, { label: string; icon: Icon; chip: string; c
 export const STATUS_ORDER: Status[] = ['matched', 'to_confirm', 'cannot_tell', 'phases_unclear', 'conflict', 'not_connected', 'no_head', 'not_tested'];
 
 /** An end's status as the results say it (`how`: set once a person settled it). */
-export function statusOfEnd(status: string, how?: string | null, reason?: string | null): Status {
+export function statusOfEnd(status: string, how?: string | null, reason?: string | null, side?: string | null): Status {
   switch (status) {
     case 'matched':
       return 'matched';
@@ -92,7 +100,7 @@ export function statusOfEnd(status: string, how?: string | null, reason?: string
       // Its recording did not arrive: not tested, not a head it could not tell (P3).
       return reason === 'channel_ambiguous' ? 'phases_unclear' : reason === 'capture_missing' ? 'not_tested' : 'cannot_tell';
     case 'no_match':
-      return how ? 'not_connected' : 'no_head';
+      return how ? 'not_connected' : side === 'head' ? 'no_tail' : 'no_head';
     default:
       return 'not_tested';
   }

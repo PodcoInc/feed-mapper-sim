@@ -23,14 +23,15 @@ import { BlockedBox } from '../../app/Blocked';
 import { CableEndCard, CableLines, CandidateLines, ColumnTitle, EdgeBadge, fillPairs, linkedChannels, measureBoard } from '../../app/CableEndCard';
 import { goneKeyOfRow, LegendLink, type LineKey } from '../../app/lineStates';
 import { TailSheet } from '../../app/TailSheet';
+import { EndSheet } from '../../app/EndSheet';
 import { useSimHint } from '../../app/simHints';
 import { BackLink, dayTime } from '../../components/ui/rules';
 
 /**
  * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
- * and tails on the right, each with its device and current; lines for what runs found. A cable end
- * without a device is a dashed +: tap it to install one; tap an installed one to check or change
- * it. Run mapping at the bottom runs every tail of this user.
+ * and tails on the right, each with its device and current; lines for what runs found. A tap on any
+ * card opens its sheet (a tail's result, a head's tails); a device is put on or changed only from
+ * + Install (one way in). Run mapping at the bottom runs every tail of this user.
  */
 export default function SitePage() {
   const { user = '', site = '' } = useParams();
@@ -46,6 +47,8 @@ export default function SitePage() {
   const [params, setParams] = useSearchParams();
   const show = (params.get('show') ?? 'all') as Show;
   const sheetTail = params.get('tail');
+  // A card with no tail sheet (a head, or a tail never installed): its own sheet, by its external id.
+  const sheetCard = sheetTail ? null : params.get('card');
   const sheetRun = params.get('run') ?? undefined;
   // Over the map: Measure (B) and a cable end's install steps, in the address too.
   const measuring = params.get('measure') === '1';
@@ -53,7 +56,7 @@ export default function SitePage() {
   const setOver = (k: string, v: string | null) =>
     setParams((p) => {
       const n = new URLSearchParams(p);
-      for (const x of ['measure', 'dev', 'end', 'mac', 'tail', 'run']) n.delete(x);
+      for (const x of ['measure', 'dev', 'end', 'mac', 'tail', 'run', 'card']) n.delete(x);
       if (v) n.set(k, v);
       return n;
     });
@@ -68,6 +71,7 @@ export default function SitePage() {
     setParams((p) => {
       const n = new URLSearchParams(p);
       n.delete('run');
+      n.delete('card');
       if (id) n.set('tail', id);
       else n.delete('tail');
       return n;
@@ -170,6 +174,7 @@ export default function SitePage() {
     return settle.find((r) => r.cable_end.id !== id && r.cable_end.external_id.localeCompare(ext, undefined, { numeric: true }) > 0) ?? null;
   };
   const next = sheetTail ? nextAfter(sheetTail) : null;
+  const cardEnd = sheetCard ? (ends.find((e) => e.id === sheetCard) ?? null) : null;
 
   useTokenRenewed(d.reconnect);
   if (gone)
@@ -222,13 +227,14 @@ export default function SitePage() {
           looks={looks}
           rowOf={rowOf}
           selected={sheetTail}
+          selectedCard={sheetCard}
           flash={flash}
           onTail={(id) => openTail(id)}
+          onCard={(id) => setOver('card', id)}
           devices={state?.devices ?? []}
           warnings={state?.warnings ?? []}
           watching={(state?.devices ?? []).filter((x) => x.watched).map((x) => x.device_id)}
           user={user}
-          onOpen={(e) => (e.end ? setOver('mac', e.end.device_id) : setOver('end', e.id))}
         />
         </>
       )}
@@ -249,10 +255,28 @@ export default function SitePage() {
           />
         </div>
       )}
+      {cardEnd && (
+        <div className="app-bar fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-xl">
+          <EndSheet
+            name={cardEnd.name}
+            side={cardEnd.side}
+            id={cardEnd.end?.id ?? cardEnd.kept?.id ?? null}
+            row={rowOf.get(cardEnd.id)}
+            rows={results}
+            end={cardEnd.end}
+            device={cardEnd.end ? (state?.devices ?? []).find((x) => x.device_id === cardEnd.end!.device_id) : undefined}
+            kept={!!cardEnd.kept}
+            keptAt={cardEnd.kept?.device_left_at ? dayTime(cardEnd.kept.device_left_at) : null}
+            user={user}
+            onOpenTail={(id) => openTail(id)}
+            onClose={() => setOver('card', null)}
+          />
+        </div>
+      )}
       {measuring && !sheetTail && <StartSheet onClose={() => setOver('measure', null)} />}
       {installing && !sheetTail && <InstallOverlay />}
       <BottomBar
-        hidden={!!sheetTail || measuring || installing}
+        hidden={!!sheetTail || !!cardEnd || measuring || installing}
         top={
           <>
             {ownRun && runState === 'done' && !resultsSeen(ownRun.run.id) && (
@@ -453,13 +477,14 @@ function SiteBoard({
   looks,
   rowOf,
   selected,
+  selectedCard,
   flash,
   onTail,
   devices,
   warnings,
   watching,
   user,
-  onOpen,
+  onCard,
 }: {
   ends: BoardEnd[];
   looks: Map<string, Look>;
@@ -467,6 +492,8 @@ function SiteBoard({
   rowOf: Map<string, ResultRow>;
   /** The tail whose sheet is open (its cable end id). */
   selected: string | null;
+  /** The card whose own sheet is open (a head, or a tail never installed: its external id). */
+  selectedCard: string | null;
   /** A cable end just installed (its external id): ringed and scrolled into view. */
   flash: string | null;
   /** Open a tested tail's sheet. */
@@ -476,8 +503,8 @@ function SiteBoard({
   /** Devices someone watches (`watched`). */
   watching: string[];
   user: string;
-  /** Install (no device) or check / change its device. */
-  onOpen: (e: BoardEnd) => void;
+  /** Open the sheet of a card with no tail sheet: a head, or a tail never installed (its external id). */
+  onCard: (id: string) => void;
 }) {
   const heads = ends.filter((e) => e.side === 'head');
   const tails = ends.filter((e) => e.side === 'tail');
@@ -502,7 +529,7 @@ function SiteBoard({
     const r0 = b.getBoundingClientRect();
     setGeo({ w: r0.width, h: r0.height, at: measureBoard(b) });
   }, []);
-  useLayoutEffect(measure, [measure, ends, looks, devices, selected]);
+  useLayoutEffect(measure, [measure, ends, looks, devices, selected, selectedCard]);
   // The end just installed into view, once its card is on the board (the site may still be loading).
   const flashed = useRef<string | null>(null);
   useEffect(() => {
@@ -523,8 +550,8 @@ function SiteBoard({
   const block = (e: BoardEnd) => {
     const l = e.side === 'tail' ? looks.get(e.id) : undefined;
     const hr = e.side === 'head' ? rowOf.get(e.id) : undefined;
-    // A tail a run tested opens its sheet; a head, or a tail not tested, its device (install page).
-    const tested = (!!e.end || !!e.kept) && !!l && l.status !== 'not_tested';
+    // Every card opens its sheet: a tail the app knows its tail sheet; a head, or a tail never installed, its
+    // own (EndSheet). A device is changed only from the site page's + Install (one way in).
     const endId = e.end?.id ?? e.kept?.id ?? null;
     return (
       <CableEndCard
@@ -541,7 +568,7 @@ function SiteBoard({
         statusDetail={l?.detail}
         note={l?.note}
         faded={!!l?.grey}
-        selected={(!!e.end && e.end.id === selected) || e.id === flash}
+        selected={(!!e.end && e.end.id === selected) || e.id === selectedCard || e.id === flash}
         ringed={ringed.has(e.id)}
         noReading={hr && hr.status === 'inconclusive' ? (NO_READING[hr.reason ?? ''] ?? null) : null}
         issues={warnings.filter((w) => w.device_id && w.device_id === e.end?.device_id)}
@@ -552,9 +579,7 @@ function SiteBoard({
         // No "+ Install" on the cards: a device goes on with the site page's + Install (the one way in).
         // Its device was taken off, it stays (a head too: its wires keep their lines; QA-50 #8).
         kept={(e.side === 'head' ? !!e.kept : l?.noDevice) ? { at: e.kept?.device_left_at ? dayTime(e.kept.device_left_at) : null } : undefined}
-        // Its sheet when it has one; a card with no device and nothing to show opens nothing: a device goes on
-        // only with the site page's + Install (the ?end= preselect stays, unused by the cards).
-        onClick={tested && endId ? () => onTail(endId) : e.end ? () => onOpen(e) : undefined}
+        onClick={e.side === 'tail' && endId ? () => onTail(endId) : () => onCard(e.id)}
       />
     );
   };

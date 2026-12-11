@@ -479,6 +479,7 @@ export function sizeWords(tail: string, phases: number, m: SizeMismatch, { score
   const chText = chs.length ? `${list(chs)} ` : '';
   const c = first.channels.reduce((a, b) => (apart(b.ratio) > apart(a.ratio) ? b : a));
   const r = score && typeof first.score === 'number' ? ` (r ${first.score.toFixed(3)})` : '';
+  // The limit in numbers only in `amps` (the portal's, muted): `why` is the app's too, and the app shows no thresholds.
   const max = `${m.ratioMax}×`;
   const short = `${orNames} ${soft ? 'similar' : 'same'} shape, ${chText}${times}× the current${soft ? ': check the CT' : ''}`;
   let headline: string;
@@ -489,8 +490,8 @@ export function sizeWords(tail: string, phases: number, m: SizeMismatch, { score
   const who = many ? 'they read' : `${first.name} reads`;
   const on = chs.length ? ` on ch${c.tail_ch}` : '';
   const why = soft
-    ? `This may be a different cable, or a CT setting may be wrong. The shapes match${r}, but the currents are far apart (${amp(c.head_a)} against ${amp(c.tail_a)}); one cable stays within ${max}.`
-    : `${phases > 1 ? `Each phase has the same shape as ${many ? 'theirs' : `${first.name}'s`}` : `${many ? `${list(shown)}'s current rises and falls` : `${first.name}'s current rises and falls`} just like ${tail}'s${r}`}, but${on} ${who} ${amp(c.head_a)} and ${tail} ${amp(c.tail_a)}. A head and its tail carry the same current, so the run takes them as one cable only within ${max}.`;
+    ? `This may be a different cable, or a CT setting may be wrong. The shapes match${r}, but the currents are far apart (${amp(c.head_a)} against ${amp(c.tail_a)}); one cable carries about the same current at both ends.`
+    : `${phases > 1 ? `Each phase has the same shape as ${many ? 'theirs' : `${first.name}'s`}` : `${many ? `${list(shown)}'s current rises and falls` : `${first.name}'s current rises and falls`} just like ${tail}'s${r}`}, but${on} ${who} ${amp(c.head_a)} and ${tail} ${amp(c.tail_a)}. A head and its tail carry the same current, so the run allows only a small size difference between the two ends.`;
   const next = soft
     ? `Check the CT first: the model set for ${tail} and how it is clamped. Then measure again.`
     : chs.length
@@ -629,6 +630,53 @@ export function noDeviceMeasure(name: string, first = false): string {
 export function noDeviceLine(name: string, at: string | null, untested = false): string {
   return untested ? `No device on ${name} now.` : `No device on ${name} now${at ? ` (taken off ${at})` : ''}; the result stays with the cable.`;
 }
+
+/** One tail found on a head (a result or a suggestion on it), as the head's sheet and panel list it. */
+export interface HeadTail {
+  name: string;
+  /** Confirmed or decided: nothing left to do for it. */
+  settled: boolean;
+  /** Whose tail it is (who settles it), as the page says them; null: not known. */
+  owner: string | null;
+  /** The reader's own tail. */
+  mine: boolean;
+}
+
+/**
+ * A head's sheet (D, as a tail's): the headline, Next for whoever reads it (the owners of its tails
+ * not settled yet), and a lead when more than one tail is on it (a cable connects to one cable only).
+ * A head is never settled on its own: its tails are, so its sheet has no buttons.
+ */
+export function headWords(head: string, tails: HeadTail[]): { title: string; next: string; lead: string | null } {
+  const n = tails.length;
+  if (!n) return { title: `No run has found a tail for ${head}`, next: 'Nothing to do.', lead: null };
+  const open = tails.filter((t) => !t.settled);
+  const mine = open.filter((t) => t.mine).map((t) => t.name);
+  const byOwner = new Map<string, string[]>();
+  for (const t of open.filter((x) => !x.mine)) byOwner.set(t.owner ?? 'Its owner', [...(byOwner.get(t.owner ?? 'Its owner') ?? []), t.name]);
+  const parts = [
+    ...(mine.length ? [`Open ${list(mine)} below and settle ${mine.length > 1 ? 'them' : 'it'}.`] : []),
+    ...[...byOwner].map(([o, names]) => `${o} settles ${list(names)}.`),
+  ];
+  return {
+    title: `${head} has ${n} tail${n > 1 ? 's' : ''}`,
+    next: !open.length ? 'Nothing to do.' : `${parts.join(' ')}${mine.length ? '' : ' Nothing for you to do.'}`,
+    lead: n > 1 ? `Only one of them can be on ${head}.` : null,
+  };
+}
+
+/**
+ * A head's status chip from the tails on it (their rows' status: matched, suggested, conflict), the app's
+ * head sheet and the portal's head panel alike: a conflict first, then one to confirm; all settled,
+ * matched. Null: no tail on it (its own row says, e.g. No tail): its row may be an older run's (QA-50B H-45).
+ */
+export function headStatusOfTails(statuses: string[]): 'conflict' | 'to_confirm' | 'matched' | null {
+  if (!statuses.length) return null;
+  return statuses.includes('conflict') ? 'conflict' : statuses.includes('suggested') ? 'to_confirm' : 'matched';
+}
+
+/** A sheet's one grey hint for a cable end's device: it is changed only from the site page's + Install (one way in). */
+export const DEVICE_HINT = 'To change its device, use + Install on the site page.';
 
 /**
  * A run whose answer is what already stands (no head against a confirmed Not connected, or the same
