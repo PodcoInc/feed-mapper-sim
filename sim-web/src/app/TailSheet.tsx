@@ -170,12 +170,12 @@ export function TailSheet({
               <StatusChip status={view.status} detail={view.detail ?? reasonDetail(view.reason, view.heads)} className={view.detail ? 'min-w-0 !whitespace-normal' : undefined} />
             ))}
           {view && !view.gone && later && <GoneChip k="replaced" />}
+          <EndWatchTag deviceId={watchEnd?.device_id} />
           <button type="button" onClick={onClose} aria-label="Close" className="ml-auto cursor-pointer px-1 text-2xl leading-none text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white">
             ×
           </button>
         </div>
         {view?.runAt && run && (
-          <EndWatchTag deviceId={watchEnd?.device_id} />
           <Link to={`${base}/runs/${run.id}`} className="text-[12px] text-brand-600 hover:underline dark:text-brand-400">
             Run of {view.runAt} ›
           </Link>
@@ -256,16 +256,16 @@ export function TailSheet({
                 )}
               </div>
             )}
-            {!conflictPicture && !agrees && settle && (
-              <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
-                <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline sheet run={run} onPick={setPicked} />
-              </fieldset>
-            )}
             {/* Its device now and its watch (yours only; another user's tail says why not): live, not the run's. */}
             {watchEnd && (
               <div className="border-t border-gray-100 pt-2 text-[12.5px] text-gray-700 dark:border-gray-800 dark:text-gray-200">
                 <EndWatch end={watchEnd} />
               </div>
+            )}
+            {!conflictPicture && !agrees && settle && (
+              <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
+                <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline sheet run={run} onPick={setPicked} />
+              </fieldset>
             )}
           </div>
         )}
