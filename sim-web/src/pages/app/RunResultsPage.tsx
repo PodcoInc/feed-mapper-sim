@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { SheetDock } from '../../app/SheetDock';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { AppError, type EndResult, type ResultRow, type RunView } from '../../api/app';
+import { AppError, type EndResult, type ResultRow, type RunAction, type RunView } from '../../api/app';
+import { RunActionLines } from '../../app/runActions';
 import { MiniRow } from '../../app/MiniRow';
+import { newerAgrees } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
 import { appBase, runShort, who } from '../../app/results';
 import { useSite } from '../../app/SiteLayout';
@@ -35,7 +37,9 @@ function foundOf(e: EndResult): Found {
 /**
  * One run's results (a run is a record, 2026-12-11): named by its time, a summary of what the run
  * found, then its tails grouped the same way: Found a head, Phases unclear, Cannot tell, No head.
- * Nothing that happened after it (confirmed, cleared, a newer run) is said here: that is the site's.
+ * Its groups and counts are the run's own; what people did with its answers since (confirm, Not right,
+ * decide, replace, clear) shows under each tail as fixed history, tagged "After the run". Where a tail
+ * stands now (a newer run, say) is the site's.
  * The one exception is the run's owner: their answers still waiting come first, "To settle" (✓ / ✕
  * on a head found; the others in the sheet), and are not listed again below. Opened after a run,
  * and from the run list; a tail opens its sheet in record mode.
@@ -47,15 +51,22 @@ export default function RunResultsPage() {
   const base = appBase(user, site);
   const [run, setRun] = useState<RunView | null>(null);
   const [rows, setRows] = useState<ResultRow[]>([]);
+  // What people did with this run's answers since (history; shown under each tail, "After the run").
+  const [actions, setActions] = useState<RunAction[]>([]);
   const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [foundOpen, setFoundOpen] = useState<boolean | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [r, res] = await Promise.all([d.api.run(site, runId), d.api.results(site)]);
+      const [r, res, acts] = await Promise.all([
+        d.api.run(site, runId),
+        d.api.results(site),
+        d.api.runActions(site, runId).catch(() => null),
+      ]);
       setRun(r);
       setRows(res.ends);
+      setActions(acts?.actions ?? []);
       setError(null);
     } catch (e) {
       setError(appErrorNode(e));
@@ -72,8 +83,9 @@ export default function RunResultsPage() {
   // The summary: what the run found, every tail (to settle ones too).
   const counts = new Map<Found, number>();
   for (const x of items) counts.set(x.found, (counts.get(x.found) ?? 0) + 1);
-  // The owner's answers still waiting: to settle, first; not listed again below.
-  const toSettle = owner ? items.filter((x) => x.e.standing === 'waiting') : [];
+  // The owner's answers still waiting: to settle, first; not listed again below. One that only agrees
+  // with what is already confirmed (newer_agrees) is no news: listed by what it found (full-4 #2).
+  const toSettle = owner ? items.filter((x) => x.e.standing === 'waiting' && !newerAgrees(x.row, runId)) : [];
   const rest = items.filter((x) => !toSettle.includes(x));
   // Found a head folds while something waits for the owner; open when it is all there is.
   const foundShown = foundOpen ?? toSettle.length === 0;
@@ -110,8 +122,9 @@ export default function RunResultsPage() {
     }
   };
 
-  const row = (x: (typeof items)[number], settling: boolean) =>
-    x.row ? (
+  const row = (x: (typeof items)[number], settling: boolean) => {
+    const mine = actions.filter((a) => a.tail.id === x.e.cable_end.id);
+    return x.row ? (
       <MiniRow
         key={x.e.cable_end.id}
         row={x.row}
@@ -123,8 +136,11 @@ export default function RunResultsPage() {
         sameCount={run?.result?.pairs ? run.result.pairs.some((p) => p.tail.id === x.e.cable_end.id) : undefined}
         phases={run?.result?.pairs?.find((p) => p.tail.id === x.e.cable_end.id)?.channel_map.length}
         actions={settling && x.found === 'found' && x.row.status !== 'conflict' ? { busy: busy === x.e.cable_end.id, onConfirm: () => void confirm(x.e), onReject: () => void reject(x.e) } : undefined}
+        // What people did with this run's answer since, inside the card (history; the record stays above).
+        after={mine.length ? <RunActionLines actions={mine} user={user} /> : undefined}
       />
     ) : null;
+  };
 
   return (
     <div className="mx-auto max-w-xl space-y-3 pb-6">

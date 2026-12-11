@@ -309,6 +309,22 @@ export interface ResultList {
   ends: ResultRow[];
 }
 
+/** One thing a person did with a run's answer for a tail (GET …/runs/{run_id}/actions). */
+export interface RunAction {
+  tail: EndInfo;
+  /** cleared: an admin's clear, or the partner removed the cable end (its note says so). */
+  kind: 'confirmed' | 'decided' | 'not_right' | 'cleared';
+  at: string;
+  by: UserRef;
+  note: string | null;
+  /** The result's head, or the head of the suggestion marked Not right; null: not connected. */
+  matched_end: EndInfo | null;
+  phase_pairs: [number, number][] | null;
+  result_id: string | null;
+  /** What writing the result replaced (confirmed, decided). */
+  replaced: PriorResult[];
+}
+
 export interface PriorResult {
   id: string;
   cable_end: EndInfo;
@@ -501,6 +517,8 @@ export function appApi(user: string) {
       call<RunView>('POST', `${dom(site)}/runs`, { request_id: crypto.randomUUID(), tail_device_ids: tails }),
     cancelQueued: (site: string, runId: string) => call<RunView>('POST', `${dom(site)}/runs/${encodeURIComponent(runId)}/cancel-queued`),
     run: (site: string, runId: string) => call<RunView>('GET', `${dom(site)}/runs/${encodeURIComponent(runId)}`),
+    /** What people did with the run's answers, oldest first (any user on the site). */
+    runActions: (site: string, runId: string) => call<{ run_id: string; actions: RunAction[] }>('GET', `${dom(site)}/runs/${encodeURIComponent(runId)}/actions`),
     overlay: (site: string, runId: string, tail: string, head: string) =>
       call<Overlay>('GET', `${dom(site)}/runs/${encodeURIComponent(runId)}/tails/${encodeURIComponent(tail)}/overlay${query({ head })}`),
     runs: (site: string, q: { user?: string; limit?: number; before?: string } = {}) =>

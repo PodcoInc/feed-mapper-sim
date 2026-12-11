@@ -37,6 +37,7 @@ export function MiniRow({
   phases,
   note,
   record = false,
+  after,
 }: {
   row: ResultRow;
   end?: EndResult;
@@ -53,6 +54,8 @@ export function MiniRow({
   note?: ReactNode;
   /** A run's own page: what the run found only (needs `end`). */
   record?: boolean;
+  /** Inside the card, under its reason, behind a thin rule: what happened after (a run's "After the run" lines). */
+  after?: ReactNode;
 }) {
   const [rejecting, setRejecting] = useState(false);
   const rec = record && !!end;
@@ -189,6 +192,7 @@ export function MiniRow({
           </div>
         )}
       </div>
+      {after && <div className="mt-2 border-t border-gray-100 pt-2 dark:border-gray-700/70">{after}</div>}
     </div>
   );
 }
