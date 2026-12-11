@@ -1,14 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type Candidate, type ChannelPair, type Overlay, type RunView, type Wave } from '../api/app';
-import { channelMiss, doNotFitWords, phaseWhy, readingWhy, runWires, wireMissShort, wireMissWords, type WireMiss } from './explain';
+import { channelMiss, phaseWhy, readingWhy, runWires, wireMissShort, wireMissWords, type WireMiss } from './explain';
 import { WirePairLabel } from './WireLabel';
 
 const NO_READING = ['no_current', 'clipped', 'capture_missing'];
 const HEAD = '#2563eb';
 const TAIL = '#ea7a12';
-/** At most this many heads that do not fit are named; the rest are counted. */
-const NAMED = 3;
 
 /**
  * Why a run found this head for a tail (design E1), only from what the run stored: ① each phase's
@@ -170,14 +168,22 @@ export function missesOf(run: RunView, map: ChannelPair[]): WireMiss[] {
     .map((x) => ({ wire: wireOf(x.c, map.length), kind: x.k as WireMiss['kind'] }));
 }
 
-/** ③: the run's other heads for this tail, in plain words: which fit, which do not and why (folded), how near the next came. */
+/**
+ * ③: the run's other heads for this tail, in plain words. A clear match (one head fits, and no other
+ * head or tail came near) is one line. Otherwise: which fit on every phase, the heads that came near
+ * (some wires fit, or only the size is off), each with why, and the rest counted ("and 9 more do not
+ * fit at all": no list, user 2026-12-11; the portal's Why keeps every head), which were not compared,
+ * and how near the next came.
+ */
 export function Others({ run, tailId, headId, cableEnds, margins = true }: { run: RunView; tailId: string; headId?: string; cableEnds: CableEnd[]; margins?: boolean }) {
-  const [open, setOpen] = useState(false);
   const marginMin = run.thresholds?.margin_min ?? 0.02;
   const ends = run.result?.ends ?? [];
   const pairs = (run.result?.pairs ?? []).filter((p) => p.tail.id === tailId);
   const fits = pairs.filter((p) => p.channel_map.every((c) => c.same_line));
   const misfits = pairs.filter((p) => !p.channel_map.every((c) => c.same_line)).sort((a, b) => b.score - a.score);
+  // Came near: some of its wires fit, or every miss is the size only (they move together).
+  const near = misfits.filter((p) => p.channel_map.some((c) => c.same_line) || missesOf(run, p.channel_map).every((m) => m.kind === 'size'));
+  const far = misfits.length - near.length;
   const k = pairs[0]?.channel_map.length ?? 0;
   // Heads with as many phases that the run could not use at all (no reading on any phase).
   const phases = (id: string) => cableEnds.find((c) => c.id === id)?.channels.length;
@@ -189,6 +195,13 @@ export function Others({ run, tailId, headId, cableEnds, margins = true }: { run
   const headM = headEnd?.margin ?? null;
   // How near the next came, in words only (the figures are the portal's).
   const ok = (m: number | null) => m !== null && m >= marginMin;
+  // A clear match: its head the only one that fits, nothing near, both sides well ahead: one line.
+  if (margins && headId && fits.length === 1 && fits[0].head.id === headId && near.length === 0 && notCompared.length === 0 && ok(tailMargin) && ok(headM))
+    return (
+      <p className="text-[12.5px] text-success-700 dark:text-success-400">
+        ✓ Only {headName} fits; no other head or tail {tailMargin! >= 0.99 && headM! >= 0.99 ? 'came near' : 'fits as well'}.
+      </p>
+    );
   const tailLine = tailMargin === null ? null : tailMargin >= 0.99 ? 'No other head came near.' : ok(tailMargin) ? 'No other head fits as well.' : 'Another head fits almost as well.';
   const headLine =
     headM === null ? null : headM >= 0.99 ? `${headName}: no other tail came near.` : ok(headM) ? `${headName} fits ${tailName} better than its other tails.` : `${headName} fits another tail almost as well.`;
@@ -198,27 +211,16 @@ export function Others({ run, tailId, headId, cableEnds, margins = true }: { run
         <span className="text-gray-500 dark:text-gray-400">Fits on every phase: </span>
         {fits.length === 0 ? <b>none</b> : fits.length === 1 ? <b>only {fits[0].head.name}</b> : <b>{fits.map((p) => p.head.name).join(' · ')}</b>}
       </p>
-      {misfits.length > 0 && (
-        <>
-          <p>
-            {doNotFitWords(
-              misfits.slice(0, NAMED).map((p) => p.head.name),
-              Math.max(0, misfits.length - NAMED),
-            )}{' '}
-            <button type="button" onClick={() => setOpen(!open)} className="cursor-pointer font-semibold whitespace-nowrap text-brand-600 dark:text-brand-400">
-              Why {open ? '⌄' : '›'}
-            </button>
-          </p>
-          {open && (
-            <div className="space-y-0.5 rounded-lg bg-gray-50 px-2.5 py-1.5 dark:bg-gray-800/60">
-              {misfits.map((p) => (
-                <p key={p.head.id}>
-                  <b>{p.head.name}</b>: {wireMissWords(tailName, missesOf(run, p.channel_map), p.channel_map.length) || 'does not fit'}
-                </p>
-              ))}
-            </div>
-          )}
-        </>
+      {/* The heads that came near, each with why; the rest only counted. */}
+      {near.map((p) => (
+        <p key={p.head.id}>
+          <b>{p.head.name}</b>: {wireMissWords(tailName, missesOf(run, p.channel_map), p.channel_map.length) || 'does not fit'}
+        </p>
+      ))}
+      {far > 0 && (
+        <p className="text-gray-600 dark:text-gray-300">
+          {near.length ? `And ${far} more do${far === 1 ? 'es' : ''} not fit at all.` : `${far === 1 ? 'The other head does' : `The other ${far} heads do`} not fit at all.`}
+        </p>
       )}
       {notCompared.length > 0 && (
         <p>
