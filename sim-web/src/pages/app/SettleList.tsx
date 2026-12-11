@@ -4,13 +4,14 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { ResultRow, RunSummary } from '../../api/app';
 import { appErrorNode } from '../../app/ErrorText';
 import { MiniRow } from '../../app/MiniRow';
-import { appBase, settleRows } from '../../app/results';
+import { appBase, newerDisagrees, settleRows } from '../../app/results';
 import { SiteHeader, shortWhen } from '../../app/SiteHeader';
 import { useSite } from '../../app/SiteLayout';
 import { STATUS, StatusIcon, statusOfEnd, type Status } from '../../app/StatusChip';
 import { TailSheet } from '../../app/TailSheet';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner } from '../../components/ui';
+import { dayTime } from '../../components/ui/rules';
 import { BottomBar } from '../../app/BottomBar';
 
 /** The groups, conflicts first: they stand against a confirmed result and need a look before the rest. */
@@ -59,9 +60,29 @@ export default function SettleList() {
       GROUPS.map((g) => ({ ...g, rows: (rows ?? []).filter((r) => g.has.includes(statusOfEnd(r.status, r.how, r.reason))) })).filter((g) => g.rows.length),
     [rows],
   );
+  // Settled tails whose newer run of yours found something else: that run waits for you (full-4 #2).
+  const newer = useMemo(() => (rows ?? []).filter(newerDisagrees), [rows]);
+  // What each newer run found for its tail, and when: why it waits ("↻ Newer run 12-11 14:17: no head").
+  const [newerSays, setNewerSays] = useState<Map<string, string>>(new Map());
+  const newerKey = newer.map((r) => `${r.cable_end.id}@${r.run_id}`).join(',');
+  useEffect(() => {
+    for (const r of newer) {
+      if (!r.run_id) continue;
+      void d.api
+        .run(site, r.run_id)
+        .then((v) => {
+          const e = v.result?.ends.find((x) => x.cable_end.id === r.cable_end.id);
+          if (!e) return;
+          const what = e.outcome === 'matched' ? `found ${e.matched_end?.name ?? 'a head'}` : e.outcome === 'no_match' ? 'no head' : e.reason === 'channel_ambiguous' ? 'phases unclear' : 'cannot tell';
+          setNewerSays((m) => new Map(m).set(r.cable_end.id, `↻ Newer run ${dayTime(v.queued_at)}: ${what}`));
+        })
+        .catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newerKey, site]);
   // The list's order, for Next: as it was when the sheet opened (a tail settled meanwhile leaves the
   // list, but Next still goes on from where it stood), skipping the ones settled since.
-  const order = groups.flatMap((g) => g.rows);
+  const order = [...newer, ...groups.flatMap((g) => g.rows)];
   const snap = useRef<ResultRow[]>([]);
   const still = new Set(order.map((r) => r.cable_end.id));
   // Opened from an address (no snapshot yet): the list as it is.
@@ -94,6 +115,25 @@ export default function SettleList() {
             Back to the map
           </Link>
         </div>
+      )}
+      {newer.length > 0 && (
+        <section className="mb-4">
+          <h2 className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-gray-900 dark:text-white">
+            <span className="inline-flex items-center rounded-full bg-gray-100 px-1.5 py-0.5 text-gray-700 dark:bg-gray-800 dark:text-gray-200">↻</span>
+            Newer run to settle {newer.length}
+            <span className="text-xs font-normal text-gray-600 dark:text-gray-300">what stands stays until you settle it</span>
+          </h2>
+          <div className="space-y-1.5">
+            {newer.map((r) => (
+              <MiniRow
+                key={r.cable_end.id}
+                row={r}
+                note={<span className="font-semibold text-gray-700 dark:text-gray-200">{newerSays.get(r.cable_end.id) ?? '↻ Newer run'}</span>}
+                onOpen={() => open(r.cable_end.id)}
+              />
+            ))}
+          </div>
+        </section>
       )}
       {groups.map((g) => (
         <section key={g.key} className="mb-4">

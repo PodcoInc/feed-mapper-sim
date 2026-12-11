@@ -143,7 +143,8 @@ export function TailSheet({
   const nextText = !view || view.gone || othersRun || (record && !settle) ? null : agrees ? null : sheetNextFor(view.c, actor ? who(actor) : null, !!actor && actor.id === user, d!.cable_end.installed === false || !d!.cable_end.device_id ? d!.cable_end.name : null);
   const lead = !view || agrees ? null : [x!.sub, x!.why].filter(Boolean).join(' ') || null;
   const foot: ReactNode =
-    agrees && stands ? (
+    // (Site mode: when the line under the header says who settled it, the footer does not repeat it; full-4 #3.)
+    agrees && stands && !(!record && d && byLine(d)) ? (
       <p>
         {stands.how === 'decided' ? 'Decided' : 'Confirmed'} by <b>{who(stands.user)}</b> · {dayTime(stands.decided_at)}{' '}
         {stands.from_run_id && (

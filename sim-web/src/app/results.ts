@@ -36,10 +36,25 @@ export function toSettle(rows: ResultRow[], user: string): number {
 }
 
 /** The rows `toSettle` counts, in the board's order (by external id, numbers as numbers). */
+/** The server's newer_agrees on a settled tail's row: true, the owner's newer run found the same; false, something else; else null. */
+const newerOf = (r: ResultRow | undefined): boolean | null | undefined => (r as (ResultRow & { newer_agrees?: boolean | null }) | undefined)?.newer_agrees;
+
+/** A settled tail its owner's newer run (`runId`, when given) agrees with: nothing to settle (full-4 #2). */
+export const newerAgrees = (r: ResultRow | undefined, runId?: string): boolean => !!r && newerOf(r) === true && (!runId || r.run_id === runId);
+
+/** A settled tail whose owner's newer run found something else: that run waits to be settled. */
+export const newerDisagrees = (r: ResultRow): boolean => !!r.how && newerOf(r) === false;
+
 export function settleRows(rows: ResultRow[], user: string): ResultRow[] {
   return rows
-    // Its recording missing counts as not tested (P3), not as one to settle.
-    .filter((r) => r.cable_end.side === 'tail' && r.cable_end.user?.id === user && !r.how && r.status !== 'untested' && r.status !== 'matched' && !(r.status === 'inconclusive' && r.reason === 'capture_missing'))
+    // Its recording missing counts as not tested (P3), not as one to settle. A settled one whose owner's
+    // newer run found something else is to settle too (as its run page says); one it agrees with is not.
+    .filter(
+      (r) =>
+        r.cable_end.side === 'tail' &&
+        r.cable_end.user?.id === user &&
+        ((!r.how && r.status !== 'untested' && r.status !== 'matched' && !(r.status === 'inconclusive' && r.reason === 'capture_missing')) || newerDisagrees(r)),
+    )
     .sort((a, b) => a.cable_end.external_id.localeCompare(b.cable_end.external_id, undefined, { numeric: true }));
 }
 
