@@ -7,7 +7,7 @@ import { chColor } from './channels';
 import { agreesWords, explainSheet, noDeviceLine, sameRunMaps, sheetNextFor, hasSameCount, phaseCount, pairLabel, removedEarlier, runWires, partnerRemoval, PARTNER_REMOVED, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
-import { reasonDetail, StatusChip, type Status } from './StatusChip';
+import { reasonDetail, STATUS, StatusChip, type Status } from './StatusChip';
 import { saidByCard, TailCard } from './TailCard';
 import { WireTag } from './WireLabel';
 import { useTailResult } from './useTailResult';
@@ -26,6 +26,9 @@ const NO_READING = ['no_current', 'clipped', 'capture_missing'];
  * found), why, each phase's currents, what to do next, and the buttons to settle it (TailCard's).
  * Only what the engine knows: no agreement percentages, "most likely" only for one head nobody else
  * has, and no "closest head" for a tail with none. `onChanged`: after it was settled here.
+ * `record`: opened from the run's own page, a run is a record: only what that run found (its
+ * headline, ① ② ③, waves), no standing (replaced, newer run, agrees, confirmed later, gone); the
+ * settle form only for the owner's answers still waiting. From the map (no `record`): what stands.
  */
 export function TailSheet({
   site,
@@ -35,10 +38,12 @@ export function TailSheet({
   onNext,
   nextLabel,
   onChanged,
+  record = false,
 }: {
   site: string;
   tailId: string;
   runId?: string;
+  record?: boolean;
   onClose: () => void;
   onNext?: () => void;
   nextLabel?: string;
@@ -91,7 +96,7 @@ export function TailSheet({
   const runEnd = run?.result?.ends.find((e) => e.cable_end.id === tailId);
   // Replaced, but this run's suggestion still stands on the server (P2): settled as a waiting one
   // (Replace back when its head is confirmed elsewhere, Confirm when it is free), with the tag.
-  const later = !!runEnd && runEnd.standing === 'replaced' && replacedLive(d) && d!.run_id === run?.id;
+  const later = !record && !!runEnd && runEnd.standing === 'replaced' && replacedLive(d) && d!.run_id === run?.id;
   const end = later ? { ...runEnd!, standing: 'waiting' as const } : runEnd;
   // Only the tail's owner settles, and only their own run's answer (the server's not_run_owner): a run
   // of someone else (the tail moved to another owner since, QA-50 T-08) is read only, its waves shown.
@@ -100,12 +105,13 @@ export function TailSheet({
   const settle = !!end && end.standing === 'waiting' && run!.user.id === user && !othersRun;
   const [picked, setPicked] = useState<string | null>(null);
   // A run's match against a confirmed result: drawn first (head with both tails), then two choices.
-  const conflictPicture = !!d && !!run && end?.outcome === 'matched' && !!end.matched_end && (settle ? waitingInConflict(end.standing, d) : d.status === 'conflict' && d.run_id === run.id);
-  const view = d ? sheetView(site, d, run, end, cableEnds, user, !!runId || settle, picked, settle) : null;
+  const conflictPicture = !!d && !!run && end?.outcome === 'matched' && !!end.matched_end && (settle ? waitingInConflict(end.standing, d) : !record && d.status === 'conflict' && d.run_id === run.id);
+  const view = d ? sheetView(site, d, run, end, cableEnds, user, !!runId || settle, picked, settle, record) : null;
   // The run's answer is what already stands (no head against a confirmed Not connected, or the same
   // head on the same wires against a confirmed match; DEMO-50 DB-26): nothing to settle, its why folded.
   const stands = d?.confirmed && d.confirmed.from_run_id !== run?.id ? d.confirmed : null;
   const agrees =
+    !record &&
     !!view &&
     !!end &&
     end.standing === 'waiting' &&
@@ -129,7 +135,8 @@ export function TailSheet({
         : `${d!.cable_end.name} is not connected to any head`
       : x!.title;
   // Not the owner's run: no Next for anyone; the sheet only shows what the run found.
-  const nextText = !view || view.gone || othersRun ? null : agrees ? null : sheetNextFor(view.c, actor ? who(actor) : null, !!actor && actor.id === user, d!.cable_end.installed === false || !d!.cable_end.device_id ? d!.cable_end.name : null);
+  // A run's record: Next only for the owner's answer still waiting (what they settle here).
+  const nextText = !view || view.gone || othersRun || (record && !settle) ? null : agrees ? null : sheetNextFor(view.c, actor ? who(actor) : null, !!actor && actor.id === user, d!.cable_end.installed === false || !d!.cable_end.device_id ? d!.cable_end.name : null);
   const lead = !view || agrees ? null : [x!.sub, x!.why].filter(Boolean).join(' ') || null;
   const foot: ReactNode =
     agrees && stands ? (
@@ -166,17 +173,21 @@ export function TailSheet({
                 detail={stands.outcome === 'matched' ? `${stands.matched_end?.name ?? ''} · ${agreeW.detail}` : agreeW.detail}
                 className="min-w-0 !whitespace-normal"
               />
+            ) : view.found ? (
+              // A run's record: what it found, not what stands now.
+              <FoundChip head={view.found} />
             ) : (
               <StatusChip status={view.status} detail={view.detail ?? reasonDetail(view.reason, view.heads)} className={view.detail ? 'min-w-0 !whitespace-normal' : undefined} />
             ))}
           {view && !view.gone && later && <GoneChip k="replaced" />}
-          <EndWatchTag deviceId={watchEnd?.device_id} />
+          {!record && <EndWatchTag deviceId={watchEnd?.device_id} />}
           <button type="button" onClick={onClose} aria-label="Close" className="ml-auto cursor-pointer px-1 text-2xl leading-none text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white">
             ×
           </button>
         </div>
         {/* Whose it is and its device now, ▶ Watch at its end; then the run the evidence below is from (my-tails §5). */}
-        {d && <EndHeadLine side="tail" end={watchEnd} owner={d.cable_end.user ?? null} />}
+        {/* Site mode only: a run's record says what the run found, not the device on it now. */}
+        {d && !record && <EndHeadLine side="tail" end={watchEnd} owner={d.cable_end.user ?? null} />}
         {view?.runAt && run && (
           <Link to={`${base}/runs/${run.id}`} className="text-[12px] text-brand-600 hover:underline dark:text-brand-400">
             Run of {view.runAt} ›
@@ -193,7 +204,7 @@ export function TailSheet({
         {d && view && (
           <div className="space-y-2.5 pt-1.5 text-sm">
             {/* One skeleton for every status (D): its watch (now) → headline → Next for this reader (only when they have something to do) → ① ② ③ → footer. */}
-            {watchEnd && <EndWatch end={watchEnd} owner={d.cable_end.user ?? null} />}
+            {watchEnd && !record && <EndWatch end={watchEnd} owner={d.cable_end.user ?? null} />}
             {later && d.replaced_by && (
               <p className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
                 {replacedWords(d, end!)}
@@ -238,7 +249,7 @@ export function TailSheet({
               </>
             )}
             {/* Footer: who settled it and when, notes, no device, then the owner's buttons. */}
-            {(foot || view.notes.length > 0 || view.history.length > 0 || d.cable_end.installed === false) && (
+            {(foot || view.notes.length > 0 || view.history.length > 0 || (!record && d.cable_end.installed === false)) && (
               <div className="space-y-1 border-t border-gray-100 pt-2 text-[12.5px] text-gray-700 dark:border-gray-800 dark:text-gray-200">
                 {foot}
                 {view.history.map((n, i) => (
@@ -252,7 +263,7 @@ export function TailSheet({
                   </p>
                 ))}
                 {/* Its device was taken off: one grey line; when it needs measuring, how (no button: + Install is on the site page). */}
-                {d.cable_end.installed === false && (
+                {!record && d.cable_end.installed === false && (
                   <p className="text-[12.5px] text-gray-500 dark:text-gray-400">
                     {noDeviceLine(d.cable_end.name, d.cable_end.device_left_at ? dayTime(d.cable_end.device_left_at) : null, view.c.k === 'not_tested')}
                   </p>
@@ -320,7 +331,18 @@ type View = {
   heads: number;
   /** The chip's words when they come from the case itself (S-1: a head failed on size only). */
   detail?: string;
+  /** A run's record: the head it found (its chip says "✓ Found H-22", not a standing). */
+  found?: string;
 };
+
+/** A run's record: "✓ Found H-22", the run page's words, in the matched colours (not a standing). */
+function FoundChip({ head }: { head: string }) {
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${STATUS.matched.chip}`}>
+      ✓ Found {head}
+    </span>
+  );
+}
 
 /**
  * What the sheet shows. `fromRun`: the run's own answer (opened from a run, or the run waits for this
@@ -336,6 +358,7 @@ function sheetView(
   fromRun: boolean,
   picked: string | null,
   settling: boolean,
+  record = false,
 ): View {
   const tail = d.cable_end.name;
   const readings = run?.result?.detail?.channels ?? [];
@@ -347,8 +370,9 @@ function sheetView(
   // The run's time, short (month-day hour:minute): the sheet's header is one line on a phone.
   const runAt = run && end ? dayTime(run.finished_at ?? run.queued_at) : null;
   const settledFromRun = end?.standing === 'confirmed' || end?.standing === 'decided';
-  const useRun = !!end && fromRun && !settledFromRun;
-  const gone = useRun ? goneKey(end.standing) : null;
+  // A run's record: always the run's own answer, whatever stands now; never a gone label.
+  const useRun = !!end && (record || (fromRun && !settledFromRun));
+  const gone = useRun && !record ? goneKey(end.standing) : null;
 
   // Each phase: head A, tail A, ✓ / ✕ and why, from the run's pairing.
   const phases = (map: ChannelPair[] | null | undefined, sameRun: boolean): ReactNode => {
@@ -608,13 +632,15 @@ function sheetView(
   if (useRun) {
     if (end.outcome === 'matched') {
       const head = end.matched_end?.name ?? '';
-      const conflict = waitingInConflict(end.standing, d);
+      const conflict = (!record || settling) && waitingInConflict(end.standing, d);
       const other = d.conflict_with[0] ?? d.would_replace?.find((r) => r.cable_end.id !== d.cable_end.id);
       v = conflict
         ? { c: { k: 'conflict', tail, head, other: other?.cable_end.name ?? null }, status: 'conflict', table: twoBlocks(end.matched_end?.id, end.channel_map, true) }
         : {
             c: { k: 'to_confirm', tail, head },
             status: 'to_confirm',
+            // A run's record: what it found (the owner's waiting one stays To confirm, to settle here).
+            ...(record && !settling ? { found: head } : {}),
             table:
               end.matched_end && end.channel_map?.length ? (
                 <WhyMatch site={site} run={run!} tailId={d.cable_end.id} headId={end.matched_end.id} map={end.channel_map} cableEnds={cableEnds} />
@@ -624,6 +650,9 @@ function sheetView(
           };
     } else if (end.outcome === 'no_match') v = noHead();
     else v = unclear(end.reason);
+  } else if (record) {
+    // A run's record without this tail: the run did not record it.
+    v = { c: { k: 'not_tested', notRecorded: true, tail }, status: 'not_tested', table: null };
   } else {
     const sameRun = (rid: string | null | undefined) => !!run && rid === run.id;
     switch (d.status) {
@@ -679,6 +708,8 @@ function sheetView(
         v = { c: { k: 'not_tested', notRecorded: !!run && !end, tail, noDevice: d.cable_end.installed === false || !d.cable_end.device_id }, status: 'not_tested', table: null };
     }
   }
+  // A run's record: what it found only; what happened since (changed, replaced, cleared) is the site's.
+  if (record) return { ...v, gone: null, runAt, notes, history: [], reason: v.status === 'cannot_tell' || v.status === 'not_tested' ? (end?.reason ?? null) : null, heads: end?.reason_detail?.candidates?.length ?? 0 };
   if (d.config_changed) notes.push('The device or its CTs changed since this result: it may be out of date. Run mapping again to check.');
   const history: string[] = [];
   // Removed by the partner, then added again (not tested since): history, not a problem.

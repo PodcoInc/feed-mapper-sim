@@ -1,50 +1,43 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { AppError, type EndResult, type ResultRow, type RunView } from '../../api/app';
 import { MiniRow } from '../../app/MiniRow';
 import { SiteHeader } from '../../app/SiteHeader';
 import { appBase, runShort, who } from '../../app/results';
 import { useSite } from '../../app/SiteLayout';
 import { STATUS, type Status } from '../../app/StatusChip';
-import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
 import { saidByCard } from '../../app/TailCard';
 import { TailSheet } from '../../app/TailSheet';
 import { appErrorNode } from '../../app/ErrorText';
-import { sameRunWires } from '../../app/explain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner, Spinner } from '../../components/ui';
-import { dayTime, runName } from '../../components/ui/rules';
+import { runName } from '../../components/ui/rules';
 
-/** What a run's answer for a tail comes to now, as the page groups it. */
-type Part = 'same' | 'to_confirm' | 'conflict' | 'unclear' | 'no_head';
+/** What the run found for a tail: the page's groups and its summary (a run is a record). */
+type Found = 'found' | 'phases_unclear' | 'cannot_tell' | 'no_head' | 'not_recorded';
 
-/**
- * One tail of the run with what stands for it: which part it is, whether its answer still counts
- * (`live`: the run waits on it, or it was settled from this run), and its status for the row.
- */
-function classify(e: EndResult, row: ResultRow | undefined): { part: Part; live: boolean; status?: Status; later?: string } {
-  // What stands is this very answer: the same head on the same wires (L, as the server compares;
-  // other channels after a device swap are still the same), or not connected again.
-  const same =
-    !!row?.how &&
-    ((e.outcome === 'matched' && row.matched_end?.id === e.matched_end?.id && sameRunWires(e.channel_map, row)) ||
-      (e.outcome === 'no_match' && row.status === 'no_match'));
-  // A newer run was settled with this very answer: it still stands, so it counts as settled here
-  // ("confirmed from the newer run of …"), not as gone. Gone only when what stands differs.
-  const later = same && e.standing === 'outdated' && row?.from_run_id ? row.from_run_id : undefined;
-  const live = e.standing === 'waiting' || e.standing === 'confirmed' || e.standing === 'decided' || !!later;
-  if (same || e.standing === 'confirmed' || e.standing === 'decided')
-    return { part: 'same', live, status: row?.status === 'no_match' ? 'not_connected' : 'matched', later };
-  if (e.outcome === 'matched') return row?.status === 'conflict' && e.standing === 'waiting' ? { part: 'conflict', live, status: 'conflict' } : { part: 'to_confirm', live };
-  if (e.outcome === 'no_match') return { part: 'no_head', live };
-  return { part: 'unclear', live };
+const FOUND: { k: Found; label: string; icon: string; status: Status }[] = [
+  { k: 'found', label: 'Found a head', icon: '✓', status: 'matched' },
+  { k: 'phases_unclear', label: 'Phases unclear', icon: '≈', status: 'phases_unclear' },
+  { k: 'cannot_tell', label: 'Cannot tell', icon: '≈', status: 'cannot_tell' },
+  { k: 'no_head', label: 'No head', icon: '✕', status: 'no_head' },
+  { k: 'not_recorded', label: 'Not recorded', icon: '○', status: 'not_tested' },
+];
+
+/** The run's own answer for a tail, whatever stands now (later runs, confirming, clearing are the site's). */
+function foundOf(e: EndResult): Found {
+  if (e.outcome === 'matched') return 'found';
+  if (e.outcome === 'no_match') return 'no_head';
+  return e.reason === 'channel_ambiguous' ? 'phases_unclear' : e.reason === 'capture_missing' ? 'not_recorded' : 'cannot_tell';
 }
 
 /**
- * One run's results (design D), named by its time: the shared summary of what its own answers came to, then the
- * tails in groups: to confirm (✓ / ✕ on the row), to settle (tap: the sheet; a conflict is never
- * settled on the row), matched (its answer settled; folded while anything else waits). An answer a newer run took over is grey, without buttons. Opened
- * after a run, and from the run list.
+ * One run's results (a run is a record, 2026-12-11): named by its time, a summary of what the run
+ * found, then its tails grouped the same way: Found a head, Phases unclear, Cannot tell, No head.
+ * Nothing that happened after it (confirmed, cleared, a newer run) is said here: that is the site's.
+ * The one exception is the run's owner: their answers still waiting come first, "To settle" (✓ / ✕
+ * on a head found; the others in the sheet), and are not listed again below. Opened after a run,
+ * and from the run list; a tail opens its sheet in record mode.
  */
 export default function RunResultsPage() {
   const { user = '', site = '', runId = '' } = useParams();
@@ -55,7 +48,7 @@ export default function RunResultsPage() {
   const [rows, setRows] = useState<ResultRow[]>([]);
   const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [sameOpen, setSameOpen] = useState<boolean | null>(null);
+  const [foundOpen, setFoundOpen] = useState<boolean | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -74,44 +67,17 @@ export default function RunResultsPage() {
 
   const owner = run?.user.id === user;
   const tails = useMemo(() => (run?.result?.ends ?? []).filter((e) => e.cable_end.side === 'tail'), [run]);
-  const items = tails.map((e) => {
-    const row = rows.find((r) => r.cable_end.id === e.cable_end.id);
-    return { e, row, ...classify(e, row) };
-  });
-  // The newer runs whose settling kept this run's answers: their time, for "confirmed from the newer run of …".
-  const laterIds = [...new Set(items.map((x) => x.later).filter((x): x is string => !!x))].join(',');
-  const [laterAt, setLaterAt] = useState<Record<string, string>>({});
-  useEffect(() => {
-    for (const id of laterIds ? laterIds.split(',') : []) {
-      if (laterAt[id]) continue;
-      void d.api
-        .run(site, id)
-        .then((r) => setLaterAt((m) => ({ ...m, [id]: dayTime(r.finished_at ?? r.queued_at) })))
-        .catch(() => undefined);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [laterIds, site]);
-  // The summary's counts: each tail as its row shows it (the run's own answer; settled ones as settled).
-  const found: Partial<Record<SummaryKey, number>> = {};
-  for (const x of items) {
-    const k: SummaryKey =
-      x.part === 'same'
-        ? (x.status ?? 'matched')
-        : x.part === 'unclear'
-          ? x.e.reason === 'channel_ambiguous'
-            ? 'phases_unclear'
-            : 'cannot_tell'
-          : x.part;
-    found[k] = (found[k] ?? 0) + 1;
-  }
-  const toConfirm = items.filter((x) => x.live && x.part === 'to_confirm');
-  const toSettle = items.filter((x) => x.live && (x.part === 'conflict' || x.part === 'unclear' || x.part === 'no_head'));
-  const same = items.filter((x) => x.live && x.part === 'same');
-  const gone = items.filter((x) => !x.live);
-  // Folded while something else waits; open when it is all there is.
-  const sameShown = sameOpen ?? (toConfirm.length + toSettle.length === 0);
-  // The sheet's Next: the next one to act on, in the order listed.
-  const order = [...toConfirm, ...toSettle].map((x) => x.e.cable_end.id);
+  const items = tails.map((e) => ({ e, row: rows.find((r) => r.cable_end.id === e.cable_end.id), found: foundOf(e) }));
+  // The summary: what the run found, every tail (to settle ones too).
+  const counts = new Map<Found, number>();
+  for (const x of items) counts.set(x.found, (counts.get(x.found) ?? 0) + 1);
+  // The owner's answers still waiting: to settle, first; not listed again below.
+  const toSettle = owner ? items.filter((x) => x.e.standing === 'waiting') : [];
+  const rest = items.filter((x) => !toSettle.includes(x));
+  // Found a head folds while something waits for the owner; open when it is all there is.
+  const foundShown = foundOpen ?? toSettle.length === 0;
+  // The sheet's Next: the next one to settle, in the order listed.
+  const order = toSettle.map((x) => x.e.cable_end.id);
   const sheetTail = params.get('tail');
   const open = (id: string) => setParams({ tail: id });
   const nextId = sheetTail ? order[order.indexOf(sheetTail) + 1] : undefined;
@@ -143,25 +109,19 @@ export default function RunResultsPage() {
     }
   };
 
-  const row = (x: (typeof items)[number], actions: boolean) =>
+  const row = (x: (typeof items)[number], settling: boolean) =>
     x.row ? (
       <MiniRow
         key={x.e.cable_end.id}
         row={x.row}
-        // Kept by a newer run: drawn as settled (no "newer run" chip), the note below says by which.
-        end={x.later ? { ...x.e, standing: 'confirmed' } : x.e}
-        status={x.status}
+        end={x.e}
+        record
+        // The owner's head found and waiting: To confirm (a Conflict when its head is confirmed elsewhere: the sheet settles it).
+        status={settling && x.found === 'found' ? (x.row.status === 'conflict' ? 'conflict' : 'to_confirm') : undefined}
         onOpen={() => open(x.e.cable_end.id)}
         sameCount={run?.result?.pairs ? run.result.pairs.some((p) => p.tail.id === x.e.cable_end.id) : undefined}
         phases={run?.result?.pairs?.find((p) => p.tail.id === x.e.cable_end.id)?.channel_map.length}
-        actions={actions && owner && x.e.standing === 'waiting' ? { busy: busy === x.e.cable_end.id, onConfirm: () => void confirm(x.e), onReject: () => void reject(x.e) } : undefined}
-        note={
-          x.later ? (
-            <Link to={`${base}/runs/${x.later}`} className="text-brand-600 hover:underline dark:text-brand-400">
-              {x.row.how === 'decided' ? 'decided' : 'confirmed'} from the newer run{laterAt[x.later] ? ` of ${laterAt[x.later]}` : ''} ›
-            </Link>
-          ) : undefined
-        }
+        actions={settling && x.found === 'found' && x.row.status !== 'conflict' ? { busy: busy === x.e.cable_end.id, onConfirm: () => void confirm(x.e), onReject: () => void reject(x.e) } : undefined}
       />
     ) : null;
 
@@ -178,49 +138,48 @@ export default function RunResultsPage() {
       {!run && !error && <Spinner />}
       {run && (
         <>
-          {/* What this run found, in the shared summary (no donut): its tails as the rows below show them. */}
+          {/* What this run found: one chip per kind, as the groups below. */}
           <div className="rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
-            <StatusSummary
-              size="sm"
-              counts={found}
-              title={
-                <>
-                  <b className="text-xl font-bold tracking-tight text-gray-900 dark:text-white">{tails.length}</b>
-                  <span className="text-sm text-gray-600 dark:text-gray-300">tail{tails.length === 1 ? '' : 's'} · what this run found</span>
-                </>
-              }
-            />
+            <p className="flex items-baseline gap-1.5">
+              <b className="text-xl font-bold tracking-tight text-gray-900 dark:text-white">{tails.length}</b>
+              <span className="text-sm text-gray-600 dark:text-gray-300">tail{tails.length === 1 ? '' : 's'} · what this run found</span>
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {FOUND.filter((f) => counts.get(f.k)).map((f) => (
+                <span key={f.k} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${STATUS[f.status].chip}`}>
+                  {f.icon} {f.label} · {counts.get(f.k)}
+                </span>
+              ))}
+            </div>
           </div>
           {run.state !== 'done' && <p className="text-sm text-gray-600 dark:text-gray-300">This run is {run.state}: no results{run.state === 'failed' ? '' : ' yet'}.</p>}
 
-          {toConfirm.length > 0 && (
-            <Group title={`To confirm · ${toConfirm.length}`} hint="Check on site, then confirm">
-              {toConfirm.map((x) => row(x, true))}
-            </Group>
-          )}
           {toSettle.length > 0 && (
-            <Group title={`To settle · ${toSettle.length}`} hint="Tap one to see why">
-              {toSettle.map((x) => row(x, false))}
+            <Group title={`To settle · ${toSettle.length}`} hint="Check on site, then confirm">
+              {toSettle.map((x) => row(x, true))}
             </Group>
           )}
-          {same.length > 0 && (
-            <div>
-              <button type="button" onClick={() => setSameOpen(!sameShown)} className="flex w-full cursor-pointer items-center gap-2 text-left text-sm font-semibold text-gray-800 dark:text-gray-100">
-                {STATUS.matched.label} · {same.length}
-                <span className="text-xs font-normal text-gray-500 dark:text-gray-400">settled, nothing to do</span>
-                <span className="ml-auto text-xs text-brand-600">{sameShown ? 'Hide' : 'Show'}</span>
-              </button>
-              {sameShown && <div className="mt-1.5 space-y-1.5">{same.map((x) => row(x, false))}</div>}
-            </div>
-          )}
-          {gone.length > 0 && (
-            <Group title={`No longer counts · ${gone.length}`} hint="A newer run or another result took over">
-              {gone.map((x) => row(x, false))}
-            </Group>
-          )}
+          {FOUND.map((f) => {
+            const list = rest.filter((x) => x.found === f.k);
+            if (!list.length) return null;
+            if (f.k !== 'found')
+              return (
+                <Group key={f.k} title={`${f.label} · ${list.length}`}>
+                  {list.map((x) => row(x, false))}
+                </Group>
+              );
+            return (
+              <div key={f.k}>
+                <button type="button" onClick={() => setFoundOpen(!foundShown)} className="flex w-full cursor-pointer items-center gap-2 text-left text-sm font-semibold text-gray-800 dark:text-gray-100">
+                  {f.label} · {list.length}
+                  <span className="ml-auto text-xs text-brand-600 dark:text-brand-400">{foundShown ? 'Hide' : 'Show'}</span>
+                </button>
+                {foundShown && <div className="mt-1.5 space-y-1.5">{list.map((x) => row(x, false))}</div>}
+              </div>
+            );
+          })}
         </>
       )}
-
 
       {sheetTail && (
         <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-xl">
@@ -232,6 +191,7 @@ export default function RunResultsPage() {
             onNext={nextId ? () => open(nextId) : undefined}
             nextLabel={nextName ? `Next: ${nextName}` : undefined}
             onChanged={load}
+            record
           />
         </div>
       )}
@@ -239,12 +199,12 @@ export default function RunResultsPage() {
   );
 }
 
-function Group({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+function Group({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <div>
       <div className="flex items-baseline gap-2">
         <b className="text-sm text-gray-800 dark:text-gray-100">{title}</b>
-        <span className="text-xs text-gray-500 dark:text-gray-400">{hint}</span>
+        {hint && <span className="text-xs text-gray-500 dark:text-gray-400">{hint}</span>}
       </div>
       <div className="mt-1.5 space-y-1.5">{children}</div>
     </div>

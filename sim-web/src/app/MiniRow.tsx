@@ -23,6 +23,8 @@ const MAX_FORK = 3;
  * dashed line. The state's round badge sits in the middle (the map's LineBadge). No head: its ✕
  * badge by the tail, no line. No reading: a short line with ≈ and its word. An answer that no longer
  * counts is still drawn as the run found it, on a grey card with its tag (newer run, replaced…). `actions`: inline ✓ / ✕ (Not right asks once more).
+ * `record`: a run's own page (a run is a record): only what the run found, never what stands now (no
+ * grey card or tag, no settled result drawn instead); a head found is green ✓ with no chip (its group says it).
  */
 export function MiniRow({
   row,
@@ -34,6 +36,7 @@ export function MiniRow({
   sameCount,
   phases,
   note,
+  record = false,
 }: {
   row: ResultRow;
   end?: EndResult;
@@ -48,12 +51,24 @@ export function MiniRow({
   phases?: number;
   /** A line of its own beside the chip, inside the card (e.g. "confirmed from the newer run of …"). */
   note?: ReactNode;
+  /** A run's own page: what the run found only (needs `end`). */
+  record?: boolean;
 }) {
   const [rejecting, setRejecting] = useState(false);
-  const gone = end ? goneKey(end.standing) : null;
-  const settledHere = end?.standing === 'confirmed' || end?.standing === 'decided';
+  const rec = record && !!end;
+  const gone = end && !rec ? goneKey(end.standing) : null;
+  const settledHere = !rec && (end?.standing === 'confirmed' || end?.standing === 'decided');
   const status: Status =
-    given ?? (end && !settledHere ? (row.status === 'conflict' && end.standing === 'waiting' ? 'conflict' : statusOfOutcome(end.outcome, end.reason)) : statusOfEnd(row.status, row.how, row.reason));
+    given ??
+    (rec
+      ? end!.outcome === 'matched'
+        ? 'matched'
+        : statusOfOutcome(end!.outcome, end!.reason)
+      : end && !settledHere
+        ? row.status === 'conflict' && end.standing === 'waiting'
+          ? 'conflict'
+          : statusOfOutcome(end.outcome, end.reason)
+        : statusOfEnd(row.status, row.how, row.reason));
   const reading = end?.reason && NO_READING[end.reason] ? NO_READING[end.reason] : !end && row.reason && NO_READING[row.reason] ? NO_READING[row.reason] : null;
 
   // What to draw: a cable (head + channel pairs), candidate heads, or nothing.
@@ -80,7 +95,7 @@ export function MiniRow({
           reading: end?.reason && NO_READING[end.reason] ? end.reason : !end && row.reason && NO_READING[row.reason] ? row.reason : null,
           candidates: cands.map((c) => ({ name: c.name, matchedTo: c.to })),
           gone,
-          rejected: row.rejected && !row.how,
+          rejected: !rec && row.rejected && !row.how,
           sameCount,
           minAmps: null,
           size: status === 'no_head' ? size : null,
@@ -125,15 +140,16 @@ export function MiniRow({
       />
       {/* One line under it: the state (small) and why, the run's time, and the two answers as icons. */}
       <div className="mt-1 flex min-h-8 flex-wrap items-center gap-1.5">
-        <StatusChip status={status} detail={detail} className="!px-2 !py-0 text-[11px]" />
+        {/* A run's record: a head found needs no chip (its group says it, its ✓ is on the line). */}
+        {!(rec && status === 'matched') && <StatusChip status={status} detail={detail} className={`!px-2 !py-0 text-[11px] ${detail ? 'min-w-0 !whitespace-normal' : ''}`} />}
         {gone && <GoneChip k={gone} className="!px-2 !py-0 text-[11px]" />}
         {note && (
           <span className="text-[12px]" onClick={(ev) => ev.stopPropagation()}>
             {note}
           </span>
         )}
-        {/* Wraps: a step to take is read in full (P3). */}
-        <span className="min-w-0 flex-1 text-[12px] leading-snug text-gray-600 dark:text-gray-300">{why}</span>
+        {/* Wraps: a step to take is read in full (P3); never squeezed to a sliver beside a long chip (to its own line). */}
+        <span className="min-w-[10rem] flex-1 text-[12px] leading-snug text-gray-600 dark:text-gray-300">{why}</span>
         {runAt && <span className="shrink-0 text-[11px] text-gray-500 dark:text-gray-400">{runAt}</span>}
         {actions && !gone && (
           <div className="flex shrink-0 items-center gap-1.5" onClick={(ev) => ev.stopPropagation()}>

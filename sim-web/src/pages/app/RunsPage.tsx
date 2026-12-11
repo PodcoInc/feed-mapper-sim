@@ -2,10 +2,8 @@ import { foundOf, RunRow, type RunTally } from '../../components/ui/RunRow';
 import { SettleWords, settleRowClass } from '../../components/ui/rules';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
-import { type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
+import { type RunProgress, type RunSummary, type RunView } from '../../api/app';
 import { appBase, runShort, when, who } from '../../app/results';
-import { statusOfOutcome, type Status } from '../../app/StatusChip';
-import { goneKey, LINE, type LineKey } from '../../app/lineStates';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
@@ -33,7 +31,6 @@ export default function RunsPage() {
   // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
   const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
-  const [results, setResults] = useState<ResultRow[]>([]);
   const liveState = d.run?.run.state;
 
   const load = useCallback(
@@ -67,14 +64,6 @@ export default function RunsPage() {
     );
   }, [runs, api, site]); // eslint-disable-line react-hooks/exhaustive-deps
 
-
-  // Where each tail stands now: who settled it, and with which head.
-  useEffect(() => {
-    api
-      .results(site)
-      .then((r) => setResults(r.ends))
-      .catch(() => setResults([]));
-  }, [api, site, liveState]);
 
   const base = appBase(user, site);
 
@@ -114,9 +103,6 @@ export default function RunsPage() {
               r={d.run && d.run.run.id === r.id ? d.run.run : r}
               progress={d.run && d.run.run.id === r.id ? d.run.progress : null}
               view={views[r.id]}
-              results={results}
-              runs={runs ?? []}
-              user={user}
               mine={r.user.id === user}
               base={base}
               nameOf={nameOf}
@@ -155,70 +141,6 @@ const PHASE: Partial<Record<RunSummary['state'], string>> = {
 };
 const STEPS: RunSummary['state'][] = ['queued', 'preparing', 'capturing', 'uploading', 'matching', 'done'];
 
-/** Where a run's tail stands now, as one line of its card. */
-interface Line {
-  e: EndResult;
-  /** What the run found: the head, or the heads it could not tell apart. */
-  found: { kind: 'head' | 'pick' | 'none'; text: string; settled: boolean; pairs?: number[][] };
-  /** What became of it. */
-  /** Where the tail stands: a status (with who), or where a run's answer went once it no longer counts. */
-  now: { status: Status; detail?: string } | { gone: LineKey; title?: string };
-}
-
-function lineOf(e: EndResult, run: RunSummary, row: ResultRow | undefined, user: string): Line {
-  const settled = e.standing === 'confirmed' || e.standing === 'decided';
-  const cands = e.reason_detail?.candidates ?? [];
-  const head = settled && row?.matched_end ? row.matched_end.name : e.matched_end?.name;
-  // Head channel → tail channel: as settled (the results), else as the run suggests it.
-  const suggested = e.channel_map?.map((p) => [p.head.channel, p.tail.channel]);
-  const pairs = settled ? (row?.channel_pairs?.length ? row.channel_pairs : undefined) : suggested?.length ? suggested : undefined;
-  const found: Line['found'] =
-    settled && row && !row.matched_end
-      ? { kind: 'none', text: 'no head', settled }
-      : head
-        ? { kind: 'head', text: head, settled, pairs }
-        : e.outcome === 'no_match'
-          ? { kind: 'none', text: 'no head', settled }
-          : cands.length
-            ? { kind: 'pick', text: `${cands.map((c) => c.cable_end.name).join(' / ')} ?`, settled }
-            : { kind: 'none', text: 'cannot tell', settled };
-  const mine = run.user.id === user;
-  // Waiting against a confirmed result: the tail's row says so while it comes from this run.
-  const conflict = e.standing === 'waiting' && row?.run_id === run.id && row.status === 'conflict';
-  const by = (u: ResultRow['decided_by']) => (u && u.id !== user ? `${who(u)} ` : '');
-  let now: Line['now'];
-  switch (e.standing) {
-    case 'waiting': {
-      // To confirm, cannot tell, phases unclear or no head (in conflict when its suggestion is against
-      // a confirmed result); someone else's run waits for them.
-      now = { status: conflict ? 'conflict' : statusOfOutcome(e.outcome, e.reason), detail: mine ? undefined : `for ${who(run.user)}` };
-      break;
-    }
-    case 'confirmed':
-    case 'decided': {
-      // "Matched · confirmed", "Matched · Ken decided", "Not connected", "Not connected · Ken confirmed".
-      const name = by(row?.decided_by ?? null);
-      now =
-        row && !row.matched_end
-          ? { status: 'not_connected', detail: name ? `${name}confirmed` : undefined }
-          : { status: 'matched', detail: `${name}${e.standing}` };
-      break;
-    }
-    case 'rejected':
-    case 'replaced':
-    case 'cleared':
-    case 'outdated': {
-      const k = goneKey(e.standing)!;
-      now = { gone: k, title: e.standing === 'rejected' && !mine ? `${who(run.user)}: ${LINE[k].meaning}` : undefined };
-      break;
-    }
-    default:
-      now = { gone: 'no_head' };
-  }
-  return { e, found, now };
-}
-
-
 const TONE = {
   ok: 'text-success-600 dark:text-success-400',
   wait: 'text-warning-600 dark:text-warning-400',
@@ -227,17 +149,15 @@ const TONE = {
 };
 
 /**
- * One run: when and who; then a line per tail with what the run found and what became of it (who
- * settled it, what waits and for whom, rejected, a newer run took over). The stripe on its left
- * and the words on its top right sum it up.
+ * One run, a record (2026-12-11): when and who, and what it found for its tails (the stripe on its
+ * left says it too: green a head found, orange could not tell, grey no head). Nothing of what came
+ * after (settled, not right, cleared, a newer run): that is the site's. The one exception: your own
+ * run's answers still waiting, "→ Settle N tails".
  */
 function RunCard({
   r,
   progress,
   view,
-  results,
-  runs,
-  user,
   mine,
   base,
   nameOf,
@@ -246,9 +166,6 @@ function RunCard({
   r: RunSummary;
   progress: RunProgress | null;
   view?: RunView;
-  results: ResultRow[];
-  runs: RunSummary[];
-  user: string;
   mine: boolean;
   base: string;
   nameOf: (mac: string) => string;
@@ -256,54 +173,26 @@ function RunCard({
   deviceOf: (mac: string) => string;
 }) {
   const going = !['done', 'failed', 'cancelled'].includes(r.state);
-  const lines = (view?.result?.ends ?? [])
-    .filter((e) => e.cable_end.side === 'tail')
-    .map((e) => lineOf(e, r, results.find((x) => x.cable_end.id === e.cable_end.id), user));
-  const n = (s: EndResult['standing']) => lines.filter((l) => l.e.standing === s).length;
-  const waiting = n('waiting');
-  const settled = n('confirmed') + n('decided');
+  const tails = (view?.result?.ends ?? []).filter((e) => e.cable_end.side === 'tail');
+  // Your own run's answers still waiting for you: the one thing said of what stands.
+  const waiting = mine ? tails.filter((e) => e.standing === 'waiting').length : 0;
+  // What the run found, as the run lines say it everywhere (RunTails).
+  const tally: RunTally | null = tails.length
+    ? { found: { head: 0, phases: 0, unclear: 0, none: 0, ...Object.fromEntries((['head', 'phases', 'unclear', 'none'] as const).map((k) => [k, tails.filter((e) => foundOf(e.outcome, e.reason) === k).length])) } }
+    : null;
 
-  let sum: { text: string; tone: string; stripe: string; faded?: boolean; title?: string };
+  let sum: { text: string; tone: string; stripe: string; faded?: boolean };
   // Waiting its turn is not running: said apart, with its place in the queue.
   if (r.state === 'queued')
     sum = { text: `In the queue${r.queue_position ? ` · ${r.queue_position}` : ''}`, tone: 'text-brand-600 dark:text-brand-300', stripe: 'border-l-brand-500 dark:border-l-brand-500' };
   else if (going) sum = { text: 'Running', tone: 'text-brand-600 dark:text-brand-300', stripe: 'border-l-brand-500 dark:border-l-brand-500' };
   else if (r.state === 'failed') sum = { text: 'Failed', tone: TONE.no, stripe: 'border-l-error-500 dark:border-l-error-500' };
   else if (r.state === 'cancelled') sum = { text: 'Cancelled', tone: TONE.gray, stripe: 'border-l-gray-300 dark:border-l-gray-500', faded: true };
-  else if (!view) sum = { text: '', tone: '', stripe: 'border-l-gray-300 dark:border-l-gray-500' };
-  else if (waiting) sum = { text: `${waiting} wait${waiting === 1 ? 's' : ''} for ${mine ? 'you' : who(r.user)}`, tone: TONE.wait, stripe: 'border-l-warning-500 dark:border-l-warning-500' };
-  else if (lines.length && n('outdated') === lines.length) {
-    // The run that took over: the newest of this user's runs that recorded these tails.
-    const ids = new Set(lines.map((l) => l.e.cable_end.id));
-    const newer = results.find((x) => ids.has(x.cable_end.id) && x.run_id && x.run_id !== r.id)?.run_id;
-    const nr = newer ? runs.find((x) => x.id === newer) : undefined;
-    sum = {
-      // Said by the ↻ tag beside the summary bar, not twice.
-      text: '',
-      tone: TONE.gray,
-      stripe: 'border-l-gray-300 dark:border-l-gray-500',
-      faded: true,
-      title: nr ? `By the run of ${when(nr.queued_at)} (${runShort(nr.id)})` : undefined,
-    };
-  }
-  else if (lines.length && settled === lines.length) sum = { text: '✓ all settled', tone: TONE.ok, stripe: 'border-l-success-500 dark:border-l-success-500' };
-  else {
-    const parts = [
-      settled && `${settled} settled`,
-      n('rejected') && `${n('rejected')} not right`,
-      n('cleared') && `${n('cleared')} cleared`,
-    ].filter(Boolean);
-    sum = { text: parts.join(' · '), tone: settled ? TONE.ok : TONE.gray, stripe: settled ? 'border-l-success-500 dark:border-l-success-500' : 'border-l-gray-300 dark:border-l-gray-500' };
-  }
+  // Done: the stripe says what it found (a head found first, then phases unclear or could not tell, else no head); no words beside it.
+  else if (tally?.found.head) sum = { text: '', tone: '', stripe: 'border-l-success-500 dark:border-l-success-500' };
+  else if (tally?.found.phases || tally?.found.unclear) sum = { text: '', tone: '', stripe: 'border-l-warning-500 dark:border-l-warning-500' };
+  else sum = { text: '', tone: '', stripe: 'border-l-gray-300 dark:border-l-gray-500' };
 
-  // The tails as the run found them, and what came after (the portal's run lines say the same).
-  const tally: RunTally | null = lines.length
-    ? {
-        found: { head: lines.filter((l) => foundOf(l.e.outcome) === 'head').length, unclear: lines.filter((l) => foundOf(l.e.outcome) === 'unclear').length, none: lines.filter((l) => foundOf(l.e.outcome) === 'none').length },
-        newer: n('outdated') + n('replaced'),
-        settled,
-      }
-    : null;
   return (
     <RunRow
       layout="compact"
@@ -320,8 +209,8 @@ function RunCard({
       className={[sum.stripe, sum.faded ? 'bg-gray-100 dark:bg-gray-800/50' : 'bg-white dark:bg-gray-800'].join(' ')}
       lead={going ? <MiniRing r={r} progress={progress} /> : undefined}
       right={
-        mine && waiting > 0 ? null : (
-          <span title={sum.title} className={sum.tone}>
+        waiting > 0 ? null : (
+          <span className={sum.tone}>
             {going ? (PHASE[r.state] ?? r.state) : sum.text}
           </span>
         )
@@ -329,7 +218,7 @@ function RunCard({
       below={
         <>
           {/* Yours to settle from this run: the one look of "to settle" (rule 10). */}
-          {mine && waiting > 0 && (
+          {waiting > 0 && (
             <span className={`mt-2 ${settleRowClass}`}>
               <SettleWords n={waiting} />
             </span>

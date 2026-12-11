@@ -7,52 +7,35 @@ import { fullWhen, runName } from './rules';
 /**
  * One run as one row (H4, docs/design/app/ui-rules), the same words and marks as the portal's run
  * lines (feed-mapper-portal src/admin/RunLines.tsx): its name (Run 12-07 12:08) and id, who ran it,
- * its state, what it found for its tails (a small bar and "N tails: ? 3 · ≈ 5", with a ↻ tag when a
- * newer run took over some and a ✓ one when some were settled from it), how long it took, and
+ * its state, what it found for its tails (a small bar and "N tails: ✓ found 3 · ≈ cannot tell 5"; a run
+ * is a record: nothing of what came after it, no newer run or settled tags), how long it took, and
  * "Open ›". `wide`: one line (the simulator's Runs tab, as the portal); `compact`: two lines on a
  * phone (the app's History), the whole card the link.
  */
 
-/** What the run found for a tail, in three groups. */
-export type Found = 'head' | 'unclear' | 'none';
+/** What the run found for a tail, in four groups (phases unclear apart from cannot tell). */
+export type Found = 'head' | 'phases' | 'unclear' | 'none';
 export const FOUND: Record<Found, { mark: string; color: string; word: string; short: string }> = {
-  head: { mark: '?', color: STATUS.to_confirm.color, word: 'found a head', short: 'found' },
+  head: { mark: '✓', color: STATUS.matched.color, word: 'found a head', short: 'found' },
+  phases: { mark: '≈', color: STATUS.phases_unclear.color, word: 'phases unclear', short: 'phases unclear' },
   unclear: { mark: '≈', color: STATUS.cannot_tell.color, word: 'could not tell', short: 'cannot tell' },
   none: { mark: '✕', color: STATUS.no_head.color, word: 'no head', short: 'no head' },
 };
-/** A tail's group from the run's outcome for it (matched, inconclusive, no_match). */
-export const foundOf = (outcome: string | null | undefined): Found => (outcome === 'matched' ? 'head' : outcome === 'inconclusive' ? 'unclear' : 'none');
+/** A tail's group from the run's outcome for it (matched, inconclusive, no_match); inconclusive on which phase is which (channel_ambiguous): phases unclear. */
+export const foundOf = (outcome: string | null | undefined, reason?: string | null): Found =>
+  outcome === 'matched' ? 'head' : outcome === 'inconclusive' ? (reason === 'channel_ambiguous' ? 'phases' : 'unclear') : 'none';
 
 export interface RunTally {
   /** Tails by what the run found. */
   found: Record<Found, number>;
-  /** Tails a newer run took over (outdated or replaced). */
-  newer: number;
-  /** Tails settled from this run (confirmed or decided). */
-  settled: number;
 }
 
-/** A small tag for what came after the run: a newer run (grey ring), or a person settling it (green ring). */
-export function LaterTag({ kind, children, title }: { kind: 'newer' | 'settled'; children: ReactNode; title?: string }) {
-  return (
-    <span
-      title={title}
-      className={[
-        'inline-block min-w-0 shrink-0 truncate rounded-full border-[1.5px] bg-white px-2 text-[11px] font-semibold whitespace-nowrap dark:bg-gray-900',
-        kind === 'newer' ? 'border-gray-400 text-gray-600 dark:border-gray-500 dark:text-gray-300' : 'border-success-500 text-success-700 dark:text-success-400',
-      ].join(' ')}
-    >
-      {children}
-    </span>
-  );
-}
-
-/** "8 tails: ? 3 · ≈ 5" with its bar, and the ↻ / ✓ tags; `noResult`: how many tails it was to test. */
+/** "8 tails: ✓ found 3 · ≈ cannot tell 5" with its bar; `noResult`: how many tails it was to test. */
 export function RunTails({ tally, noResult }: { tally: RunTally | null; noResult?: number }) {
   if (!tally) return <span className="text-gray-500 dark:text-gray-400">{noResult ? `${noResult} tail${noResult === 1 ? '' : 's'}, no result` : '—'}</span>;
-  const { found: n, newer, settled } = tally;
+  const { found: n } = tally;
   const parts = (Object.keys(n) as Found[]).filter((k) => n[k]);
-  const total = n.head + n.unclear + n.none;
+  const total = n.head + n.phases + n.unclear + n.none;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <span className="flex h-[7px] w-24 shrink-0 gap-0.5" aria-hidden>
@@ -74,16 +57,6 @@ export function RunTails({ tally, noResult }: { tally: RunTally | null; noResult
           </span>
         ))}
       </span>
-      {newer > 0 && (
-        <LaterTag kind="newer" title={newer === total ? `All ${total} tails have a newer run` : `${newer} of ${total} tails have a newer run`}>
-          {newer === total ? (total === 1 ? '↻ Newer run' : '↻ all newer') : `↻ ${newer} newer`}
-        </LaterTag>
-      )}
-      {settled > 0 && (
-        <LaterTag kind="settled" title={`${settled} of ${total} tails were confirmed or decided later, from this run`}>
-          ✓ {settled} settled
-        </LaterTag>
-      )}
     </span>
   );
 }

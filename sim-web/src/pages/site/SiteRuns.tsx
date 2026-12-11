@@ -153,9 +153,9 @@ function useTallies(domain: string, list: VerdictSummary[] | null): Map<string, 
       try {
         const r = await sim.verdict(domain, id);
         if (stop || !('ends' in r)) return;
-        const found: RunTally['found'] = { head: 0, unclear: 0, none: 0 };
-        for (const e of r.ends) found[foundOf(e.outcome)]++;
-        setTallies((m) => new Map(m).set(id, { found, newer: 0, settled: 0 }));
+        const found: RunTally['found'] = { head: 0, phases: 0, unclear: 0, none: 0 };
+        for (const e of r.ends) found[foundOf(e.outcome, e.reason)]++;
+        setTallies((m) => new Map(m).set(id, { found }));
       } catch {
         asked.current.delete(id);
       }
