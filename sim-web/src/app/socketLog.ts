@@ -17,9 +17,18 @@ export interface SocketEntry {
 }
 
 const KEEP = 2000;
+/** Frequent messages (live readings, each device's status report) keep their own, shorter list, so
+ * they never push the rest out of the KEEP history. */
+const FREQUENT_KEEP = 300;
 /** How many of the newest entries keep their raw text: enough to debug with, little enough to stay quick. */
 export const RAW_KEEP = 200;
+
+/** A message that comes every second (live) or every minute per device (status). */
+export const isFrequent = (e: { kind: string; msg?: Record<string, unknown> }) =>
+  e.kind === 'live' || (e.kind === 'device' && e.msg?.change === 'status');
+
 let entries: SocketEntry[] = [];
+let frequent: SocketEntry[] = [];
 let seq = 0;
 /** Device names by MAC, from the site's state: the dock names devices as the pages do. */
 let names: Record<string, string> = {};
@@ -32,11 +41,9 @@ const emit = () => listeners.forEach((l) => l());
  */
 export const socketLog = {
   add(e: Omit<SocketEntry, 'seq' | 't'>) {
-    const next = [...entries, { ...e, seq: ++seq, t: new Date().toISOString() }].slice(-KEEP);
-    // The entry that just fell out of the newest RAW_KEEP lets its raw text go.
-    const old = next.length - RAW_KEEP - 1;
-    if (old >= 0 && next[old].raw !== undefined) next[old] = { ...next[old], raw: undefined };
-    entries = next;
+    const entry = { ...e, seq: ++seq, t: new Date().toISOString() };
+    if (isFrequent(e)) frequent = pushed(frequent, entry, FREQUENT_KEEP);
+    else entries = pushed(entries, entry, KEEP);
     emit();
   },
   setNames(devices: { device_id: string; name?: string | null }[]) {
@@ -47,13 +54,24 @@ export const socketLog = {
   },
 };
 
+/** The list with the entry added, the oldest past `keep` dropped. */
+function pushed(list: SocketEntry[], entry: SocketEntry, keep: number): SocketEntry[] {
+  const next = [...list, entry].slice(-keep);
+  // The entry that just fell out of the newest RAW_KEEP lets its raw text go.
+  const old = next.length - RAW_KEEP - 1;
+  if (old >= 0 && next[old].raw !== undefined) next[old] = { ...next[old], raw: undefined };
+  return next;
+}
+
 function subscribe(l: () => void) {
   listeners.add(l);
   return () => listeners.delete(l);
 }
 
-export function useSocketLog(): { entries: SocketEntry[]; names: Record<string, string> } {
+/** `entries`: everything but the frequent messages, which are in `frequent` (both oldest first). */
+export function useSocketLog(): { entries: SocketEntry[]; frequent: SocketEntry[]; names: Record<string, string> } {
   const e = useSyncExternalStore(subscribe, () => entries);
+  const f = useSyncExternalStore(subscribe, () => frequent);
   const n = useSyncExternalStore(subscribe, () => names);
-  return { entries: e, names: n };
+  return { entries: e, frequent: f, names: n };
 }

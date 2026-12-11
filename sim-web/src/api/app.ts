@@ -415,7 +415,8 @@ export type WatchState = 'watching' | 'paused' | 'refused' | 'stopped';
 export type ServerMessage =
   | { type: 'run'; run: RunSummary; progress: RunProgress }
   | { type: 'queue'; queue: QueuedRun[]; active_run: ActiveRun | null }
-  | { type: 'device'; change: 'online' | 'offline'; device: DeviceView }
+  // status: each status report (about every minute) and CTs applied: last_status_at and the amps.
+  | { type: 'device'; change: 'online' | 'offline' | 'watch' | 'status'; device: DeviceView }
   | { type: 'warnings'; warnings: Issue[] }
   | { type: 'watch_status'; device_id: string; state: WatchState; reason?: string; run_id?: string }
   | { type: 'live'; device_id: string; start: string; window_ms: number; channels: number[]; count: number; samples: number[][] }

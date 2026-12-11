@@ -8,7 +8,6 @@ import { time } from '../trace/TraceDrawer';
 import { SideBadge } from '../components/ui/rules';
 
 /** Sent every second or so: hidden unless asked for. */
-const FREQUENT = new Set(['live']);
 const SHOWN = 300;
 
 /** Where a device is in a run, in a word: its latest step that began. */
@@ -248,7 +247,7 @@ function RawView({ e }: { e: SocketEntry }) {
  */
 export function AppMessages({ user, site }: { user: string; site?: string }) {
   // This tab's socket only (not the user's other tabs or browsers).
-  const { entries, names } = useSocketLog();
+  const { entries, frequent: often, names } = useSocketLog();
   const name = (mac: string) => names[mac] ?? mac;
   const [frequent, setFrequent] = useState(false);
   // Raw: every message shown as its text; a tapped row flips from how the rest are shown.
@@ -261,7 +260,11 @@ export function AppMessages({ user, site }: { user: string; site?: string }) {
       return next;
     });
   const ws = entries;
-  const shown = useMemo(() => ws.filter((e) => frequent || !FREQUENT.has(e.kind)).slice(-SHOWN), [ws, frequent]);
+  // Live readings and device status reports are kept apart (socketLog); shown only when asked for.
+  const shown = useMemo(
+    () => (frequent ? [...ws, ...often].sort((a, b) => a.seq - b.seq) : ws).slice(-SHOWN),
+    [ws, often, frequent],
+  );
   // The devices sending their current now: each one's latest watch status is watching.
   const watching = useMemo(() => {
     const at = new Map<string, SocketEntry>();
@@ -323,7 +326,7 @@ export function AppMessages({ user, site }: { user: string; site?: string }) {
             </span>
             <label className="ml-auto flex cursor-pointer items-center gap-1">
               <input type="checkbox" checked={frequent} onChange={(e) => setFrequent(e.target.checked)} />
-              live readings
+              live readings and device status
             </label>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 font-mono text-[11.5px]">
