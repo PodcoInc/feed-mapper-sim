@@ -93,7 +93,9 @@ export function SiteHeader({
           page's name, large, and one link at the right (History ›); the map adds the site's line. */}
       <BackLink to={back?.to ?? `/app/u/${encodeURIComponent(user)}/sites`} label={back?.label ?? 'Sites'} />
       <div className="mt-0.5 flex items-center gap-2">
-        <h1 className="min-w-0 truncate text-xl font-semibold text-gray-900 dark:text-white">{title ?? rec?.name ?? site}</h1>
+        <h1 className="min-w-0 truncate text-xl font-semibold text-gray-900 dark:text-white" title={title ?? rec?.name ?? site}>
+          {title ?? rec?.name ?? site}
+        </h1>
         {badge}
         {history && (
           <Link to={`${base}/runs`} className="ml-auto shrink-0 text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400">

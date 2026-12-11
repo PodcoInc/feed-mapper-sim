@@ -507,6 +507,9 @@ export function appApi(user: string) {
     results: (site: string, q: { user?: string } = {}) => call<ResultList>('GET', `${dom(site)}/results${query(q)}`),
     result: (site: string, end: string) => call<ResultDetail>('GET', res(site, end)),
     history: (site: string, end: string) => call<{ cable_end: EndInfo; entries: HistoryEntry[] }>('GET', `${res(site, end)}/history`),
+    /** Every done run that recorded a cable end (tail or head), newest first (app-api: …/results/{id}/runs). */
+    endRuns: (site: string, end: string, q: { limit?: number; before?: string } = {}) =>
+      call<{ cable_end: EndInfo; runs: { run: { id: string; user: UserRef; finished_at: string } }[] }>('GET', `${res(site, end)}/runs${query(q)}`),
     confirm: (site: string, end: string, body: { run_id: string; note?: string }) => call<ActionAnswer>('POST', `${res(site, end)}/confirm`, body),
     reject: (site: string, end: string, body: { run_id: string; note?: string }) => call<ActionAnswer>('POST', `${res(site, end)}/reject`, body),
     decide: (site: string, end: string, body: DecideBody) => call<ActionAnswer>('POST', `${res(site, end)}/decide`, body),

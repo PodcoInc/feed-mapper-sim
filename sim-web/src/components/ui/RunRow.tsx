@@ -9,8 +9,9 @@ import { fullWhen, runName } from './rules';
  * lines (feed-mapper-portal src/admin/RunLines.tsx): its name (Run 12-07 12:08) and id, who ran it,
  * its state, what it found for its tails (a small bar and "N tails: ✓ found 3 · ≈ cannot tell 5"; a run
  * is a record: nothing of what came after it, no newer run or settled tags), how long it took, and
- * "Open ›". `wide`: one line (the simulator's Runs tab, as the portal); `compact`: two lines on a
- * phone (the app's History), the whole card the link.
+ * "Open ›". `wide`: one line (the simulator's Runs tab, as the portal); `compact`: the app's History,
+ * a list row (about 52 px, no card): its time and who, what it found (`middle`), a chip and ›, the
+ * whole row the link (2026-12-11, option A).
  */
 
 /** What the run found for a tail, in four groups (phases unclear apart from cannot tell). */
@@ -61,6 +62,40 @@ export function RunTails({ tally, noResult }: { tally: RunTally | null; noResult
   );
 }
 
+/**
+ * What a run found, short, for a list row: "4 tails: ✓ 3 · ✕ 1" (the ≈ kinds named, both are ≈),
+ * with a 4 px bar under it (`bar`: rows of more than two tails).
+ */
+export function TallyLine({ tally, bar }: { tally: RunTally; bar?: boolean }) {
+  const n = tally.found;
+  const parts = (Object.keys(n) as Found[]).filter((k) => n[k]);
+  const total = parts.reduce((a, k) => a + n[k], 0);
+  return (
+    <span className="block min-w-0">
+      <span className="text-gray-700 dark:text-gray-200" title={parts.map((k) => `${n[k]} ${FOUND[k].word}`).join(', ')}>
+        {total} tail{total === 1 ? '' : 's'}:{' '}
+        {parts.map((k, i) => (
+          <span key={k}>
+            {i > 0 && ' · '}
+            <span className="font-bold" style={{ color: FOUND[k].color }}>
+              {FOUND[k].mark}
+            </span>{' '}
+            {k === 'phases' || k === 'unclear' ? `${FOUND[k].short} ` : ''}
+            {n[k]}
+          </span>
+        ))}
+      </span>
+      {bar && (
+        <span className="mt-1 flex h-1 w-28 gap-0.5" aria-hidden>
+          {parts.map((k) => (
+            <span key={k} className="min-w-[3px] rounded-full" style={{ flex: `${n[k]} 0 0`, background: FOUND[k].color }} />
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export interface RunRowData {
   id: string;
   /** Its short id, as shown (e.g. the first 12 hex digits). */
@@ -88,7 +123,7 @@ export function RunRow({
   expand,
   right,
   lead,
-  below,
+  middle,
   className = '',
   extraPlacement = 'inline',
   defaultOpen = false,
@@ -100,13 +135,13 @@ export function RunRow({
   extra?: ReactNode;
   /** Wide: what opens under the row on a click (its tails). */
   expand?: ReactNode;
-  /** Compact: at the top right, in place of the state (e.g. "1 waits for you ›"). */
+  /** Compact: before › (e.g. the owner's "Settle 2" chip). */
   right?: ReactNode;
-  /** Compact: before the name (e.g. a progress ring). */
+  /** Compact: before what it found (e.g. a progress ring). */
   lead?: ReactNode;
-  /** Compact: under the summary (e.g. "→ Settle 2 tails ›"). */
-  below?: ReactNode;
-  /** Compact: the card's own look (stripe, fill). */
+  /** Compact: what it found, in the row's middle (else its tally, failure or state). */
+  middle?: ReactNode;
+  /** The row's own look. */
   className?: string;
   /** Wide: `extra` inside the Tails cell (inline), or on a line of its own under the row, from the name's column to Open (below). */
   extraPlacement?: 'inline' | 'below';
@@ -126,33 +161,39 @@ export function RunRow({
     return (
       <Link
         to={run.to}
-        className={['mb-2.5 block rounded-2xl border border-l-4 border-gray-200 p-3 shadow-sm hover:shadow-md dark:border-gray-700', className].join(' ')}
+        className={['flex min-h-[52px] items-center gap-3 border-b border-gray-200 bg-white px-4 py-1.5 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:hover:bg-white/5', className].join(' ')}
       >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          {lead}
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-baseline gap-1">
-              <span className="shrink-0 whitespace-nowrap">{name}</span>
-              {run.user && (
-                <span className="min-w-0 truncate text-gray-500 dark:text-gray-400" title={run.user}>
-                  · {run.user}
+        {/* Its time (the day is the list's header) and who ran it. */}
+        <span className="flex w-14 shrink-0 flex-col leading-tight">
+          <b className="text-[14.5px] text-gray-900 tabular-nums dark:text-white" title={fullWhen(run.queued_at)}>
+            {fullWhen(run.queued_at).slice(11, 16)}
+          </b>
+          {run.user && (
+            <span className="truncate text-xs text-gray-600 dark:text-gray-300" title={run.user}>
+              {run.user}
+            </span>
+          )}
+        </span>
+        {lead}
+        <span className="min-w-0 flex-1 text-[13px] leading-snug">
+          {middle ??
+            (run.failure ? (
+              <>
+                <span className="block font-semibold text-error-700 dark:text-error-400">Failed</span>
+                <span className="block truncate text-xs text-error-700 dark:text-error-400" title={run.failure}>
+                  {run.failure}
                 </span>
-              )}
-            </div>
-            <div className="font-mono text-[11px] text-gray-500 dark:text-gray-400">{run.shortId}</div>
-          </div>
-          <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs font-semibold">
-            {right ?? run.state}
-            <span className="text-base leading-none font-normal text-gray-400">›</span>
-          </span>
-        </div>
-        {below}
-        {(run.tally || run.failure || extra) && (
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            {tails}
-            {extra}
-          </div>
-        )}
+              </>
+            ) : run.tally ? (
+              <TallyLine tally={run.tally} bar={run.tally && Object.values(run.tally.found).reduce((a, b) => a + b, 0) > 2} />
+            ) : (
+              <span className="text-gray-600 dark:text-gray-300">{run.state}</span>
+            ))}
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          {right}
+          <span className="text-lg leading-none text-gray-500 dark:text-gray-400">›</span>
+        </span>
       </Link>
     );
   return (
