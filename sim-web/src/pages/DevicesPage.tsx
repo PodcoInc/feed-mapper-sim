@@ -1,4 +1,5 @@
 import { EmptyState } from '../components/ui/EmptyState';
+import { Modal } from '../components/ui/Modal';
 import { deviceMatches } from '../app/deviceSearch';
 import { CopyButton } from '../components/ui/CopyButton';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -131,6 +132,8 @@ const Ch = ({ n }: { n: number }) => (
 
 export default function DevicesPage() {
   const { devices, devicesLoaded } = useSim();
+  // The last New device's result, in a dialog over the page until OK (Escape or the backdrop too).
+  const [created, setCreated] = useState<Created | null>(null);
   const [params, setParams] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [sites, setSites] = useState<Site[]>([]);
@@ -156,6 +159,16 @@ export default function DevicesPage() {
         <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">Simulated Feed Mapper devices: each connects to mapper-server as a real one would.</p>
       </div>
       {error && <ErrorBanner onClose={() => setError(null)}>{error}</ErrorBanner>}
+      {created && (
+        <CreatedDialog
+          r={created}
+          onClose={() => {
+            const first = created.macs.find((_, i) => created.states[i].k === 'made');
+            setCreated(null);
+            if (first) setParams({ d: first });
+          }}
+        />
+      )}
       {!devicesLoaded ? (
         <Spinner />
       ) : (
@@ -163,7 +176,15 @@ export default function DevicesPage() {
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[290px_minmax(0,1fr)]">
           <Tree list={list} sites={sites} chosen={adding ? undefined : chosen?.mac} onChoose={(mac) => setParams({ d: mac })} />
           {adding ? (
-            <NewDevice taken={new Set(devices.keys())} onCancel={() => setParams(chosen ? { d: chosen.mac } : {})} onCreated={(mac) => setParams({ d: mac })} onError={setError} />
+            <NewDevice
+              taken={new Set(devices.keys())}
+              onCancel={() => setParams(chosen ? { d: chosen.mac } : {})}
+              onCreated={(r) => {
+                setCreated(r);
+                setParams(chosen ? { d: chosen.mac } : {});
+              }}
+              onError={setError}
+            />
           ) : chosen ? (
             <Detail key={chosen.mac} d={chosen} sites={sites} onError={setError} onDeleted={() => setParams({})} />
           ) : (
@@ -315,67 +336,221 @@ function Battery({ pct }: { pct: number }) {
   );
 }
 
-function NewDevice({ taken, onCancel, onCreated, onError }: { taken: Set<string>; onCancel: () => void; onCreated: (mac: string) => void; onError: (e: string | null) => void }) {
+/** How many can be made in one go: up to 20 (mapper-server lets 64 wait from one address; approve before adding more). */
+const BATCH_SIZES = [1, 2, 5, 10, 15, 20];
+
+/** A MAC typed or made, in the device's form (02-53-49-AB-CD-EF), for comparing. */
+const normMac = (m: string) => m.trim().toUpperCase().replace(/:/g, '-');
+
+type RowState = { k: 'waiting' } | { k: 'made' } | { k: 'failed'; why: string };
+
+/** A New device's result: each MAC and how it went. */
+interface Created {
+  macs: string[];
+  states: RowState[];
+}
+
+/** A row's state in words: waiting, made, or why not. */
+function stateWord(s: RowState | undefined) {
+  return !s ? null : s.k === 'waiting' ? (
+    <span className="text-xs text-gray-500 dark:text-gray-400">waiting</span>
+  ) : s.k === 'made' ? (
+    <span className="text-xs font-semibold text-success-700 dark:text-success-400">✓ made</span>
+  ) : (
+    <span className="text-xs font-semibold text-error-700 dark:text-error-400" title={s.why}>
+      ✕ {s.why}
+    </span>
+  );
+}
+
+/**
+ * The result of New device, over the page: how many were made and where to approve them (the portal's
+ * Device approvals), every MAC with ✓ made or ✕ why, OK. OK, Escape or the backdrop closes it.
+ */
+function CreatedDialog({ r, onClose }: { r: Created; onClose: () => void }) {
+  const { me } = useSim();
+  const made = r.macs.filter((_, i) => r.states[i].k === 'made');
+  const failedN = r.macs.length - made.length;
+  return (
+    <Modal open title={made.length === 1 && r.macs.length === 1 ? 'Device created' : made.length ? 'Devices created' : 'No device created'} onClose={onClose} wide={r.macs.length > 1}>
+      <p className={`text-sm font-semibold ${made.length ? 'text-success-700 dark:text-success-400' : 'text-error-700 dark:text-error-400'}`}>
+        {made.length ? (
+          <>
+            Created {made.length} device{made.length === 1 ? '' : 's'}
+            {failedN ? ` of ${r.macs.length}` : ''}:{' '}
+            {me?.portal_url ? (
+              <a href={`${me.portal_url.replace(/\/$/, '')}/device-approvals`} target="_blank" rel="noreferrer" className="underline">
+                approve {made.length === 1 ? 'it' : 'them'} in the portal ›
+              </a>
+            ) : (
+              <>approve {made.length === 1 ? 'it' : 'them'} in the portal.</>
+            )}
+          </>
+        ) : (
+          <>None made.</>
+        )}
+      </p>
+      {failedN > 0 && <p className="mt-0.5 text-sm text-error-700 dark:text-error-400">{failedN} not made: see why on {failedN === 1 ? 'its row' : 'their rows'}.</p>}
+      <ol className={`mt-3 grid max-h-[50vh] gap-x-4 gap-y-1 overflow-y-auto ${r.macs.length > 1 ? 'sm:grid-cols-2' : ''}`}>
+        {r.macs.map((m, i) => (
+          <li key={i} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-100">
+            <span className="w-6 shrink-0 text-right text-xs text-gray-500 dark:text-gray-400">{i + 1}.</span>
+            <span className="font-mono">{m}</span>
+            <span className="min-w-0">{stateWord(r.states[i])}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-4 flex justify-end">
+        <Button onClick={onClose} autoFocus>
+          OK
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function NewDevice({
+  taken,
+  onCancel,
+  onCreated,
+  onError,
+}: {
+  taken: Set<string>;
+  onCancel: () => void;
+  /** After Create: every MAC and how it went (the page shows it in a dialog). */
+  onCreated: (r: Created) => void;
+  onError: (e: string | null) => void;
+}) {
   const { putDevice } = useSim();
-  // A new MAC at once, shown in the field: Create uses exactly it. ↻ makes another; one typed or
-  // pasted is used as it is (a taken one comes back as the server's error). Cleared, a new one is
-  // put back when the field is left, or on Create.
-  const [mac, setMac] = useState(() => newMac(taken));
+  // Each device's MAC, shown: a new one at once (↻ makes another; one typed or pasted is used as it is).
+  // Several: every MAC listed, each with its own ↻, checked for repeats before Create; made one after
+  // another (one create call each), each row saying how it went.
+  const [macs, setMacs] = useState<string[]>(() => [newMac(taken)]);
+  const [states, setStates] = useState<RowState[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const n = macs.length;
+  const fresh = (list: string[]) => newMac(new Set([...taken, ...list.map(normMac)]));
+  const setCount = (k: number) =>
+    setMacs((list) => {
+      const out = list.slice(0, k);
+      while (out.length < k) out.push(fresh(out));
+      return out;
+    });
+  const setAt = (i: number, v: string) => setMacs((list) => list.map((m, j) => (j === i ? v : m)));
+  // Repeats: among the list, or a device the simulator already has.
+  const dup = macs.map((m, i) => {
+    const v = normMac(m);
+    return !!v && (macs.findIndex((x) => normMac(x) === v) !== i || taken.has(v));
+  });
+  const anyDup = dup.some(Boolean);
   const create = async () => {
-    const use = mac.trim() || newMac(taken);
-    setMac(use);
+    const list = macs.map((m) => m.trim() || fresh(macs));
+    setMacs(list);
+    if (anyDup) return;
     setBusy(true);
     onError(null);
-    try {
-      const d = await sim.createDevice({ mac: use });
-      putDevice(d);
-      onCreated(d.mac);
-    } catch (e) {
-      onError(errorText(e));
-    } finally {
-      setBusy(false);
+    const st: RowState[] = list.map(() => ({ k: 'waiting' }));
+    setStates([...st]);
+    const made: string[] = [];
+    const failed: string[] = [];
+    for (let i = 0; i < list.length; i++) {
+      try {
+        const d = await sim.createDevice({ mac: list[i] });
+        putDevice(d);
+        made.push(d.mac);
+        st[i] = { k: 'made' };
+      } catch (e) {
+        const why = errorText(e);
+        failed.push(`${list[i]}: ${why}`);
+        st[i] = { k: 'failed', why };
+      }
+      setStates([...st]);
     }
+    setBusy(false);
+    // The result: every MAC and how it went, in a dialog over the page until OK.
+    onCreated({ macs: list, states: [...st] });
   };
+  const reroll = (
+    i: number,
+  ) => (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => setAt(i, fresh(macs.filter((_, j) => j !== i)))}
+      title="A new MAC"
+      aria-label={`A new MAC for device ${i + 1}`}
+      className="grid shrink-0 cursor-pointer place-items-center self-stretch rounded-lg border px-2.5 border-gray-300 bg-white text-base text-gray-700 hover:bg-gray-50 disabled:cursor-default dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+    >
+      ↻
+    </button>
+  );
   return (
     <Card header={<span className="font-medium">New device</span>}>
       <p className="mb-3 text-sm text-gray-500 dark:text-gray-400">
         Like a device from the factory, it has only its MAC. It connects to mapper-server at once and asks to join: approve it in the portal, where it gets its name, then install it in the app. Its CTs read nothing until then.
       </p>
       <form
-        className="flex flex-wrap items-end gap-3"
+        className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
           void create();
         }}
       >
-        <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
-          MAC
-          <span className="flex items-center gap-1.5">
-            <input
-              className={`${inputClass} w-52 font-mono`}
-              value={mac}
-              onChange={(e) => setMac(e.target.value)}
-              onBlur={() => !mac.trim() && setMac(newMac(taken))}
-              aria-label="MAC"
-            />
-            <button
-              type="button"
-              onClick={() => setMac(newMac(taken))}
-              title="A new MAC"
-              aria-label="A new MAC"
-              className="grid shrink-0 cursor-pointer place-items-center self-stretch rounded-lg border px-2.5 border-gray-300 bg-white text-base text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
-            >
-              ↻
-            </button>
-          </span>
-        </label>
-        <Button type="submit" loading={busy}>
-          Create
-        </Button>
-        <Button variant="secondary" onClick={onCancel}>
-          Cancel
-        </Button>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
+            How many
+            <select className={`${inputClass} w-24`} value={n} disabled={busy} onChange={(e) => setCount(Number(e.target.value))} aria-label="How many devices">
+              {BATCH_SIZES.map((k) => (
+                <option key={k} value={k}>
+                  {k}
+                </option>
+              ))}
+            </select>
+          </label>
+          {n === 1 && (
+            <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
+              MAC
+              <span className="flex items-center gap-1.5">
+                <input
+                  className={`${inputClass} w-52 font-mono`}
+                  value={macs[0]}
+                  onChange={(e) => setAt(0, e.target.value)}
+                  onBlur={() => !macs[0].trim() && setAt(0, fresh([]))}
+                  aria-label="MAC"
+                />
+                {reroll(0)}
+              </span>
+            </label>
+          )}
+          <Button type="submit" loading={busy} disabled={anyDup}>
+            {busy && n > 1 ? `Creating ${states?.filter((x) => x.k !== 'waiting').length ?? 0} / ${n}…` : n > 1 ? `Create ${n}` : 'Create'}
+          </Button>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
+            Cancel
+          </Button>
+        </div>
+        {n > 1 && (
+          <>
+            <p className="text-xs text-gray-600 dark:text-gray-300">Up to 20 at a time; approve them in the portal before adding more (mapper-server lets up to 64 devices wait from one address).</p>
+            <ol className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+              {macs.map((m, i) => (
+                <li key={i} className="flex items-center gap-1.5">
+                  <span className="w-6 shrink-0 text-right text-xs text-gray-500 dark:text-gray-400">{i + 1}.</span>
+                  <input
+                    className={`${inputClass} min-w-0 flex-1 font-mono ${dup[i] ? '!border-error-500 !ring-error-500' : ''}`}
+                    value={m}
+                    disabled={busy}
+                    onChange={(e) => setAt(i, e.target.value)}
+                    aria-label={`MAC of device ${i + 1}`}
+                  />
+                  {reroll(i)}
+                  <span className="w-28 shrink-0 truncate">{dup[i] ? <span className="text-xs font-semibold text-error-700 dark:text-error-400">already used</span> : stateWord(states?.[i])}</span>
+                </li>
+              ))}
+            </ol>
+            {anyDup && <p className="text-xs font-semibold text-error-700 dark:text-error-400">Some MACs repeat or are already a device here: change them (↻) before Create.</p>}
+          </>
+        )}
       </form>
     </Card>
   );
