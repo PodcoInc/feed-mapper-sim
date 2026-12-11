@@ -4,8 +4,8 @@ import { sim } from '../api/client';
 import { socketLog } from './socketLog';
 import { RENEWED, SIGNED_OUT } from './UserBar';
 
-/** Live sets kept per watched device (5 a second: about 20 s). */
-const LIVE_KEEP = 100;
+/** Live sets kept per watched device (the app's 10 cycles each: 6 a second at 60 Hz, 20 s). */
+const LIVE_KEEP = 120;
 
 export type Conn =
   | { kind: 'connecting' }

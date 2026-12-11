@@ -1,4 +1,5 @@
-import type { CableEnd, DeviceView, ResultRow } from '../api/app';
+import type { CableEnd, ResultRow } from '../api/app';
+import { EndWatch, EndWatchTag } from './EndWatch';
 import { DEVICE_HINT, explainSheet, headStatusOfTails, headWords, noDeviceLine, sheetNextFor } from './explain';
 import { ScrollBody } from './ScrollBody';
 import { StatusChip, statusOfEnd, type Status } from './StatusChip';
@@ -18,9 +19,9 @@ export function tailsOfHead(rows: ResultRow[], headId: string | null): ResultRow
 const settledBy = (r: ResultRow) => (r.how && r.decided_by ? `${r.how === 'decided' ? 'decided' : 'confirmed'} by ${who(r.decided_by)}` : null);
 
 /**
- * The sheet of a card that has no tail sheet (D, the same skeleton, no buttons): a head (its tails,
+ * The sheet of a card that has no tail sheet (D, the same skeleton, no settle buttons): a head (its tails,
  * each opening its own sheet), or a tail the app has no record of yet (never installed). Its device
- * is one line; it is changed only from the site page's + Install (one way in), so at most a hint here.
+ * is one line with its ▶ Watch (EndWatch); it is changed only from the site page's + Install (one way in).
  */
 export function EndSheet({
   name,
@@ -29,7 +30,6 @@ export function EndSheet({
   row,
   rows,
   end,
-  device,
   keptAt,
   kept,
   user,
@@ -44,7 +44,6 @@ export function EndSheet({
   row?: ResultRow;
   rows: ResultRow[];
   end: CableEnd | null;
-  device?: DeviceView;
   /** Its device was taken off (when, as the page says it). */
   kept: boolean;
   keptAt: string | null;
@@ -67,7 +66,6 @@ export function EndSheet({
   // A head with tails on it: as they stand (a conflict first, then one to confirm; all settled: matched);
   // its own row may be an older run's (QA-50B H-45: No tail with a tail to confirm). Without: its row.
   const status: Status = !head ? 'not_tested' : (headStatusOfTails(tails.map((t) => t.status)) ?? (row ? statusOfEnd(row.status, row.how, row.reason, 'head') : 'not_tested'));
-  const model = end ? [...new Set(end.channels.map((c) => c.ct).filter(Boolean))].join(', ') : '';
 
   return (
     <div className="flex max-h-[calc(var(--app-h,100dvh)*0.85)] flex-col rounded-t-2xl border-t border-gray-200 bg-white shadow-[0_-8px_24px_rgba(16,24,40,0.14)] dark:border-gray-700 dark:bg-gray-900">
@@ -78,6 +76,7 @@ export function EndSheet({
           <SideBadge side={side} />
           <b className="shrink-0 text-lg text-gray-900 dark:text-white">{name}</b>
           <StatusChip status={status} />
+          <EndWatchTag deviceId={end?.device_id} />
           <button type="button" onClick={onClose} aria-label="Close" className="ml-auto cursor-pointer px-1 text-2xl leading-none text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white">
             ×
           </button>
@@ -108,22 +107,11 @@ export function EndSheet({
               ))}
             </ul>
           )}
-          {/* Footer: its device in one line (or none now), and where a device is changed. No buttons. */}
+          {/* Footer: its device in one line with its watch (or none now), and where a device is changed. */}
           <div className="space-y-1 border-t border-gray-100 pt-2 text-[12.5px] text-gray-700 dark:border-gray-800 dark:text-gray-200">
             {end ? (
-              // Its device in words, never cut: name, online or not, the CT model.
-              <p className="break-words">
-                <span className={['mr-1.5 inline-block size-2 rounded-full', device?.online ? 'bg-success-500' : 'border border-gray-400'].join(' ')} />
-                <b>{device?.name ?? end.device_id}</b>
-                {' · '}
-                {device?.online ? <span className="text-success-700 dark:text-success-400">online</span> : <span className="font-medium text-error-600 dark:text-error-400">offline</span>}
-                {model && (
-                  <>
-                    {' · '}
-                    <span className="font-mono">{model}</span>
-                  </>
-                )}
-              </p>
+              // Its device in one line and its watch (heads and your own tails, online).
+              <EndWatch end={end} />
             ) : (
               <p className="text-gray-600 dark:text-gray-300">{kept ? noDeviceLine(name, keptAt) : `No device on ${name} yet.`}</p>
             )}

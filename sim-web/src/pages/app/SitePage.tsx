@@ -264,7 +264,6 @@ export default function SitePage() {
             row={rowOf.get(cardEnd.id)}
             rows={results}
             end={cardEnd.end}
-            device={cardEnd.end ? (state?.devices ?? []).find((x) => x.device_id === cardEnd.end!.device_id) : undefined}
             kept={!!cardEnd.kept}
             keptAt={cardEnd.kept?.device_left_at ? dayTime(cardEnd.kept.device_left_at) : null}
             user={user}

@@ -11,6 +11,7 @@ import { reasonDetail, StatusChip, type Status } from './StatusChip';
 import { saidByCard, TailCard } from './TailCard';
 import { WireTag } from './WireLabel';
 import { useTailResult } from './useTailResult';
+import { EndWatch, EndWatchTag } from './EndWatch';
 import { ConflictView } from './ConflictView';
 import { CandidatePicture } from './CandidatePicture';
 import { ScrollBody } from './ScrollBody';
@@ -49,7 +50,9 @@ export function TailSheet({
   const { d, run, cableEnds, error, setError, load } = useTailResult(api, site, tailId, runId);
   const [, setParams] = useSearchParams();
   const [busy, setBusy] = useState<string | null>(null);
-  const { run: live, blocked } = useSite();
+  const { run: live, blocked, state: siteState } = useSite();
+  // Its cable end with a device on it now: its device line and ▶ Watch in the footer.
+  const watchEnd = siteState?.cable_ends.find((c) => c.id === tailId) ?? null;
   // Any run of the site finishing may take this one over: read again.
   const liveDone = live && ['done', 'failed', 'cancelled'].includes(live.run.state) ? live.run.id : null;
   useEffect(() => {
@@ -167,6 +170,7 @@ export function TailSheet({
           </button>
         </div>
         {view?.runAt && run && (
+          <EndWatchTag deviceId={watchEnd?.device_id} />
           <Link to={`${base}/runs/${run.id}`} className="text-[12px] text-brand-600 hover:underline dark:text-brand-400">
             Run of {view.runAt} ›
           </Link>
@@ -251,6 +255,12 @@ export function TailSheet({
               <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
                 <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline sheet run={run} onPick={setPicked} />
               </fieldset>
+            )}
+            {/* Its device now and its watch (yours only; another user's tail says why not): live, not the run's. */}
+            {watchEnd && (
+              <div className="border-t border-gray-100 pt-2 text-[12.5px] text-gray-700 dark:border-gray-800 dark:text-gray-200">
+                <EndWatch end={watchEnd} />
+              </div>
             )}
           </div>
         )}
