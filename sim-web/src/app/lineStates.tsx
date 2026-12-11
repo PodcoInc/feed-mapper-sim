@@ -228,7 +228,7 @@ export const LEGEND_WORDS = {
   dotted: 'Dotted, no head: the run found none.',
   badge: 'The badge on the line',
   live: 'Still counts',
-  gone: 'Does not count any more — the badge says why',
+  gone: 'Needs a new run — the badge says why',
   noHead: 'No head (no line): the run found no head — check the clamps, then run mapping again.',
 };
 

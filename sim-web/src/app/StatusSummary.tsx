@@ -26,7 +26,8 @@ export const SUMMARY_ORDER: SummaryKey[] = [
 
 export const SUMMARY_LABEL: Record<SummaryKey, string> = {
   ...(Object.fromEntries(Object.entries(STATUS).map(([k, s]) => [k, s.label])) as Record<Status, string>),
-  gone: 'No longer counts',
+  // A result that no longer stands (newer run, replaced, cleared, not right): the cable needs measuring again (renamed 2026-12-11).
+  gone: 'Needs a new run',
   not_installed: 'Not installed',
 };
 
