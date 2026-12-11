@@ -1,5 +1,5 @@
 import { SettleWords, settleRowClass } from '../../components/ui/rules';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { CableEnd, DeviceView, EndWithoutDevice, Issue, ResultRow } from '../../api/app';
 import { ApiError, errorText, sim } from '../../api/client';
@@ -166,12 +166,6 @@ export default function SitePage() {
   const myTails = tailEnds.filter((e) => ownerOf(e)?.id === user);
   // Mine (?mine=1): only your tails and the heads they are drawn to, their lines kept; the summary stays the site's.
   const mineOn = params.get('mine') === '1' && myTails.length > 0;
-  const myHeads = new Set(
-    myTails.flatMap((e) => {
-      const dr = looks.get(e.id)?.draw;
-      return dr?.kind === 'cable' ? [dr.head] : dr?.kind === 'cands' ? dr.heads : [];
-    }),
-  );
   const setMine = (on: boolean) =>
     setParams((p) => {
       const n = new URLSearchParams(p);
@@ -179,12 +173,39 @@ export default function SitePage() {
       else n.delete('mine');
       return n;
     });
-  const shows = (e: BoardEnd): boolean => {
-    if (mineOn && !(e.side === 'tail' ? ownerOf(e)?.id === user : myHeads.has(e.id))) return false;
-    if (show === 'all') return true;
-    // A filter on tails: the heads stay, so the lines still have their two ends.
-    if (e.side === 'head') return !!e.end;
-    return kindOf(e) === show;
+  // Which tails show (Mine, a status chip); a head shows with the tails drawn to it, or all of them
+  // when nothing is filtered (the rows put each tail beside its head).
+  const tailShows = (e: BoardEnd): boolean => (!mineOn || ownerOf(e)?.id === user) && (show === 'all' || kindOf(e) === show);
+  const filtered = mineOn || show !== 'all';
+  const linkedHeads = new Set(
+    tailEnds.filter(tailShows).flatMap((e) => {
+      const dr = looks.get(e.id)?.draw;
+      return dr?.kind === 'cable' ? [dr.head] : dr?.kind === 'cands' ? dr.heads : [];
+    }),
+  );
+  const shows = (e: BoardEnd): boolean => (e.side === 'tail' ? tailShows(e) : !filtered || linkedHeads.has(e.id));
+  // Find a cable end by its name or id (any case): its row scrolled to and its card ringed (as one just
+  // installed); one hidden by Mine or a status chip shows everything again first.
+  const [find, setFind] = useState('');
+  const [findMiss, setFindMiss] = useState<string | null>(null);
+  const doFind = () => {
+    const q = find.trim().toLowerCase();
+    if (!q) return;
+    const hit = ends.find((e) => e.id.toLowerCase() === q || e.name.toLowerCase() === q);
+    if (!hit) {
+      setFindMiss(find.trim());
+      return;
+    }
+    setFindMiss(null);
+    if (!shows(hit))
+      setParams((p) => {
+        const n = new URLSearchParams(p);
+        n.delete('show');
+        n.delete('mine');
+        return n;
+      });
+    setFlash(null);
+    setTimeout(() => setFlash(hit.id), 0);
   };
   // Settle, one tail after another: the next of yours to settle after this one, in the board's order.
   const nextAfter = (id: string | null) => {
@@ -208,8 +229,8 @@ export default function SitePage() {
       if (r.top < b.top + 56 || r.bottom > b.bottom) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }, 300);
     return () => clearTimeout(t);
-    // Again once the results are in: the board's rows (and the card's place) settle then.
-  }, [openedExt, results.length]);
+    // Again whenever the results change: the rows re-flow (and the card's place with them).
+  }, [openedExt, results]);
 
   useTokenRenewed(d.reconnect);
   if (gone)
@@ -266,6 +287,32 @@ export default function SitePage() {
                 Show all
               </button>
             </div>
+          )}
+          <form
+            className="mb-2.5 flex items-center gap-2"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              doFind();
+            }}
+          >
+            <input
+              value={find}
+              onChange={(ev) => {
+                setFind(ev.target.value);
+                setFindMiss(null);
+              }}
+              placeholder="Find a cable end, e.g. T-41"
+              aria-label="Find a cable end by its name"
+              className="min-w-0 flex-1 rounded-xl border-[1.5px] border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-brand-500 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+            />
+            <button type="submit" className="shrink-0 cursor-pointer rounded-xl border-[1.5px] border-brand-500 bg-white px-3 py-1.5 text-sm font-semibold text-brand-600 hover:bg-brand-50 dark:bg-gray-900 dark:text-brand-300">
+              Find
+            </button>
+          </form>
+          {findMiss && (
+            <p className="-mt-1 mb-2.5 text-[12.5px] text-gray-600 dark:text-gray-300">
+              No cable end named “{findMiss}” on this site.
+            </p>
           )}
         <SiteBoard
           ends={ends.filter(shows)}
@@ -543,6 +590,51 @@ function SiteSummary({ show, setShow, counts }: { show: Show; setShow: (k: Show)
   );
 }
 
+/** Where a tail stands in its head's rows: the line first (matched, to confirm, conflict), then those it could be on. */
+const ROW_ORDER: Partial<Record<Status, number>> = { matched: 0, to_confirm: 1, conflict: 2, phases_unclear: 3, cannot_tell: 4 };
+
+/**
+ * The board's rows (2026-12-11): heads in name order, each with its tails beside it. A tail sits by the
+ * head its line goes to (matched, to confirm, conflict, phases unclear on one head), else by the first
+ * head it could be on (cannot tell, phases unclear between several); a second tail on one head takes the
+ * next row, the head's side left empty. A head with no tail of its own that a tail could be on sits
+ * right under that tail's row. Other heads with no tail and tails with no head go after them, each side
+ * in name order ("Not on a line").
+ */
+export function rowsOf(heads: BoardEnd[], tails: BoardEnd[], looks: Map<string, Look>): { rows: { head: BoardEnd | null; tail: BoardEnd | null }[]; restHeads: BoardEnd[]; restTails: BoardEnd[] } {
+  const byHead = new Map<string, { t: BoardEnd; k: number }[]>(heads.map((h) => [h.id, []]));
+  const rest: BoardEnd[] = [];
+  for (const t of tails) {
+    const l = looks.get(t.id);
+    const d = l?.draw;
+    const h = d?.kind === 'cable' ? d.head : d?.kind === 'cands' ? d.heads.find((x) => byHead.has(x)) : undefined;
+    if (h && byHead.has(h)) byHead.get(h)!.push({ t, k: ROW_ORDER[l?.status ?? 'cannot_tell'] ?? 5 });
+    else rest.push(t);
+  }
+  const rows: { head: BoardEnd | null; tail: BoardEnd | null }[] = [];
+  const alone = new Map(heads.filter((h) => !byHead.get(h.id)!.length).map((h) => [h.id, h]));
+  // A head with no tail of its own that a tail could be on (its other candidates): right under that
+  // tail's row, so the dashed lines to it stay short (QA-50 T-11 → H-12).
+  const under = (t: BoardEnd) => {
+    const d = looks.get(t.id)?.draw;
+    for (const id of d?.kind === 'cands' ? d.heads : []) {
+      const h = alone.get(id);
+      if (!h) continue;
+      alone.delete(id);
+      rows.push({ head: h, tail: null });
+    }
+  };
+  for (const h of heads) {
+    const ts = byHead.get(h.id)!.sort((a, b) => a.k - b.k);
+    ts.forEach(({ t }, i) => {
+      rows.push({ head: i === 0 ? h : null, tail: t });
+      under(t);
+    });
+  }
+  const restHeads = heads.filter((h) => alone.has(h.id));
+  return { rows, restHeads, restTails: rest };
+}
+
 function SiteBoard({
   ends,
   looks,
@@ -595,7 +687,9 @@ function SiteBoard({
   // By the cable's wires (L1…), as the result keeps them: they outlive the devices.
   const linked = linkedChannels(cables);
   const wiresOf = (e: BoardEnd) => wireRows(phasesOf(e), linked.get(e.id) ?? []);
-  const sel = tails.find((t) => t.end && t.end.id === selected);
+  const sel = tails.find((t) => (t.end ?? t.kept)?.id === selected);
+  // Each tail beside its head (rowsOf): the head the line goes to, else the first it could be on.
+  const { rows: boardRows, restHeads, restTails } = useMemo(() => rowsOf(heads, tails, looks), [heads, tails, looks]);
   const selDraw = sel ? looks.get(sel.id)?.draw : undefined;
   const ringed = new Set(selDraw?.kind === 'cands' ? selDraw.heads : []);
   const boardRef = useRef<HTMLDivElement>(null);
@@ -671,7 +765,7 @@ function SiteBoard({
       <div
         ref={boardRef}
         className={[
-          'relative grid grid-cols-[minmax(0,1fr)_48px_minmax(0,1fr)] @2xl:grid-cols-[minmax(0,420px)_clamp(90px,25cqw,420px)_minmax(0,420px)] @2xl:justify-center',
+          'relative grid grid-cols-[minmax(0,1fr)_48px_minmax(0,1fr)] items-start @2xl:grid-cols-[minmax(0,420px)_clamp(90px,25cqw,420px)_minmax(0,420px)] @2xl:justify-center',
           narrow ? '@6xl/frame:grid-cols-[minmax(240px,420px)_clamp(48px,10cqw,160px)_minmax(240px,420px)]' : '',
         ].join(' ')}
       >
@@ -706,15 +800,31 @@ function SiteBoard({
             return null;
           })}
         </svg>
-        <div>
-          <ColumnTitle>Heads</ColumnTitle>
-          {heads.map(block)}
-        </div>
+        <ColumnTitle>Heads</ColumnTitle>
         <div />
-        <div>
-          <ColumnTitle right={tailsRight}>Tails</ColumnTitle>
-          {tails.map(block)}
-        </div>
+        <ColumnTitle right={tailsRight}>Tails</ColumnTitle>
+        {/* One row a cable: the head left, its tail right; a second tail on one head (a conflict, a
+            candidate) under it, nothing where the head would be. */}
+        {boardRows.map((r, i) => (
+          <Fragment key={`${r.head?.id ?? ''}:${r.tail?.id ?? ''}:${i}`}>
+            {/* A second tail on one head: plain space here (its line from the head above says where it belongs). */}
+            {r.head ? block(r.head) : <div />}
+            <div />
+            {/* A candidate-only head (under the tail it could be on) has no tail of its own: nothing here. */}
+            {r.tail ? block(r.tail) : <div />}
+          </Fragment>
+        ))}
+        {(restHeads.length > 0 || restTails.length > 0) && (
+          <>
+            {/* Not on a line: each side in name order, not side by side (they have nothing to do with each other). */}
+            <p className="col-span-3 mt-2 mb-2.5 rounded-lg bg-gray-100 px-2.5 py-1.5 text-[11.5px] font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+              Not on a line · heads with no tail · tails with no head
+            </p>
+            <div>{restHeads.map(block)}</div>
+            <div />
+            <div>{restTails.map(block)}</div>
+          </>
+        )}
       </div>
     </div>
   );
