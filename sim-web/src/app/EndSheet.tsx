@@ -1,4 +1,5 @@
 import type { CableEnd, ResultRow } from '../api/app';
+import { GRIP_CLASS, SHEET_BOX } from './SheetDock';
 import { EndHeadLine, EndWatch, EndWatchTag } from './EndWatch';
 import { DEVICE_HINT, explainSheet, headStatusOfTails, headWords, noDeviceLine, noDeviceNext, sheetNextFor } from './explain';
 import { ScrollBody } from './ScrollBody';
@@ -73,10 +74,10 @@ export function EndSheet({
   const status: Status = !head ? 'not_tested' : (headStatusOfTails(tails.map((t) => t.status)) ?? (row ? statusOfEnd(row.status, row.how, row.reason, 'head') : 'not_tested'));
 
   return (
-    <div className="flex max-h-[calc(var(--app-h,100dvh)*0.85)] flex-col rounded-t-2xl border-t border-gray-200 bg-white shadow-[0_-8px_24px_rgba(16,24,40,0.14)] dark:border-gray-700 dark:bg-gray-900">
+    <div className={SHEET_BOX}>
       {/* Fixed at the top, as every sheet: the grip, the end and its state, ×. */}
       <div className="shrink-0 border-b border-gray-100 px-4 pt-2 pb-2 dark:border-gray-800">
-        <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden />
+        <div className={GRIP_CLASS} aria-hidden />
         <div className="flex items-center gap-2">
           <SideBadge side={side} />
           <b className="shrink-0 text-lg text-gray-900 dark:text-white">{name}</b>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { SheetDock } from '../../app/SheetDock';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { ResultRow, RunSummary } from '../../api/app';
 import { appErrorNode } from '../../app/ErrorText';
@@ -113,7 +114,7 @@ export default function SettleList() {
       ))}
 
       {sheetTail && (
-        <div className="app-bar fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-xl">
+        <SheetDock onClose={() => open(null)}>
           <TailSheet
             site={site}
             tailId={sheetTail}
@@ -122,7 +123,7 @@ export default function SettleList() {
             nextLabel={next ? `Next: ${next.cable_end.name}` : undefined}
             onChanged={load}
           />
-        </div>
+        </SheetDock>
       )}
       {order.length > 0 && <BottomBar hidden={!!sheetTail} primary={{ label: 'Start from the first ›', onClick: () => open(order[0].cable_end.id) }} />}
     </div>

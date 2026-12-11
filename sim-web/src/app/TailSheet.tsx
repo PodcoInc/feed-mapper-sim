@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { GRIP_CLASS, SHEET_BOX } from './SheetDock';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type ResultDetail, type RunChannelReading, type RunView } from '../api/app';
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
@@ -156,10 +157,10 @@ export function TailSheet({
     ) : null;
 
   return (
-    <div className="flex max-h-[calc(var(--app-h,100dvh)*0.85)] flex-col rounded-t-2xl border-t border-gray-200 bg-white shadow-[0_-8px_24px_rgba(16,24,40,0.14)] dark:border-gray-700 dark:bg-gray-900">
+    <div className={SHEET_BOX}>
       {/* Fixed at the top, as every sheet: the grip, the tail and its state, the run (link), ×. */}
       <div className="shrink-0 border-b border-gray-100 px-4 pt-2 pb-2 dark:border-gray-800">
-        <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden />
+        <div className={GRIP_CLASS} aria-hidden />
         <div className="flex items-center gap-2">
           {/* The name whole: a long chip (S-1's words) wraps instead. */}
           <b className="shrink-0 text-lg text-gray-900 dark:text-white">{d?.cable_end.name ?? end?.cable_end.name ?? ''}</b>

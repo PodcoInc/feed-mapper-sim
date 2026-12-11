@@ -393,6 +393,16 @@ export function measureBoard(b: HTMLElement): Map<string, DOMRect> {
  * the state's badge in their middle. Without its channel pairs (several channels, which goes where
  * unknown), one line card to card: orange dashed when the run could not tell, else neutral grey.
  */
+/**
+ * A line from one card's port to the other's: an S whose bends take 30 px on a phone and grow with the
+ * gap between the columns on a wider screen (a wide gap with 30 px bends read as one straight ribbon).
+ */
+export function curve(x1: number, y1: number, x2: number, y2: number): string {
+  // A phone's gap (well under 150 px) keeps its 30 px bends exactly.
+  const c = x2 - x1 >= 150 ? (x2 - x1) * 0.4 : 30;
+  return `M${x1},${y1} C${x1 + c},${y1} ${x2 - c},${y2} ${x2},${y2}`;
+}
+
 export function CableLines({
   at,
   head,
@@ -419,7 +429,7 @@ export function CableLines({
   const unsure = status === 'cannot_tell' || status === 'phases_unclear';
   const dash = lineDash(unsure ? 'dashed' : 'solid');
   const tap = onTap ? { onClick: onTap, className: 'pointer-events-auto cursor-pointer' } : {};
-  const path = (y1: number, y2: number, x1 = h.right, x2 = t.left) => `M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`;
+  const path = (y1: number, y2: number, x1 = h.right, x2 = t.left) => curve(x1, y1, x2, y2);
   const rows = (pairs ?? []).map(([hc, tc]) => ({ hc, a: at.get(`${head}|${hc}`), b: at.get(`${tail}|${tc}`) }));
   // A conflict of several channels (lines audit P4): one grey line between brackets, not a line a
   // channel; what matters is that the head is taken, not which phase goes where.
@@ -557,7 +567,7 @@ export function CandidateLines({ at, heads, tail }: { at: Map<string, DOMRect>; 
           return (
             <g key={id}>
               <path d={bh.d} fill="none" stroke={orange} strokeWidth={2} />
-              <path d={`M${bh.x},${bh.y} C${bh.x + 30},${bh.y} ${meet.x - 30},${meet.y} ${meet.x},${meet.y}`} fill="none" stroke={orange} strokeWidth={2.2} strokeDasharray={lineDash('dashed')} />
+              <path d={curve(bh.x, bh.y, meet.x, meet.y)} fill="none" stroke={orange} strokeWidth={2.2} strokeDasharray={lineDash('dashed')} />
             </g>
           );
         })}
@@ -580,7 +590,7 @@ export function CandidateLines({ at, heads, tail }: { at: Map<string, DOMRect>; 
         return (
           <path
             key={id}
-            d={`M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`}
+            d={curve(x1, y1, x2, y2)}
             fill="none"
             stroke={ch ? strokeOf('cannot_tell', ch) : STATUS.cannot_tell.color}
             strokeWidth={2.5}

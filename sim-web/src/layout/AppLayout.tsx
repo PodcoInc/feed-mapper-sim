@@ -34,6 +34,8 @@ export function AppLayout() {
     setSizeState(v);
   };
   useEffect(() => setSheet(false), [pathname]);
+  // A site's map (its page, not its runs or settle list): /app/u/{user}/sites/{site}.
+  const siteMap = /^\/app\/u\/[^/]+\/sites\/[^/]+\/?$/.test(pathname);
   // The app's pages name the app in the tab; the simulator's own pages keep "Feed Mapper Simulator".
   useEffect(() => {
     const before = document.title;
@@ -67,7 +69,8 @@ export function AppLayout() {
             data-app-frame
             data-size={size}
             className={[
-              '[--app-h:calc(100dvh-2rem)] lg:relative lg:shrink-0 lg:overflow-hidden lg:border-[10px] lg:border-gray-900 lg:bg-gray-100 lg:shadow-2xl lg:[transform:translateZ(0)] dark:lg:border-gray-700 dark:lg:bg-gray-950',
+              // `@container/frame`: sheets take their place by the frame's width (SheetDock).
+              '@container/frame [--app-h:calc(100dvh-2rem)] lg:relative lg:shrink-0 lg:overflow-hidden lg:border-[10px] lg:border-gray-900 lg:bg-gray-100 lg:shadow-2xl lg:[transform:translateZ(0)] dark:lg:border-gray-700 dark:lg:bg-gray-950',
               // --app-h: the app's height inside the frame (less its two 10px borders), for its sheets.
               size === 'phone'
                 ? 'lg:h-[min(844px,calc(100dvh-3rem))] lg:w-[390px] lg:rounded-[2.25rem] lg:[--app-h:min(824px,calc(100dvh-4.25rem))]'
@@ -87,7 +90,14 @@ export function AppLayout() {
                   <ThemeButton />
                 </div>
               </header>
-              <main className={['mx-auto p-4 pb-24', size === 'phone' ? 'max-w-xl' : 'max-w-xl lg:max-w-5xl lg:p-6 lg:pb-24'].join(' ')}>
+              {/* A site's map uses the frame's whole width (its board grows by container queries, a phone
+                  as before); every other page keeps its column. */}
+              <main
+                className={[
+                  'mx-auto p-4 pb-24',
+                  size === 'phone' ? 'max-w-xl' : siteMap ? '@container lg:p-6 lg:pb-24' : 'max-w-xl lg:max-w-5xl lg:p-6 lg:pb-24',
+                ].join(' ')}
+              >
                 <Outlet />
               </main>
             </div>

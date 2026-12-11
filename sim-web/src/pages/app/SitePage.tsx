@@ -24,6 +24,7 @@ import { CableEndCard, CableLines, CandidateLines, ColumnTitle, EdgeBadge, fillP
 import { goneKeyOfRow, LegendLink, type LineKey } from '../../app/lineStates';
 import { TailSheet } from '../../app/TailSheet';
 import { EndSheet } from '../../app/EndSheet';
+import { SheetDock, sidePanelNow } from '../../app/SheetDock';
 import { useSimHint } from '../../app/simHints';
 import { BackLink, dayTime } from '../../components/ui/rules';
 import { tailKey, type TailKey } from '../../app/tailKey';
@@ -193,6 +194,23 @@ export default function SitePage() {
   const next = sheetTail ? nextAfter(sheetTail) : null;
   const cardEnd = sheetCard ? (ends.find((e) => e.id === sheetCard) ?? null) : null;
 
+  // A desktop's side panel: the card it opened is scrolled into sight when the panel or the page hides it.
+  const openedExt = sheetTail ? (ends.find((e) => e.end?.id === sheetTail || e.kept?.id === sheetTail)?.id ?? null) : (cardEnd?.id ?? null);
+  useEffect(() => {
+    if (!openedExt) return;
+    const t = setTimeout(() => {
+      if (!sidePanelNow()) return;
+      const el = document.querySelector<HTMLElement>(`[data-end="${CSS.escape(openedExt)}"]`);
+      const box = document.querySelector<HTMLElement>('[data-app-scroll]');
+      if (!el || !box) return;
+      const r = el.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      if (r.top < b.top + 56 || r.bottom > b.bottom) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 300);
+    return () => clearTimeout(t);
+    // Again once the results are in: the board's rows (and the card's place) settle then.
+  }, [openedExt, results.length]);
+
   useTokenRenewed(d.reconnect);
   if (gone)
     return (
@@ -206,7 +224,9 @@ export default function SitePage() {
     );
 
   return (
-    <div className="mx-auto max-w-xl pb-40">
+    // A phone's column; on a wider frame (the layout's container) the whole width, with side room.
+    // A desktop's open sheet is a panel on the right (by the frame, as SheetDock): the map makes room for it on that side.
+    <div className={`mx-auto max-w-xl pb-40 @2xl:max-w-none @2xl:pl-2 @7xl:pl-6 ${sheetTail || cardEnd ? '@2xl:pr-2 @6xl/frame:pr-[496px]' : '@2xl:pr-2 @7xl:pr-6'}`}>
       <SiteHeader user={user} site={site} tab="map" badge={<ConnBadge conn={d.conn} blocked={d.blocked} />} refresh={results} banner={!boxed} mine={myTails.length} />
 
       {error && !d.blocked && (
@@ -260,6 +280,7 @@ export default function SitePage() {
           warnings={state?.warnings ?? []}
           watching={(state?.devices ?? []).filter((x) => x.watched).map((x) => x.device_id)}
           user={user}
+          narrow={!!sheetTail || !!cardEnd}
           // Your tails here (none: no chip): the board shows only them while on.
           tailsRight={
             myTails.length > 0 && (
@@ -287,7 +308,7 @@ export default function SitePage() {
       {sheetTail && (
         // The tail's sheet over the map's bottom: the map stays as it is behind it, no dim backdrop.
         // `app-bar`: the page's bottom bar while it is open, so floating buttons sit above it, not on its buttons.
-        <div className="app-bar fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-xl">
+        <SheetDock onClose={() => openTail(null)}>
           <TailSheet
             site={site}
             tailId={sheetTail}
@@ -297,10 +318,10 @@ export default function SitePage() {
             nextLabel={next ? `Next: ${next.cable_end.name}` : undefined}
             onChanged={loadResults}
           />
-        </div>
+        </SheetDock>
       )}
       {cardEnd && (
-        <div className="app-bar fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-xl">
+        <SheetDock onClose={() => setOver('card', null)}>
           <EndSheet
             name={cardEnd.name}
             side={cardEnd.side}
@@ -314,7 +335,7 @@ export default function SitePage() {
             onOpenTail={(id) => openTail(id)}
             onClose={() => setOver('card', null)}
           />
-        </div>
+        </SheetDock>
       )}
       {measuring && !sheetTail && <StartSheet onClose={() => setOver('measure', null)} />}
       {installing && !sheetTail && <InstallOverlay />}
@@ -536,6 +557,7 @@ function SiteBoard({
   user,
   onCard,
   tailsRight,
+  narrow = false,
 }: {
   ends: BoardEnd[];
   looks: Map<string, Look>;
@@ -558,6 +580,8 @@ function SiteBoard({
   onCard: (id: string) => void;
   /** At the right of the Tails title: the Mine chip. */
   tailsRight?: ReactNode;
+  /** A sheet is open: on a desktop it is a panel on the right, so the line gap shrinks and both columns stay in sight. */
+  narrow?: boolean;
 }) {
   const heads = ends.filter((e) => e.side === 'head');
   const tails = ends.filter((e) => e.side === 'tail');
@@ -621,7 +645,8 @@ function SiteBoard({
         statusDetail={l?.detail}
         note={l?.note}
         faded={!!l?.grey}
-        selected={(!!e.end && e.end.id === selected) || e.id === selectedCard || e.id === flash}
+        // Its sheet is open: by its cable end, with a device on it or kept with none (QA-50 T-41).
+        selected={(!!endId && endId === selected) || e.id === selectedCard || e.id === flash}
         ringed={ringed.has(e.id)}
         noReading={hr && hr.status === 'inconclusive' ? (NO_READING[hr.reason ?? ''] ?? null) : null}
         issues={warnings.filter((w) => w.device_id && w.device_id === e.end?.device_id)}
@@ -640,7 +665,16 @@ function SiteBoard({
 
   return (
     <div>
-      <div ref={boardRef} className="relative grid grid-cols-[minmax(0,1fr)_48px_minmax(0,1fr)]">
+      {/* A phone: two columns and a 48 px gap. Wider: cards up to 420 px, the gap for the lines grows
+          with the screen (so they spread out), the whole centred. With the desktop's side panel open: a
+          smaller gap, so both columns keep their cards (≥ 240 px) left of the panel. */}
+      <div
+        ref={boardRef}
+        className={[
+          'relative grid grid-cols-[minmax(0,1fr)_48px_minmax(0,1fr)] @2xl:grid-cols-[minmax(0,420px)_clamp(90px,25cqw,420px)_minmax(0,420px)] @2xl:justify-center',
+          narrow ? '@6xl/frame:grid-cols-[minmax(240px,420px)_clamp(48px,10cqw,160px)_minmax(240px,420px)]' : '',
+        ].join(' ')}
+      >
         <svg className="pointer-events-none absolute inset-0 overflow-visible" width={geo.w} height={geo.h}>
           {cables.map((l) => (
             <CableLines

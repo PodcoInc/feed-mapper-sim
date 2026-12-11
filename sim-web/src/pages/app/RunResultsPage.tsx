@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { SheetDock } from '../../app/SheetDock';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { AppError, type EndResult, type ResultRow, type RunView } from '../../api/app';
 import { MiniRow } from '../../app/MiniRow';
@@ -182,7 +183,7 @@ export default function RunResultsPage() {
       )}
 
       {sheetTail && (
-        <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-xl">
+        <SheetDock onClose={() => setParams({})}>
           <TailSheet
             site={site}
             tailId={sheetTail}
@@ -193,7 +194,7 @@ export default function RunResultsPage() {
             onChanged={load}
             record
           />
-        </div>
+        </SheetDock>
       )}
     </div>
   );
