@@ -15,8 +15,8 @@
 -include .env
 
 DOCKER_HUB_USER ?= chonginng
-SERVER_IMAGE := $(DOCKER_HUB_USER)/feed-mapper-sim-server
-WEB_IMAGE := $(DOCKER_HUB_USER)/feed-mapper-sim-web
+SERVER_IMAGE := $(DOCKER_HUB_USER)/feed-simulator-server
+WEB_IMAGE := $(DOCKER_HUB_USER)/feed-simulator-portal
 VERSION ?= $(shell node -p "require('./sim-web/package.json').version")
 SHA := $(shell git rev-parse --short HEAD)$(shell git diff --quiet HEAD -- || echo -dirty)
 TAG ?= $(VERSION)-$(SHA)
