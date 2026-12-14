@@ -3,7 +3,7 @@ import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
 import { chColor } from './channels';
 import { LineBadge, type LineKey } from './lineStates';
-import { PhaseChip } from './PhaseChip';
+import { PhaseChip, phasesShort } from './PhaseChip';
 import { WIRE_CH_CLASS, wireName } from './explain';
 
 /** The gap between two ports on a box's edge (and between their strands), px. */
@@ -191,31 +191,73 @@ export function Wires({
 
 /** A wire box's rows: each wire (L, as the run recorded it) and its device channel; no wire recorded: the channel only. */
 export type WireRow = { w: number | null; ch: number };
-const WB_TOP = 42;
+/** Above the wire rows: the name, then the phase chip under it; `inline`, both on the name's row. */
+const wbTop = (inline = false) => (inline ? 26 : 42);
 const WB_ROW = 17;
 /** A wire box's height for `n` rows. */
-export const wireBoxHeight = (n: number) => WB_TOP + Math.max(1, n) * WB_ROW + 6;
+export const wireBoxHeight = (n: number, inline = false) => wbTop(inline) + Math.max(1, n) * WB_ROW + 6;
 /** Row `i`'s middle, from the box's top: where its port and line are. */
-export const wireRowY = (i: number) => WB_TOP + i * WB_ROW + WB_ROW / 2;
+export const wireRowY = (i: number, inline = false) => wbTop(inline) + i * WB_ROW + WB_ROW / 2;
+
+let measureCtx: CanvasRenderingContext2D | null = null;
+/** A text's width in px in the page's font (bold `weight`, `size` px); a rough guess with no canvas. */
+function textWidth(text: string, size: number, weight: number): number {
+  if (typeof document !== 'undefined') {
+    measureCtx ??= document.createElement('canvas').getContext('2d');
+    if (measureCtx) {
+      measureCtx.font = `${weight} ${size}px ${getComputedStyle(document.body).fontFamily}`;
+      return measureCtx.measureText(text).width;
+    }
+  }
+  return text.length * size * 0.62;
+}
+
+/**
+ * Whether a wire box `width` px wide has room for its name and phase chip ("3P") on one row (WireBox
+ * `inline`): the box's padding, the icon, the name as WireBox sets it, the chip and its padding, a few
+ * px to spare. A name is never cut: with no room, the chip goes under it.
+ */
+export function nameChipFits(width: number, name: string, phases: number | null | undefined): boolean {
+  const w = phasesShort(phases);
+  if (!w) return true;
+  return 12 + 16 + 4 + textWidth(name, name.length > 10 ? 11.5 : 13, 700) + 4 + textWidth(w, 10.5, 600) + 12 + 6 <= width;
+}
 
 /**
  * An end as the map and the portal run page draw it (C): its name and phase chip, then one row per
  * wire ("L1 ch1", "L ch1" on one phase; "ch2" when the run recorded no wire), a port at each row's edge.
  */
-export function WireBox({ side, name, phases, rows, grey, dashed }: { side: 'head' | 'tail'; name: string; phases: number | null | undefined; rows: WireRow[]; grey?: boolean; dashed?: boolean }) {
-  const h = wireBoxHeight(rows.length);
+export function WireBox({
+  side,
+  name,
+  phases,
+  rows,
+  grey,
+  dashed,
+  inline = false,
+}: {
+  side: 'head' | 'tail';
+  name: string;
+  phases: number | null | undefined;
+  rows: WireRow[];
+  grey?: boolean;
+  dashed?: boolean;
+  /** The phase chip on the name's row (the caller checked it fits: nameChipFits), not under it. */
+  inline?: boolean;
+}) {
+  const h = wireBoxHeight(rows.length, inline);
+  // White under the chip on both boxes: the head box's tint is the chip's own.
+  const chip = <PhaseChip phases={phases} className="!bg-white ring-1 ring-brand-200 dark:!bg-gray-900 dark:ring-brand-500/40" />;
   return (
     <div title={name} style={{ height: h }} className={['relative w-full min-w-0 px-1.5 pt-1', grey || dashed ? idleBox(side) : endBox(side)].join(' ')}>
       <div className="flex min-w-0 items-center gap-1">
         <span className="inline-flex shrink-0 [&>svg]:h-[18px] [&>svg]:w-4">{side === 'head' ? <HeadIcon /> : <TailIcon />}</span>
         <b className={['min-w-0 leading-tight [overflow-wrap:anywhere]', name.length > 10 ? 'text-[11.5px]' : 'text-[13px]', grey ? 'text-gray-500 dark:text-gray-400' : 'text-gray-900 dark:text-white'].join(' ')}>{name}</b>
+        {inline && chip}
       </div>
-      <div className="mt-0.5 h-4">
-        {/* White under the chip on both boxes: the head box's tint is the chip's own. */}
-        <PhaseChip phases={phases} className="!bg-white ring-1 ring-brand-200 dark:!bg-gray-900 dark:ring-brand-500/40" />
-      </div>
+      {!inline && <div className="mt-0.5 h-4">{chip}</div>}
       {rows.map((r, i) => (
-        <span key={`${r.ch}-${i}`} className="absolute left-2.5 flex items-baseline gap-0.5 text-[11.5px] whitespace-nowrap" style={{ top: wireRowY(i) - 8 }}>
+        <span key={`${r.ch}-${i}`} className="absolute left-2.5 flex items-baseline gap-0.5 text-[11.5px] whitespace-nowrap" style={{ top: wireRowY(i, inline) - 8 }}>
           {r.w ? (
             <>
               <b style={{ color: grey ? 'var(--color-gray-500)' : chColor(r.w) }}>{wireName(r.w, phases ?? rows.length)}</b>
@@ -230,7 +272,7 @@ export function WireBox({ side, name, phases, rows, grey, dashed }: { side: 'hea
         <span
           key={`p-${r.ch}-${i}`}
           className={['absolute size-[11px] rounded-full border-[2.5px] bg-white dark:bg-gray-900', side === 'head' ? '-right-[7px]' : '-left-[7px]'].join(' ')}
-          style={{ top: wireRowY(i) - 5.5, borderColor: grey ? 'var(--color-gray-400)' : chColor(r.w ?? r.ch) }}
+          style={{ top: wireRowY(i, inline) - 5.5, borderColor: grey ? 'var(--color-gray-400)' : chColor(r.w ?? r.ch) }}
         />
       ))}
     </div>

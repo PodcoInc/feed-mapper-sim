@@ -20,7 +20,7 @@ import { WatchTag } from '../../app/WatchTag';
 import { useSim } from '../../context/SimContext';
 import { SideBadge } from '../../components/ui/rules';
 import { draftView, isPhases, noDeviceTip, phasesWord, phaseSlots, sameDraft, tapPort, wireName, type InstallDraft, type Phases } from '../../app/explain';
-import { PhaseChip } from '../../app/PhaseChip';
+import { PhaseChip, phasesShort } from '../../app/PhaseChip';
 import { deviceMatches } from '../../app/deviceSearch';
 import { NoDeviceIcon } from '../../app/NoDeviceIcon';
 import { useSimHint } from '../../app/simHints';
@@ -1082,8 +1082,8 @@ function PhasePicker({ name, onPick }: { name: string; onPick: (n: Phases) => vo
       <div className="text-xs text-gray-500 dark:text-gray-400">Check the cable or the panel label. The ports to clamp follow it.</div>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
         {([1, 2, 3] as const).map((n) => (
-          <button key={n} type="button" onClick={() => onPick(n)} className="cursor-pointer rounded-xl border-[1.5px] border-gray-300 px-2.5 py-1.5 text-[13px] font-semibold hover:border-brand-400 dark:border-gray-600">
-            {phasesWord(n)}
+          <button key={n} type="button" title={phasesWord(n) ?? undefined} onClick={() => onPick(n)} className="cursor-pointer rounded-xl border-[1.5px] border-gray-300 px-2.5 py-1.5 text-[13px] font-semibold hover:border-brand-400 dark:border-gray-600">
+            {phasesShort(n)}
           </button>
         ))}
       </div>
@@ -1296,7 +1296,7 @@ function CtBinding({
             {head ? <HeadIcon /> : <TailIcon />}
             <b className="text-[13px] break-words">{term.id}</b>
             <span className="ml-auto text-[11px] text-gray-600 dark:text-gray-300">
-              {term.side} · {phasesWord(n)}
+              {term.side} · {phasesShort(n)}
             </span>
           </div>
           <div className="flex flex-col gap-1.5 p-1.5">

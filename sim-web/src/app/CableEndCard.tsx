@@ -169,7 +169,7 @@ export function CableEndCard({
         {/* Second row: whose tail, then its device and CT, on as many lines as they need. */}
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <OwnerTag end={end} owner={owner} user={user} />
-          <EndInfoLine end={end} device={device} wrap />
+          <EndInfoLine end={end} device={device} wrap ct={false} />
           {live && <WatchTag state="watching" small />}
           {/* Offline is said on the device's line already. */}
           {reading.note?.tone === 'late' && (
@@ -208,8 +208,9 @@ export function CableEndCard({
  * A cable end's second line, wherever it is drawn as a card: its device (a dot, green when online)
  * and the CT model of its channels (whose tail it is: the OwnerTag in the corner).
  */
-export function EndInfoLine({ end, device, wrap = false }: { end: CableEnd; device?: DeviceView; wrap?: boolean }) {
-  const model = [...new Set(end.channels.map((c) => c.ct).filter(Boolean))].join(', ');
+/** `ct`: the CT model after the device (a map's card leaves it to the sheet: it would wrap). */
+export function EndInfoLine({ end, device, wrap = false, ct = true }: { end: CableEnd; device?: DeviceView; wrap?: boolean; ct?: boolean }) {
+  const model = ct ? [...new Set(end.channels.map((c) => c.ct).filter(Boolean))].join(', ') : '';
   return (
     <div
       // `wrap`: on a map's card, never cut: a long device name goes on to a second line.

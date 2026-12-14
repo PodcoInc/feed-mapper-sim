@@ -1130,7 +1130,11 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string; foot?: s
       const names = c.heads.map((h) => h.name);
       const next = 'On site, see which head its cable comes from, then pick it (say how you know). Or run again while a load on one of them is switched on or off.';
       // The why: shared with the portal (cannotTellWhy).
-      if (c.heads.length > 1) return { title: `This run could not choose between ${andList(names)}`, why: cannotTellWhy(c.heads), next };
+      // Several heads: the title says it; the why only adds which of them is matched elsewhere.
+      if (c.heads.length > 1) {
+        const taken = c.heads.filter((h) => h.matchedTo).map((h) => `${h.name} is matched to ${h.matchedTo}.`);
+        return { title: `This run could not choose between ${andList(names)}`, why: taken.length ? taken.join(' ') : undefined, next };
+      }
       const h = c.heads[0];
       if (!h) return { title: 'Cannot tell which head', next };
       return { title: `Maybe on ${h.name}`, why: cannotTellWhy([h], c.rival ?? 'another tail'), next };

@@ -24,10 +24,10 @@ export function AppLayout() {
   // On a run's page or a tail's page opened from a run: that run in the portal (the panel's).
   const run = runId ?? params.get('run');
   const [sheet, setSheet] = useState(false);
-  // The frame's size on a wide screen (the panel's Screen size): wide by default, remembered.
+  // The frame's size on a wide screen (the panel's Screen size): a phone (390) by default, remembered.
   const [size, setSizeState] = useState<FrameSize>(() => {
     const v = localStorage.getItem(FRAME_SIZE_KEY);
-    return v === 'phone' || v === 'tablet' ? v : 'wide';
+    return v === 'tablet' || v === 'wide' ? v : 'phone';
   });
   const setSize = (v: FrameSize) => {
     localStorage.setItem(FRAME_SIZE_KEY, v);

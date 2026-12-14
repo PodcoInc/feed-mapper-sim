@@ -14,7 +14,7 @@ import type { Blocked, Conn } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
-import { reasonDetail, statusOfEnd, type Status } from '../../app/StatusChip';
+import { statusOfEnd, type Status } from '../../app/StatusChip';
 import { readingReason, sizeMismatchOf, sizeWords, wirePairs, wireRows } from '../../app/explain';
 import { LivePill } from '../../app/LivePill';
 import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
@@ -545,10 +545,12 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
         ? { status, gone: null, draw: { kind: 'cable', head: cands[0], status, pairs: null }, grey: false }
         : { status, gone: null, draw: { kind: 'cands', heads: cands, k: 'phases_unclear' }, note: cands.length ? `${names} ?` : undefined, grey: false };
     case 'cannot_tell':
-      // With no head to draw (no usable reading): no stub, as if a line were still to come; why on the card (P3).
+      // With no head to draw (no usable reading): no stub, as if a line were still to come. The chip says
+      // only the status; the card's note line says why (the candidates, or the reading's reason), and the
+      // sheet's chip says it in full.
       return cands.length
-        ? { status, detail: reasonDetail(r.reason, cands.length), gone: null, draw: { kind: 'cands', heads: cands, k: 'cannot_tell' }, note: `${names} ?`, grey: false }
-        : { status, detail: reasonDetail(r.reason), gone: null, draw: null, note: readingReason(r.reason)?.short, grey: false };
+        ? { status, gone: null, draw: { kind: 'cands', heads: cands, k: 'cannot_tell' }, note: `${names} ?`, grey: false }
+        : { status, gone: null, draw: null, note: readingReason(r.reason)?.short, grey: false };
     case 'no_head': {
       // S-1: a head with its shape was off only on size: named on the chip; still no line.
       const sm = sizeMismatchOf(r.size_mismatch);
@@ -558,8 +560,8 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
     case 'not_connected':
       return { status, detail: decided, gone: null, draw: null, note: newer, grey: true };
     default:
-      // Not tested; its recording missing says so (P3).
-      return { status, detail: reasonDetail(r.reason), gone: null, draw: null, note: readingReason(r.reason)?.short, grey: status === 'not_tested' };
+      // Not tested: the chip says only the status, the note line why (the sheet's chip says it in full).
+      return { status, gone: null, draw: null, note: readingReason(r.reason)?.short, grey: status === 'not_tested' };
   }
 }
 

@@ -1,11 +1,14 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { EndResult, ResultRow } from '../api/app';
 import { chColor } from './channels';
 import { GoneChip, goneKey, type LineKey } from './lineStates';
-import { boxHeight, EndBox, Wires, WireBox, wireBoxHeight, wireRowY, type WireLabel, type WireLine, type WireRow } from './Wires';
+import { boxHeight, EndBox, nameChipFits, Wires, WireBox, wireBoxHeight, wireRowY, type WireLabel, type WireLine, type WireRow } from './Wires';
 import { shortReason, sizeMismatchOf, sizeWords } from './explain';
 import type { ChannelPair } from '../api/app';
 import { reasonDetail, STATUS, StatusChip, statusOfEnd, statusOfOutcome, type Status } from './StatusChip';
+
+/** Each side's box, % of the drawing's width (40: room on a phone for a name and its "3P" on one row). */
+const BOX_PCT = 40;
 
 const NO_READING: Record<string, string> = {
   no_current: 'no current',
@@ -141,7 +144,9 @@ export function MiniRow({
         grey={false}
         badge={badgeOf(status, !!reading)}
       />
-      {/* One line under it: the state (small) and why, the run's time, and the two answers as icons. */}
+      {/* One line under it: the state (small) and why, the run's time, and the two answers as icons.
+          None when it would be empty (a run's head found with nothing more to say): no blank gap. */}
+      {(!(rec && status === 'matched') || gone || note || why || runAt || actions) && (
       <div className="mt-1 flex min-h-8 flex-wrap items-center gap-1.5">
         {/* A run's record: a head found needs no chip (its group says it, its ✓ is on the line). */}
         {!(rec && status === 'matched') && <StatusChip status={status} detail={detail} className={`!px-2 !py-0 text-[11px] ${detail ? 'min-w-0 !whitespace-normal' : ''}`} />}
@@ -192,7 +197,8 @@ export function MiniRow({
           </div>
         )}
       </div>
-      {after && <div className="mt-2 border-t border-gray-100 pt-2 dark:border-gray-700/70">{after}</div>}
+      )}
+      {after && <div className="mt-1.5 border-t border-gray-100 pt-1.5 dark:border-gray-700/70">{after}</div>}
     </div>
   );
 }
@@ -251,7 +257,24 @@ function Drawing({
   const hs = [...cable.map((x) => x.h)].sort(byWire);
   const ts = [...cable.map((x) => x.t)].sort(byWire);
   const n = Math.max(hs.length, ts.length);
-  const bh = wireBoxHeight(n);
+  // The drawing's width, for whether each box has room for its name and phase chip on one row.
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  const headName = head ?? unclear?.head.name ?? '';
+  const headPh = headPhases ?? unclear?.head.phases ?? hs.length;
+  const tailPh = tailPhases ?? ts.length;
+  // Both boxes the same way (their rows line up for the lines): one row only when both fit.
+  const boxW = width * (BOX_PCT / 100);
+  const inline = width > 0 && nameChipFits(boxW, headName, headPh) && nameChipFits(boxW, tail, tailPh);
+  const bh = wireBoxHeight(n, inline);
   const rowH = boxHeight('lg') + 6;
   const withBoxes = (!!head || !!unclear) && n > 0;
   const roomAbove = withBoxes && n > 1 && !unclear;
@@ -259,7 +282,7 @@ function Drawing({
   const H = forkH + (more > 0 ? 14 : 0);
   // Room above the boxes for the badge: they sit a little lower.
   const tailY = roomAbove ? forkH / 2 + 9 : forkH / 2;
-  const rowAt = (i: number) => tailY - bh / 2 + wireRowY(i);
+  const rowAt = (i: number) => tailY - bh / 2 + wireRowY(i, inline);
   const ink = grey ? 'var(--color-gray-400)' : undefined;
   const lines: WireLine[] = [];
   const labels: WireLabel[] = [];
@@ -267,8 +290,8 @@ function Drawing({
   const left: { y: number; node: ReactNode; key: string }[] = [];
   let tailNode: ReactNode = <EndBox side="tail" size="lg" name={tail} grey={grey} />;
   if (withBoxes) {
-    tailNode = <WireBox side="tail" name={tail} phases={tailPhases ?? ts.length} rows={ts} grey={grey} />;
-    left.push({ key: 'head', y: tailY, node: <WireBox side="head" name={head ?? unclear!.head.name} phases={headPhases ?? unclear?.head.phases ?? hs.length} rows={hs} grey={grey} dashed={!head} /> });
+    tailNode = <WireBox side="tail" name={tail} phases={tailPh} rows={ts} grey={grey} inline={inline} />;
+    left.push({ key: 'head', y: tailY, node: <WireBox side="head" name={headName} phases={headPh} rows={hs} grey={grey} dashed={!head} inline={inline} /> });
     if (head)
       cable.forEach((x) => lines.push({ y1: rowAt(hs.indexOf(x.h)), y2: rowAt(ts.indexOf(x.t)), color: ink ?? chColor(x.h.w ?? x.h.ch), width: 2.6 }));
     else {
@@ -312,11 +335,11 @@ function Drawing({
   if (badge && withBoxes) badges.push({ k: badge, x: 50, y: unclear && !head ? (rowAt(0) + rowAt(n - 1)) / 2 : n > 1 ? tailY - bh / 2 - 2 : rowAt(0), r: 11 });
   else if (badge && (head || shown.length > 0)) badges.push({ k: badge, x: 50, y: tailY, r: 11 });
   return (
-    <div className="mt-1.5">
+    <div ref={ref} className="mt-1.5">
       <Wires
         height={H}
-        leftW="35%"
-        rightW="35%"
+        leftW={`${BOX_PCT}%`}
+        rightW={`${BOX_PCT}%`}
         left={left}
         right={[{ key: 'tail', y: tailY, node: tailNode }]}
         lines={lines}

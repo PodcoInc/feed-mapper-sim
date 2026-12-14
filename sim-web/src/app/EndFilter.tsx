@@ -1,5 +1,5 @@
 import { inputClass } from '../components/ui';
-import { phasesWord } from './explain';
+import { phasesShort } from './PhaseChip';
 
 /** What an end filter keeps: a name containing the text (any case), and one number of phases (null: any). */
 export interface EndFilterValue {
@@ -58,7 +58,7 @@ export function EndFilter({
                 value.phases === k ? 'border-brand-500 bg-brand-500 text-white' : 'border-gray-300 text-gray-700 dark:border-gray-600 dark:text-gray-200',
               ].join(' ')}
             >
-              {k === null ? 'All' : phasesWord(k)}
+              {k === null ? 'All' : phasesShort(k)}
             </button>
           ))}
         </div>

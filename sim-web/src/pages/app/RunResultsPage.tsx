@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { SheetDock } from '../../app/SheetDock';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { AppError, type EndResult, type ResultRow, type RunAction, type RunView } from '../../api/app';
-import { RunActionLines } from '../../app/runActions';
+import { AFTER_THE_RUN_CLASS, RunActionLines } from '../../app/runActions';
 import { MiniRow } from '../../app/MiniRow';
 import { newerAgrees } from '../../app/results';
 import { SiteHeader } from '../../app/SiteHeader';
@@ -52,7 +52,8 @@ export default function RunResultsPage() {
   const [run, setRun] = useState<RunView | null>(null);
   const [rows, setRows] = useState<ResultRow[]>([]);
   // What people did with this run's answers since (history; shown under each tail, "After the run").
-  const [actions, setActions] = useState<RunAction[]>([]);
+  // Null: they could not be read (the summary's After the run line is left out, not said as none).
+  const [actions, setActions] = useState<RunAction[] | null>(null);
   const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [foundOpen, setFoundOpen] = useState<boolean | null>(null);
@@ -66,7 +67,7 @@ export default function RunResultsPage() {
       ]);
       setRun(r);
       setRows(res.ends);
-      setActions(acts?.actions ?? []);
+      setActions(acts?.actions ?? null);
       setError(null);
     } catch (e) {
       setError(appErrorNode(e));
@@ -87,6 +88,9 @@ export default function RunResultsPage() {
   // with what is already confirmed (newer_agrees) is no news: listed by what it found (full-4 #2).
   const toSettle = owner ? items.filter((x) => x.e.standing === 'waiting' && !newerAgrees(x.row, runId)) : [];
   const rest = items.filter((x) => !toSettle.includes(x));
+  // After the run: the tails anyone acted on from this run, and the heads found that no one has.
+  const acted = new Set((actions ?? []).map((a) => a.tail.id));
+  const untouched = items.filter((x) => x.found === 'found' && !acted.has(x.e.cable_end.id)).length;
   // Found a head folds while something waits for the owner; open when it is all there is.
   const foundShown = foundOpen ?? toSettle.length === 0;
   // The sheet's Next: the next one to settle, in the order listed.
@@ -123,7 +127,7 @@ export default function RunResultsPage() {
   };
 
   const row = (x: (typeof items)[number], settling: boolean) => {
-    const mine = actions.filter((a) => a.tail.id === x.e.cable_end.id);
+    const mine = (actions ?? []).filter((a) => a.tail.id === x.e.cable_end.id);
     return x.row ? (
       <MiniRow
         key={x.e.cable_end.id}
@@ -137,7 +141,15 @@ export default function RunResultsPage() {
         phases={run?.result?.pairs?.find((p) => p.tail.id === x.e.cable_end.id)?.channel_map.length}
         actions={settling && x.found === 'found' && x.row.status !== 'conflict' ? { busy: busy === x.e.cable_end.id, onConfirm: () => void confirm(x.e), onReject: () => void reject(x.e) } : undefined}
         // What people did with this run's answer since, inside the card (history; the record stays above).
-        after={mine.length ? <RunActionLines actions={mine} user={user} /> : undefined}
+        // A head found that no one has acted on: said, so its ✓ (what the run found) is not read as a
+        // confirm. Not on the owner's rows to settle (their buttons say it), nor when actions are unknown.
+        after={
+          mine.length ? (
+            <RunActionLines actions={mine} user={user} />
+          ) : !settling && x.found === 'found' && actions !== null ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400">No one has acted on it yet</p>
+          ) : undefined
+        }
       />
     ) : null;
   };
@@ -168,6 +180,27 @@ export default function RunResultsPage() {
                 </span>
               ))}
             </div>
+            {/* After the run: how many tails people acted on, and the heads found that no one has yet
+                (a ✓ on the line is what the run found, not a confirm). */}
+            {run.state === 'done' && actions !== null && tails.length > 0 && (
+              <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-gray-100 pt-2 text-xs text-gray-700 dark:border-gray-700/70 dark:text-gray-200">
+                <span className={AFTER_THE_RUN_CLASS}>After the run</span>
+                {/* One span: on two lines it wraps as a sentence, not as a stray "·" starting the second. */}
+                {acted.size ? (
+                  <span>
+                    <b>{acted.size}</b> tail{acted.size === 1 ? '' : 's'} acted on
+                    {untouched > 0 && (
+                      <>
+                        {' · '}
+                        <b>{untouched}</b> head{untouched === 1 ? '' : 's'} found, not acted on yet
+                      </>
+                    )}
+                  </span>
+                ) : (
+                  <span>No one has acted on its answers yet</span>
+                )}
+              </p>
+            )}
           </div>
           {run.state !== 'done' && <p className="text-sm text-gray-600 dark:text-gray-300">This run is {run.state}: no results{run.state === 'failed' ? '' : ' yet'}.</p>}
 
