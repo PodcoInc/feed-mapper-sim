@@ -14,11 +14,10 @@ import { loadWord, loadWords, useTrend } from '../sources/trend';
 import { Modal } from '../../components/ui/Modal';
 
 /**
- * A site's workspace (design §10): head and tail terminals (where cables really start and end)
- * and instances of signal sources (the lines). Drag terminals and sources in from the left, drag
- * an instance's plug onto a slot to put that line there, click to edit. A head and a tail slot on
- * the same instance are the two ends of one cable: the answer key under it is worked out by the
- * sim-server from these, with the same rules as a verdict. Every change is saved as it is made.
+ * A site's workspace: head and tail terminals (where cables really start and end) and instances of
+ * signal sources (the lines). A head and a tail slot on the same instance are the two ends of one
+ * cable: the sim-server works out the answer key from these, with the same rules as a verdict.
+ * Every change is saved as it is made.
  */
 
 // Geometry: everything is placed from the model, so the wires need no measuring.
@@ -28,10 +27,7 @@ const TW = 200; // terminal width (room for a channel, its line and its current)
 let TH = 32; // terminal header
 let SH = 26; // slot height
 let SG = 4; // gap between slots
-/**
- * An instance's width: up to 220 px, narrower when the lines lane is (the dock open, a small
- * window), so the tails lane stays in view. Set by place() for the canvas's width.
- */
+/** An instance's width: narrower than 220 px when the lines lane is, so the tails lane stays in view; set by place(). */
 let IW = 220;
 const IW_MIN = 140;
 const iwFor = (canvasW: number) => Math.max(IW_MIN, Math.min(220, canvasW - 2 * LANE_W - 48));
@@ -60,7 +56,6 @@ const groupH = (t: Terminal, k: number): number => {
   const lines = (groupLabels.get(s.instance)?.length ?? 0) + 4 > GROUP_CHARS ? 2 : 1;
   return lines * GL + SG;
 };
-/** The headers above slot k (with k's own). */
 const groupsTo = (t: Terminal, k: number) => t.slots.slice(0, k + 1).reduce((a, _, j) => a + groupH(t, j), 0);
 const COLORS = ['#465fff', '#f79009', '#12b76a', '#ee46bc', '#06aed4', '#a48afb', '#f04438', '#84cc16', '#eab308', '#14b8a6'];
 
@@ -95,7 +90,6 @@ const TOP = 44; // below the lane titles
 type Lane = 'head' | 'source' | 'tail';
 const laneX = (lane: Lane, w: number) => (lane === 'head' ? LANE_PAD : lane === 'tail' ? w - LANE_W + LANE_PAD : Math.round(w / 2 - IW / 2));
 const laneAt = (x: number, w: number): Lane => (x < LANE_W ? 'head' : x > w - LANE_W ? 'tail' : 'source');
-/** The gap kept between two blocks of a lane. */
 const STACK_GAP = 10;
 /**
  * The blocks of each lane in their order from the top, none over another: a block reaching into
@@ -160,7 +154,6 @@ function lineUp(ws: WS, phasesOf: (i: Instance) => number): WS {
       iy = Math.max(iy, slotY({ ...h, y }, k) - dy);
       ys.set(i.id, iy);
       bottom = Math.max(bottom, iy + instH(phasesOf(i)));
-      // Its tails: the slot it is on level with it, one under the other if more than one.
       for (const t of tailsOf(i.id)) {
         if (ys.has(t.id)) continue;
         const kk = t.slots.findIndex((s) => s.instance === id);
@@ -174,7 +167,6 @@ function lineUp(ws: WS, phasesOf: (i: Instance) => number): WS {
     }
     y = bottom + 20;
   }
-  // The rest, each lane below what is lined up.
   const rest = (ids: string[], h: (id: string) => number) => {
     let ry = y;
     for (const id of ids) if (!ys.has(id)) (ys.set(id, ry), (ry += h(id) + 16));
@@ -224,7 +216,6 @@ const markClass = (m: Mark | undefined, dim: boolean) =>
           : '';
 /** Not lit while an answer is: grey, so what is lit stands out (no fading). */
 const isDim = (m: Mark | undefined, dim: boolean) => dim && !m;
-/** A block not lit: grey fill, edge and text, over its own colours. */
 const DIM = '!border-gray-300 !bg-gray-100 !text-gray-500 dark:!border-gray-700 dark:!bg-gray-800 dark:!text-gray-400';
 /** A line switched off: a grey fill, and the word "off" on it. */
 const OFF = '!bg-gray-100 dark:!bg-gray-800';
@@ -232,7 +223,6 @@ const OFF = '!bg-gray-100 dark:!bg-gray-800';
 export function Workspace({ site, sources, devices, onSaved }: { site: Site; sources: ListedSource[]; devices: SimDevice[]; onSaved: (s: Site) => void }) {
   const confirm = useConfirm();
   const [raw, setWs] = useState<WS>({ instances: site.instances, terminals: site.terminals });
-  // The canvas's width: where the lanes are.
   const [cw, setCw] = useState(900);
   const [sel, setSel] = useState<Sel>(null);
   // The answer key on the canvas: one tail's answer lit up, or every tail with one kind of answer
@@ -265,7 +255,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   }, [why]);
   // Which of the heads with the same current was jumped to last (-1: none yet).
   const [hop, setHop] = useState(-1);
-  // The first of them is picked as soon as they are shown.
   useEffect(() => setHop(0), [why]);
   // Gathered: from the top; put away: back to where that tail is in the whole workspace.
   const lastWhy = useRef<string | null>(null);
@@ -292,7 +281,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     setCw(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  // Compact: smaller blocks drawn closer together (the viewer's choice, remembered).
   const [compact, setCompact] = useState(() => {
     try {
       return localStorage.getItem('feed_mapper_sim_compact') === '1';
@@ -305,7 +293,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   // Stacked in each lane: a block's height needs its source's phases.
   const phasesOf = useCallback((i: Instance) => sources.find((x) => x.name === i.source)?.phases ?? 1, [sources]);
   const ws = useMemo(() => place(raw, cw, phasesOf), [raw, cw, compact, phasesOf]);
-  // Every instance's real current, read again each second (and soon after a seed changes).
   const seeds = ws.instances.map((i) => `${i.id}:${i.seed}:${i.source}`).join(',');
   const trend = useInstanceTrend(site.external_id, seeds);
   const version = useRef(0);
@@ -397,7 +384,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   };
   const setInst = (id: string, p: Partial<Instance>) => change({ ...ws, instances: ws.instances.map((i) => (i.id === id ? { ...i, ...p } : i)) });
 
-  // Who is installed on each terminal now (what the app assigned): each device with its channels there.
   const devicesOn = useMemo(() => {
     const m = new Map<string, { name: string; online: boolean; chs: number[] }[]>();
     for (const d of devices) {
@@ -447,7 +433,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     }
     change({ instances, terminals });
     setSel(null);
-    // Show the new ones.
     window.setTimeout(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' }), 100);
   };
   /** The first top at or below `y` where a block of height `h` overlaps none of `taken` ([top, height]). */
@@ -465,7 +450,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       const n = Math.max(0, ...ws.instances.filter((i) => i.source === d.source).map((i) => i.n)) + 1;
       const src = sources.find((x) => x.name === d.source);
       const h = instH(src?.phases ?? 1);
-      // Dropped onto another block: moved down to the first free place.
       const top = freeY(Math.max(TOP, y - IH / 2), h, ws.instances.map((x) => [x.y, instH(phases(x))]));
       const i: Instance = { id, source: d.source, n, seed: 0, on: true, color: COLORS[ws.instances.length % COLORS.length], x: laneX('source', cw), y: top };
       change({ ...ws, instances: [...ws.instances, i] });
@@ -498,7 +482,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
   };
   const remove = async () => {
     if (!sel) return;
-    // A clicked connection: only it goes; the instance and its other connections stay.
     if (sel.wire) {
       setSlot(sel.wire.t, sel.wire.k, { instance: '', conductor: undefined });
       setSel({ kind: 'instance', id: sel.id });
@@ -540,7 +523,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       const p = lastPt.current;
       if (el && p) {
         const r = el.getBoundingClientRect();
-        // Faster the nearer the edge (up to 18 px a frame), and on past it.
         const v = p.clientY < r.top + EDGE ? -Math.min(18, (r.top + EDGE - p.clientY) / 3) : p.clientY > r.bottom - EDGE ? Math.min(18, (p.clientY - (r.bottom - EDGE)) / 3) : 0;
         if (v) {
           const before = el.scrollTop;
@@ -554,7 +536,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     return () => cancelAnimationFrame(id);
   }, [dragging]);
 
-  // Pointer moves and releases anywhere on the page carry on a drag.
   const dragRef = useRef(drag);
   dragRef.current = drag;
   const wsRef = useRef(ws);
@@ -638,7 +619,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     return () => window.removeEventListener('keydown', key);
   });
 
-  // The wires: from each filled slot to its instance (its conductor's plug on a three-phase one).
   // One tail's answer lit up: only what it is about, gathered together (drawn so only; the stored
   // layout is untouched and comes back when the answer is put away): the tail, its line and head,
   // the heads with the same current, their lines, and the other tails on those lines.
@@ -651,7 +631,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     const alikeHeads = ws.terminals.filter((x) => (e.alike ?? []).includes(x.id));
     const lines = new Set([...own, ...alikeHeads.flatMap(linesOf)]);
     const ownHeads = ws.terminals.filter((x) => x.side === 'head' && linesOf(x).some((i) => own.includes(i)));
-    // Its own head first, then the look-alikes as they were (top to bottom).
     const heads = [...ownHeads, ...alikeHeads.filter((h) => !ownHeads.includes(h)).sort((a, b) => a.y - b.y)];
     const tails = ws.terminals.filter((x) => x.side === 'tail' && (x.id === t.id || linesOf(x).some((i) => lines.has(i))));
     const sub: WS = {
@@ -669,7 +648,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
       const n = phases(i);
       const y = slotY(t, k);
       const left = i.x + IW / 2 < t.x + TW / 2;
-      // From the instance's side facing the terminal (a three-phase one's row of that phase).
       const from = plugAt(i, n, n > 1 ? (s.conductor ?? 1) : null, !left);
       return [{ key: `${t.id}/${k}`, d: path(from.x, from.y, left ? t.x : t.x + TW, y), color: i.color, on: i.on, inst: i.id, cond: n > 1 ? (s.conductor ?? 1) : 1, t: t.id, k, side: t.side }];
     }),
@@ -692,14 +670,12 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
     return pairs;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, wires.map((w) => w.key + w.inst + w.cond).join()]);
-  // The answer key: each tail's, its counts, and what to light up.
   const answers = useMemo(() => new Map((site.answers ?? []).map((a) => [a.terminal, a.expected])), [site.answers]);
   // Tails sharing a line with another tail: their answer holds run alone; run together, Cannot tell.
   const sharing = useMemo(() => new Map((site.answers ?? []).filter((a) => a.with?.length).map((a) => [a.terminal, a.with!])), [site.answers]);
   const counts = useMemo(() => {
     const m = new Map<ExpectedKey, number>();
     for (const e of answers.values()) m.set(expectedKey(e), (m.get(expectedKey(e)) ?? 0) + 1);
-    // In the platform's order, word first and number after.
     return new Map(EXPECTED_ORDER.filter((k) => m.has(k)).map((k) => [k, m.get(k)!]));
   }, [answers]);
   const marks = useMemo(() => {
@@ -899,7 +875,6 @@ export function Workspace({ site, sources, devices, onSaved }: { site: Site; sou
                 {wires.map((w) => {
                   const lin = marks ? marks.terms.has(w.t) && marks.insts.has(w.inst) : lit?.has(`${w.inst}/${w.cond}`);
                   const on = Boolean(lin);
-                  // While an answer or a line is lit, the other wires are grey (not faded).
                   const grey = (marks || lit) && !on;
                   return (
                     <g key={w.key}>
@@ -1052,17 +1027,12 @@ function termNote(t: Terminal): string {
   return t.phases === t.channels ? w : `${w} · ${t.channels} ch`;
 }
 
-/** One slot per channel, kept when channels change. */
 function fit(t: Terminal): Terminal {
   const slots = [...t.slots];
   while (slots.length < t.channels) slots.push({ instance: '' });
   return { ...t, slots: slots.slice(0, t.channels) };
 }
 
-/**
- * What can be dragged onto the canvas, in two boxes: the two kinds of terminal, and the signal
- * sources (scrolling on their own). As tall as the canvas.
- */
 /** Every instance's real current on the site, by instance id: read each second, and soon after seeds change. */
 function useInstanceTrend(site: string, seeds: string) {
   const [m, setM] = useState(new Map<string, { on: boolean; rms: number[][]; step_shift?: number; twins: string[] }>());
@@ -1086,7 +1056,6 @@ function useInstanceTrend(site: string, seeds: string) {
   return m;
 }
 
-/** The load kind of a source, as a glyph: varying, steady, steps; three-phase marked. */
 function KindIcon({ source }: { source: ListedSource }) {
   const perPhase = source.phases === 3 && source.phase_loads?.length === 3;
   const k = perPhase ? 'per' : source.load.kind;
@@ -1100,7 +1069,6 @@ function KindIcon({ source }: { source: ListedSource }) {
   );
 }
 
-/** A small live curve (L1 on top), scaled to its own highest. */
 function MiniCurve({ rms, color, wide = false }: { rms: number[][]; color: string; wide?: boolean }) {
   const hi = Math.max(0.001, ...rms.flat()) * 1.1;
   const pts = (vs: number[]) => vs.map((v, k) => `${((k / Math.max(1, vs.length - 1)) * 50).toFixed(1)},${(15 - (v / hi) * 13).toFixed(1)}`).join(' ');
@@ -1143,7 +1111,6 @@ function SeedChart({ self, others, trend, seconds }: { self: Instance; others: I
  */
 /** How many of the other lines of a source the seed chart draws. */
 const SHOWN_LINES = 5;
-/** A list of names, the first few and how many more. */
 const someOf = (list: Instance[], n = 4) => (list.length <= n + 1 ? list.map(label).join(', ') : `${list.slice(0, n).map(label).join(', ')} and ${list.length - n} more`);
 
 function SeedLegend({
@@ -1155,7 +1122,6 @@ function SeedLegend({
 }: {
   self: Instance;
   others: Instance[];
-  /** The ones drawn on the chart. */
   drawn: Instance[];
   source: ListedSource | undefined;
   trend: Map<string, { step_shift?: number; twins: string[] }>;
@@ -1207,10 +1173,7 @@ function SeedLegend({
   );
 }
 
-/**
- * Find a terminal or a line by name: the matches listed as you type; picking one scrolls to it and
- * selects it (its cables light up).
- */
+/** Find a terminal or a line by name; picking one scrolls to it and selects it. */
 function FindBox({ ws, onPick }: { ws: WS; onPick: (kind: 'terminal' | 'instance', id: string) => void }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -1229,7 +1192,6 @@ function FindBox({ ws, onPick }: { ws: WS; onPick: (kind: 'terminal' | 'instance
     : [];
   const pick = (h: (typeof hits)[number]) => {
     onPick(h.kind, h.id);
-    // The box then says what was found.
     setQ(h.kind === 'terminal' ? h.id : h.text);
     setOpen(false);
   };
@@ -1294,7 +1256,6 @@ function FindBox({ ws, onPick }: { ws: WS; onPick: (kind: 'terminal' | 'instance
   );
 }
 
-/** The Add cables dialog: which source, how many, the terminals' names, and whether with tails. */
 function AddCables({
   sources,
   taken,
@@ -1314,7 +1275,6 @@ function AddCables({
   const n = Math.trunc(Number(count));
   const ok = source !== '' && Number.isFinite(n) && n >= 1 && n <= 100 && hp.trim() !== '' && (!tails || tp.trim() !== '');
   const src = sources.find((x) => x.name === source);
-  // The first names they would get, as the canvas numbers them.
   const first = (prefix: string) => {
     let k = 1;
     while (taken.includes(`${prefix}${k}`)) k++;
@@ -1406,7 +1366,6 @@ function Lanes({ width, dragging }: { width: number; dragging: Lane | null }) {
           ].join(' ')}
           style={{ left: l.x, width: l.w }}
         >
-          {/* Rule 9: the subject in bold capitals, what it says after it in plain words ("HEADS · where a cable starts"). */}
           <div className="border-b border-gray-200 bg-white/80 px-3 py-1.5 text-[10.5px] font-semibold text-gray-500 dark:border-gray-800 dark:bg-gray-900/80 dark:text-gray-400">
             <b className="font-bold tracking-wider text-gray-600 uppercase dark:text-gray-300">{l.title}</b> · {l.note}
           </div>
@@ -1454,7 +1413,6 @@ function Palette({ sources, onStart }: { sources: ListedSource[]; onStart: (d: D
               onPointerDown={(e) => start(e, 'source', s.name)}
               title={`${s.name}: ${s.phases === 3 ? 'three-phase, ' : ''}${loadWords(s)} load, ${s.rms_a} A at 100%`}
             >
-              {/* The name first: the load words give way when there is no room. */}
               <div className="flex items-baseline gap-1.5 text-xs">
                 <b className="max-w-[75%] shrink-0 truncate text-sm">{s.name}</b>
                 <span className="ml-auto min-w-0 truncate text-[11px] text-gray-500 dark:text-gray-400">
@@ -1472,7 +1430,6 @@ function Palette({ sources, onStart }: { sources: ListedSource[]; onStart: (d: D
   );
 }
 
-/** A source's last 10 s of current, one curve per phase, scaled to its own highest. */
 function TrendSpark({ values }: { values?: number[][] }) {
   if (!values) return <div className="h-[18px]" />;
   const hi = Math.max(0.001, ...values.flat()) * 1.1;
@@ -1549,7 +1506,6 @@ function TerminalNode({
             >
               <StatusIcon status={EXPECTED[expectedKey(expected)].icon} className="size-2.5" />
               {expectedKey(expected) === 'found' ? (
-                // The head it should find; its channel pairs (cut on a narrow block) in the title.
                 <span className="truncate">→ {expected.head?.name ?? expectedDetail(expected, { byWire: true })}</span>
               ) : (
                 <span className="whitespace-nowrap">{EXPECTED[expectedKey(expected)].label}</span>
@@ -1698,7 +1654,6 @@ function InstanceNode({
   mark?: Mark;
   dim: boolean;
   source: ListedSource | undefined;
-  /** Its real current, one list per conductor (the last 10 s are drawn). */
   rms?: number[][];
   /** What is likely not meant about its wiring: a ⚠ on it. */
   warnings: string[];
@@ -1714,7 +1669,6 @@ function InstanceNode({
         i.on ? '' : OFF,
         selected ? 'ring-2 ring-brand-500' : markClass(mark, dim),
       ].join(' ')}
-      // Its own colour on the edge, unless it is greyed out by a lit answer.
       style={{ left: i.x, top: i.y, width: IW, height: instH(n), borderColor: !selected && isDim(mark, dim) ? undefined : i.color }}
       onPointerDown={onPointerDown}
     >
@@ -1746,7 +1700,6 @@ function InstanceNode({
           ⊕
         </span>
       ))}
-      {/* A three-phase one: a row per phase, as a terminal's slots, with a plug each side and its own curve. */}
       {n > 1 &&
         [1, 2, 3].map((c) => (
           <div key={c} className="relative mx-3 flex items-center gap-2 border-t border-gray-200 dark:border-gray-800" style={{ height: CH }}>
@@ -1938,7 +1891,6 @@ function InstanceEditor({
   terminals: Terminal[];
   trend: Map<string, { on: boolean; rms: number[][]; step_shift?: number; twins: string[] }>;
   warnings: string[];
-  /** The connection clicked on the canvas, if one was. */
   connection?: { t: string; k: number };
   onDisconnect: () => void;
   onChange: (p: Partial<Instance>) => void;
@@ -1951,14 +1903,12 @@ function InstanceEditor({
   const perPhase = source?.phases === 3 && source.phase_loads?.length === 3;
   const kinds = perPhase ? source!.phase_loads!.map((l) => l.kind) : source ? [source.load.kind] : [];
   const seeded = kinds.some((k) => k === 'random' || k === 'steps');
-  // A seed takes at once: Enter, the arrows, or the dice.
   const take = (v: string) => {
     setSeed(v);
     const n = Math.trunc(Number(v));
     if (v.trim() !== '' && Number.isFinite(n) && n >= 1 && n !== i.seed) onChange({ seed: n });
   };
   const shift = trend.get(i.id)?.step_shift ?? 0;
-  // A varying load changes too often to tell lines apart over 30 s: one capture's 5 s instead.
   // A varying load: one capture's 5 s. Steps: a whole period, so every line switches in it, and a
   // capture's 5 s more (10–30 s: the 30 s the page reads).
   const periods = (perPhase ? source!.phase_loads! : source ? [source.load] : []).filter((l) => l.kind === 'steps').map((l) => l.period_s ?? 10);
@@ -2055,8 +2005,6 @@ function InstanceEditor({
   );
 }
 
-/** What a run should find for each tail of the site (shown on its Summary). */
-/** The answer key in one line (Summary): counts per kind; each opens the Workspace with those tails lit up. */
 /**
  * What is likely not meant about how an instance is wired: no head, two heads, two tails (per
  * phase on a three-phase one, "L2: …").

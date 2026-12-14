@@ -7,19 +7,17 @@ export const who = (u: UserRef | null | undefined) => (u ? (u.name ?? u.id) : ''
 export const whoTo = (u: UserRef | null | undefined, viewer: string) => (u && u.id === viewer ? 'You' : who(u));
 
 /**
- * A run's answer for a tail that waits, in conflict with a confirmed result, as Results says it:
- * the server says so, or a result in the way is someone else's (not the tail owner's own older one).
- */
-/**
- * A replaced result whose run's suggestion still stands on the server (P2, 2026-12-07): `conflict`
- * (its head is confirmed to another tail: it can be put back) or `suggested` (its head is free
- * again: it can be confirmed). Drawn and settled by that status, with a "Replaced later" tag; a
- * cleared one is not (it no longer counts).
+ * A replaced result whose run's suggestion still stands on the server: `conflict` (it can be put
+ * back) or `suggested` (its head is free again). A cleared one no longer counts.
  */
 export function replacedLive(r: { replaced?: boolean; cleared?: boolean; status: string } | null | undefined): boolean {
   return !!r && !!r.replaced && !r.cleared && (r.status === 'conflict' || r.status === 'suggested');
 }
 
+/**
+ * A waiting answer in conflict with a confirmed result, as Results says it: the server says so, or a
+ * result in the way is someone else's (not the tail owner's own older one).
+ */
 export function waitingInConflict(standing: Standing | null | undefined, d: ResultDetail | null | undefined): boolean {
   if (standing !== 'waiting' || !d) return false;
   const owner = d.cable_end.user?.id;
@@ -27,28 +25,26 @@ export function waitingInConflict(standing: Standing | null | undefined, d: Resu
 }
 
 /**
- * A user's tails to settle (the same everywhere, as the portal counts them): tested by a run and
- * without a confirmed result yet: to confirm, conflict, cannot tell / phases unclear, or no head not
- * settled (Not connected ✓, or marked not right: run again). Settled + to settle + not tested = all.
+ * A user's tails to settle (as the portal counts them): tested by a run and without a confirmed
+ * result yet. Settled + to settle + not tested = all.
  */
 export function toSettle(rows: ResultRow[], user: string): number {
   return settleRows(rows, user).length;
 }
 
-/** The rows `toSettle` counts, in the board's order (by external id, numbers as numbers). */
 /** The server's newer_agrees on a settled tail's row: true, the owner's newer run found the same; false, something else; else null. */
 const newerOf = (r: ResultRow | undefined): boolean | null | undefined => (r as (ResultRow & { newer_agrees?: boolean | null }) | undefined)?.newer_agrees;
 
-/** A settled tail its owner's newer run (`runId`, when given) agrees with: nothing to settle (full-4 #2). */
+/** A settled tail its owner's newer run (`runId`, when given) agrees with: nothing to settle. */
 export const newerAgrees = (r: ResultRow | undefined, runId?: string): boolean => !!r && newerOf(r) === true && (!runId || r.run_id === runId);
 
 /** A settled tail whose owner's newer run found something else: that run waits to be settled. */
 export const newerDisagrees = (r: ResultRow): boolean => !!r.how && newerOf(r) === false;
 
+/** The rows `toSettle` counts, in the board's order (by external id, numbers as numbers). */
 export function settleRows(rows: ResultRow[], user: string): ResultRow[] {
   return rows
-    // Its recording missing counts as not tested (P3), not as one to settle. A settled one whose owner's
-    // newer run found something else is to settle too (as its run page says); one it agrees with is not.
+    // A missing recording counts as not tested. A settled one whose owner's newer run disagrees is to settle too.
     .filter(
       (r) =>
         r.cable_end.side === 'tail' &&

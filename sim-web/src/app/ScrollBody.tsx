@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
-/**
- * A sheet's body that scrolls, saying so: its scrollbar always shown (macOS hides it until you
- * scroll), and while there is more below, a fade at the bottom with "▾ More below" (a tap scrolls).
- */
+/** A sheet's body that scrolls, saying so: scrollbar always shown (macOS hides it), "▾ More below" while there is more. */
 export function ScrollBody({ className = '', children }: { className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);

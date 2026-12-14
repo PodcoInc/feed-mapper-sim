@@ -17,7 +17,6 @@ const SEG = LEN / 4 - GAP;
  * and one row per device with what it is doing (red with the reason when it has a problem).
  */
 export function RunRing({ run, progress }: { run: RunSummary; progress: RunProgress | null }) {
-  // The site's state: names each device "QA-H2 on CB-2".
   const { state } = useSite();
   const now = useNow(100);
   const at = ORDER.indexOf(run.state);
@@ -49,7 +48,6 @@ export function RunRing({ run, progress }: { run: RunSummary; progress: RunProgr
   return (
     <div>
       <div className="relative mx-auto my-2 h-48 w-48">
-        {/* The four phases as four arcs, each in its colour: done ones full, the one going now filling. */}
         <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
           {PHASES.map((p, i) => {
             const off = -(i * (SEG + GAP));
@@ -89,7 +87,6 @@ export function RunRing({ run, progress }: { run: RunSummary; progress: RunProgr
               className={['flex-1 text-center text-xs', going ? 'font-semibold' : done ? '' : 'text-gray-400'].join(' ')}
               style={going || done ? { color: PHASE_COLOR[p.state] } : undefined}
             >
-              {/* Each phase in its colour once reached; the one going now ringed. */}
               <span
                 className={['mx-auto mb-1 block h-2.5 w-2.5 rounded-full', going || done ? '' : 'bg-gray-300 dark:bg-gray-700'].join(' ')}
                 style={going || done ? { background: PHASE_COLOR[p.state], boxShadow: going ? `0 0 0 4px ${PHASE_COLOR[p.state]}33` : undefined } : undefined}

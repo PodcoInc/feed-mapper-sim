@@ -1,9 +1,6 @@
 import type { RunSummary } from '../api/app';
 
-/**
- * A run's phase in a colour, the same wherever a run's progress is drawn (the run page's ring, the
- * runs list, the messages dock): bright, a hue each, apart from done (green) and failed (red).
- */
+/** A run's phase in a colour, the same wherever a run's progress is drawn. */
 export const PHASE_COLOR: Record<RunSummary['state'], string> = {
   queued: '#eab308',
   preparing: '#06b6d4',

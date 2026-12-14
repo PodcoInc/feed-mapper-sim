@@ -24,18 +24,15 @@ export const EXPECTED: Record<ExpectedKey, { label: string; look: Status; icon: 
   unknown: { label: 'Cannot judge', look: 'not_tested', icon: 'not_tested' },
 };
 
-/** The order they are counted and listed in. */
 export const EXPECTED_ORDER: ExpectedKey[] = ['found', 'cannot_tell', 'phases_unclear', 'no_head', 'no_current', 'unknown'];
 
-/** Its colour for dots and lines. */
 export const expectedColor = (k: ExpectedKey) => STATUS[EXPECTED[k].look].color;
 
-/** Which kind an expectation is. */
 export function expectedKey(e: Expected): ExpectedKey {
   if (e.kind === 'match') return 'found';
   if (e.kind === 'no_match') return 'no_head';
   if (e.kind === 'inconclusive') {
-    // Set by the sim-server when one head's phases carry the same load (sim Q-09).
+    // Set by the sim-server when one head's phases carry the same load.
     if ((e as Expected & { phases_alike?: boolean }).phases_alike) return 'phases_unclear';
     return e.why.includes('no current') ? 'no_current' : 'cannot_tell';
   }

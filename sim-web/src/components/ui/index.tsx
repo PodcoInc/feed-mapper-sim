@@ -3,11 +3,9 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 // The portal's buttons, badges and cards (feed-mapper-portal/src/components/ui), kept small.
 
 /**
- * Buttons (rule 6, docs/design/app/ui-rules): `primary` solid blue (one main action a page);
- * `outline` blue outline (a second action; `soft` is the same); `neutral` white with a grey ring
- * (an ordinary action; `secondary` is the same); `destructive` red outline (delete, retire, reject);
- * `danger` solid red only inside a confirm dialog; `ghost` plain. No solid orange (`warning` is kept
- * only so old callers still build: do not use it).
+ * `primary`: one main action a page; `outline` (= `soft`): a second action; `neutral` (= `secondary`):
+ * an ordinary action; `destructive`: delete/retire/reject; `danger`: only inside a confirm dialog.
+ * `warning` is kept only so old callers build: do not use it.
  */
 type Variant = 'primary' | 'outline' | 'soft' | 'neutral' | 'secondary' | 'destructive' | 'danger' | 'warning' | 'ghost';
 
@@ -112,11 +110,9 @@ export function ErrorBanner({ children, onClose }: { children: ReactNode; onClos
   );
 }
 
-/** A text, number or select input. */
 export const inputClass =
   'rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-sm dark:border-gray-500 dark:bg-gray-900 dark:text-gray-200';
 
-/** An on/off switch. */
 export function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: (on: boolean) => void; disabled?: boolean; label: string }) {
   return (
     <button

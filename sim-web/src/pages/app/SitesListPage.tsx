@@ -37,10 +37,9 @@ const cached = (user: string, site: string): Standing | null => {
 };
 
 /**
- * The app's home: every site, each with where it stands. A bar with one segment per tail in its
- * status's colour (not installed: dashed), the counts in labelled chips, devices online, a run going
- * or queued, and the next step. Drawn first from the sites and one read of the devices; then each
- * site with a device reads its results and state (a few at a time), the last answer shown meanwhile.
+ * The app's home: every site with where it stands. Drawn first from the sites and one read of the
+ * devices; then each site with a device reads its results and state (a few at a time), the last
+ * answer shown meanwhile.
  */
 export default function SitesListPage() {
   const { user = '' } = useParams();
@@ -58,7 +57,6 @@ export default function SitesListPage() {
       .sites(user)
       .then((list) => {
         setSites(list);
-        // The last answers first, while they are read again.
         const old: Record<string, Standing> = {};
         for (const s of list) {
           const c = cached(user, s.external_id);
@@ -92,7 +90,6 @@ export default function SitesListPage() {
         const dev = new Set(d.cable_ends.filter((c) => c.side === 'tail').map((c) => c.external_id));
         const kept = new Set((d.cable_ends_without_device ?? []).filter((c) => c.side === 'tail').map((c) => c.external_id));
         const st: Standing = {
-          // Each tail as the site's map counts it (tailKey): a kept end (no device now) by its result.
           tails: tails.map((r) => tailKey(r, { device: dev.has(r.cable_end.external_id), kept: kept.has(r.cable_end.external_id) })),
           // A cable end with no device now but its result kept counts as installed, as on the site's map.
           installed: [...d.cable_ends, ...(d.cable_ends_without_device ?? [])].map(endKey),
@@ -108,10 +105,8 @@ export default function SitesListPage() {
         }
         if (!stop) setStanding((m) => ({ ...m, [site]: st }));
       } catch {
-        // Left as last shown.
       }
     };
-    // A few at a time: each worker takes the next site.
     const worker = async () => {
       while (!stop && todo.length) await one(todo.shift()!);
     };
@@ -121,7 +116,6 @@ export default function SitesListPage() {
     };
   }, [api, sites, devices, user]);
 
-  // Those that need you first: a run going, then tails to settle; else as listed.
   const rank = (id: string) => (standing[id]?.running ? 0 : standing[id]?.toSettle ? 1 : 2);
   const shown = [...(sites ?? [])].sort((a, b) => rank(a.external_id) - rank(b.external_id));
 
@@ -205,7 +199,6 @@ function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Stand
           </span>
         )}
       </div>
-      {/* One line of facts; the progress is said once, below. */}
       <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
         {tailTerminals} tail{tailTerminals === 1 ? '' : 's'}
         {devs && (
@@ -223,7 +216,6 @@ function SiteRow({ user, site, st, devs }: { user: string; site: Site; st: Stand
         </div>
       )}
       {known && next && (
-        // The card is the link; this row says where it leads.
         <div
           className={[
             'mt-2.5 flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-semibold',

@@ -27,10 +27,8 @@ function otherOwner(side: 'head' | 'tail', owner: UserRef | null | undefined, us
 }
 
 /**
- * A sheet header's second line (my-tails §5): whose tail it is (OwnerTag; a head has none), then its
- * device now: "● name · online · CT", or the no-device icon and "No device"; at its right end
- * ▶ Watch / Stop watching for a head or your own tail while online (another's tail: no button).
- * `owner`: the results' owner, so a tail with no device still says whose it is.
+ * A sheet header's second line: whose tail it is, its device now, and ▶ Watch for a head or your own
+ * tail while online. `owner`: the results' owner, so a tail with no device still says whose it is.
  */
 export function EndHeadLine({ side, end, owner }: { side: 'head' | 'tail'; end: CableEnd | null; owner?: UserRef | null }) {
   const { user = '' } = useParams();
@@ -79,10 +77,8 @@ export function EndHeadLine({ side, end, owner }: { side: 'head' | 'tail'; end: 
 }
 
 /**
- * A cable end's watch at the top of its sheet's body (the button is in the header, EndHeadLine): while
- * on, its current per wire (20 s, a reading about every second); a run pausing it; why it cannot be
- * watched (offline, refused, stopped). Nothing for another user's tail, nor when idle. A watch is the device's: closing the sheet
- * leaves it on (anyone may stop it; the server ends it after 10 minutes).
+ * A cable end's watch at the top of its sheet's body: its current per wire, or why it cannot be
+ * watched. A watch is the device's: closing the sheet leaves it on (the server ends it after 10 minutes).
  */
 export function EndWatch({ end, owner }: { end: CableEnd; owner?: UserRef | null }) {
   const { user = '', site = '' } = useParams();
@@ -133,7 +129,7 @@ export function EndWatch({ end, owner }: { end: CableEnd; owner?: UserRef | null
       <LiveChart sets={sets} wires={wires} />
     </div>
   ) : null;
-  // Another user's tail: nothing (its grey owner tag and no button say it; no noise for what you cannot do).
+  // Another user's tail: nothing (no noise for what you cannot do).
   if (other || (!note && !refused && !stoppedWhy)) return null;
   return (
     <div ref={shown} className="space-y-1.5">

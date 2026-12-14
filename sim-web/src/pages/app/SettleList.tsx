@@ -23,10 +23,8 @@ const GROUPS: { key: string; label: string; has: Status[]; hint?: string }[] = [
 ];
 
 /**
- * To settle (H), from the map's orange banner: every tail of mine a run tested that is not settled
- * yet, from every run (not only the last), grouped by status with conflicts first; a row a tail,
- * drawn small (MiniRow) with the time of the run it comes from. A tap, or "Start from the first",
- * opens its sheet; Next there goes on down the list.
+ * To settle: every tail of mine a run tested that is not settled yet, from every run (not only the
+ * last), grouped by status with conflicts first. Next in a tail's sheet goes on down the list.
  */
 export default function SettleList() {
   const { user = '', site = '' } = useParams();
@@ -46,7 +44,6 @@ export default function SettleList() {
         setError(null);
       })
       .catch((e) => setError(appErrorNode(e)));
-    // The runs' times (only mine can be waiting on me).
     d.api
       .runs(site, { user, limit: 200 })
       .then((list) => setRuns(new Map(list.map((r) => [r.id, r]))))
@@ -60,7 +57,7 @@ export default function SettleList() {
       GROUPS.map((g) => ({ ...g, rows: (rows ?? []).filter((r) => g.has.includes(statusOfEnd(r.status, r.how, r.reason))) })).filter((g) => g.rows.length),
     [rows],
   );
-  // Settled tails whose newer run of yours found something else: that run waits for you (full-4 #2).
+  // Settled tails whose newer run of yours found something else: that run waits for you.
   const newer = useMemo(() => (rows ?? []).filter(newerDisagrees), [rows]);
   // What each newer run found for its tail, and when: why it waits ("↻ Newer run 12-11 14:17: no head").
   const [newerSays, setNewerSays] = useState<Map<string, string>>(new Map());

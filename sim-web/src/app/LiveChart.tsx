@@ -22,10 +22,7 @@ function axis(max: number): { step: number; top: number } {
   return { step, top: Math.max(step, Math.ceil(max / step) * step) };
 }
 
-/**
- * A watched device's current, one line per wire (the grid and labels recessive, light and dark), over the last 20 s (the readings kept): amps from 0
- * on the left, the newest value written at each line's end. RMS each reading, never a waveform.
- */
+/** A watched device's current, one line per wire, over the last 20 s. RMS each reading, never a waveform. */
 export function LiveChart({ sets, wires }: { sets: LiveSet[]; wires: LiveWire[] }) {
   const vals = (w: LiveWire) => sets.map((s) => s.amps[w.ch - 1] ?? 0);
   const { step, top } = axis(Math.max(0, ...wires.flatMap(vals)));

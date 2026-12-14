@@ -1,10 +1,7 @@
 import type { ReactNode } from 'react';
 import { appErrorDetails, appErrorText } from '../api/app';
 
-/**
- * A refused call as the app shows it: one plain sentence with what to do, and the code and the
- * server's own words folded under Details (for a tester or a report, not for the field).
- */
+/** A refused call: one plain sentence with what to do; the code and the server's words folded under Details. */
 export function appErrorNode(e: unknown): ReactNode {
   return (
     <>

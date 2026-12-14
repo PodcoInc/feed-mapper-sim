@@ -59,10 +59,7 @@ export function useTokenRenewed(fn: () => void) {
   }, [fn]);
 }
 
-/**
- * Who uses the app, in its top bar: the name; tapping it opens Sign out (as a real app has). The
- * token, Switch user and the portal are the simulator's: in the SIMULATOR panel beside the app.
- */
+/** Who uses the app, in its top bar; token, Switch user and the portal are in the SIMULATOR panel. */
 export function UserMenu({ user }: { user: string }) {
   const { appUser } = useAppUser(user);
   const nav = useNavigate();

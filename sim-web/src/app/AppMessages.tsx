@@ -28,10 +28,7 @@ const PHASES: { state: RunSummary['state']; label: string }[] = [
   { state: 'done', label: 'Done' },
 ];
 
-/**
- * The newest run as the messages tell it: a spinner while it goes, its phase among the six, how much
- * of the capture is recorded, and each device's step.
- */
+/** The newest run as the messages tell it: its phase, how much of the capture is recorded, each device's step. */
 function RunProgressCard({ run, progress }: { run: RunSummary; progress: RunProgress | null }) {
   const now = useNow(250);
   const going = !['done', 'failed', 'cancelled'].includes(run.state);
@@ -100,10 +97,7 @@ function RunProgressCard({ run, progress }: { run: RunSummary; progress: RunProg
   );
 }
 
-/**
- * What a message says in a word, beside its type: a run's state (in its phase's colour), a device
- * going online or offline, a watch on or off, how many are queued.
- */
+/** What a message says in a word, beside its type. */
 function Key({ e }: { e: SocketEntry }) {
   const m = (e.msg ?? {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   const chip = (text: string, color?: string) => (
@@ -180,9 +174,8 @@ function prettyJson(v: unknown): string {
 const pretty = new WeakMap<SocketEntry, { text: string; copy: string; note?: string }>();
 
 /**
- * What the raw view shows for an entry: the text as it went over the socket, pretty-printed (Copy
- * gives it exactly as it went); for the socket opening or closing, which carry no message, the URL
- * and how it closed; for an entry older than the newest RAW_KEEP, the message as the app read it.
+ * What the raw view shows for an entry: the text as it went over the socket (Copy gives it exactly);
+ * for an entry older than the newest RAW_KEEP, the message as the app read it.
  */
 function rawOf(e: SocketEntry): { text: string; copy: string; note?: string } {
   const hit = pretty.get(e);
@@ -240,10 +233,8 @@ function RawView({ e }: { e: SocketEntry }) {
 }
 
 /**
- * The app's WebSocket messages with the server, for checking what the app was told and when (a run's
- * states, devices, the queue): in the SIMULATOR panel beside the app (never inside it), filling the
- * panel's rest, the newest run's progress on top. The simulator's own pages keep the whole message
- * log (HTTP and devices too).
+ * The app's WebSocket messages with the server, for checking what the app was told and when: in the
+ * SIMULATOR panel beside the app (never inside it), the newest run's progress on top.
  */
 export function AppMessages({ user, site }: { user: string; site?: string }) {
   // This tab's socket only (not the user's other tabs or browsers).
@@ -265,18 +256,14 @@ export function AppMessages({ user, site }: { user: string; site?: string }) {
     () => (frequent ? [...ws, ...often].sort((a, b) => a.seq - b.seq) : ws).slice(-SHOWN),
     [ws, often, frequent],
   );
-  // The devices sending their current now: each one's latest watch status is watching.
   const watching = useMemo(() => {
     const at = new Map<string, SocketEntry>();
     for (const e of ws) if (e.kind === 'watch_status' && e.msg) at.set(String(e.msg.device_id), e);
     return [...at.entries()].filter(([, e]) => e.msg?.state === 'watching').map(([mac, e]) => ({ mac, since: e.t }));
   }, [ws]);
-  // Whether the app's socket is open now: its last open or close.
   const last = [...ws].reverse().find((e) => e.kind === 'ws_open' || e.kind === 'ws_closed');
   const connected = last?.kind === 'ws_open';
-  // The newest run the server told this app about, with its progress.
   const lastRun = useMemo(() => {
-    // Of the site open in the app, when one is.
     const e = [...ws].reverse().find((x) => x.kind === 'run' && x.msg && (!site || (x.msg as { run?: { domain?: string } }).run?.domain === site));
     return e ? (e.msg as unknown as { run: RunSummary; progress: RunProgress | null }) : null;
   }, [ws, site]);
@@ -305,7 +292,6 @@ export function AppMessages({ user, site }: { user: string; site?: string }) {
             </button>
           </div>
           {lastRun && <RunProgressCard run={lastRun.run} progress={lastRun.progress} />}
-          {/* Which devices send their current now (a page watching them, e.g. Install). */}
           <div className="flex flex-wrap items-center gap-1.5 border-b border-gray-100 px-4 py-2 text-xs dark:border-gray-800">
             <b className="text-gray-700 dark:text-gray-200">Watching</b>
             {watching.length === 0 ? (
@@ -331,7 +317,6 @@ export function AppMessages({ user, site }: { user: string; site?: string }) {
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 font-mono text-[11.5px]">
             {shown.length === 0 && <p className="py-4 text-center font-sans text-xs text-gray-500">No message yet: open a site to connect.</p>}
-            {/* Newest first: what just happened is on top. */}
             {[...shown].reverse().map((e) => (
               <div key={e.seq} className="border-b border-gray-100 py-1.5 dark:border-gray-800">
                 <button

@@ -7,7 +7,6 @@ import { SERIES_COLORS, type Series } from './Scopes';
 
 const RATE = 4000; // samples a second, as a capture's default
 
-/** The last 5 s at 4000 samples a second: [seconds, series…]. */
 function snapshot(feeds: Feed[], series: Series[], to: number): uPlot.AlignedData | null {
   const from = to - CAPTURE_US;
   const n = Math.round((CAPTURE_US / 1e6) * RATE);
@@ -42,10 +41,8 @@ function outline(feeds: Feed[], series: Series[], to: number): uPlot.AlignedData
 }
 
 /**
- * The last 5 s of waveform as a run's capture has it (every instant, 4000 a second): what a device
- * uploads and the server compares. Live, it is taken again every second; Pause (or zooming) holds
- * it still. Drag across the chart to zoom in, from the load's rise and fall over seconds down to
- * single cycles; the strip above shows the whole 5 s and where the zoom is.
+ * The last 5 s of waveform as a run's capture has it (4000 samples a second): what a device uploads
+ * and the server compares. Taken again every second; Pause (or zooming) holds it still.
  */
 export function CaptureView({
   feeds,
@@ -60,7 +57,6 @@ export function CaptureView({
   clock: Clock;
   peak: number;
   resetKey: string;
-  /** The phase being edited: the one shown at first. */
   focus?: number | null;
 }) {
   const [paused, setPaused] = useState(false);
@@ -81,7 +77,6 @@ export function CaptureView({
     // Only when the curves themselves change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
-  // Another phase chosen for editing: show that one.
   useEffect(() => {
     if (focus !== null) setVisible(first());
     // eslint-disable-next-line react-hooks/exhaustive-deps

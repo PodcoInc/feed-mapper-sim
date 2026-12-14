@@ -97,7 +97,7 @@ export function statusOfEnd(status: string, how?: string | null, reason?: string
     case 'conflict':
       return 'conflict';
     case 'inconclusive':
-      // Its recording did not arrive: not tested, not a head it could not tell (P3).
+      // Its recording did not arrive: not tested, not a head it could not tell.
       return reason === 'channel_ambiguous' ? 'phases_unclear' : reason === 'capture_missing' ? 'not_tested' : 'cannot_tell';
     case 'no_match':
       return how ? 'not_connected' : side === 'head' ? 'no_tail' : 'no_head';
@@ -114,9 +114,8 @@ export function statusOfOutcome(outcome: string, reason?: string | null): Status
 }
 
 /**
- * Why, in a few words after the status (P3, 2026-12-07): "Cannot tell · no current", "Not tested ·
- * recording missing", "Cannot tell · 2 heads look the same". `heads`: how many it could not tell
- * apart. None when there is nothing to add.
+ * Why, in a few words after the status: "Cannot tell · no current". `heads`: how many it could not
+ * tell apart. None when there is nothing to add.
  */
 export function reasonDetail(reason: string | null | undefined, heads = 0): string | undefined {
   switch (reason) {

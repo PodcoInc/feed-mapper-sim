@@ -38,13 +38,10 @@ function cardOf(p: DeviceProgress, state?: RunSummary['state']): { look: CardLoo
 }
 
 /**
- * Measuring (C): the four steps (prepare → record → upload → match, the recording's seconds this
- * run's own), then a named card per recorded device (every head too) with its own state: problems
- * first, then the ones still going, the uploaded ones folded into one line on a long run. Queued
- * behind another user's run: only that it goes and this run's place (another user's run steps are
- * not sent to this app). Done: this run's results in the same place (RunScreen). The socket says when it ends; the
- * run is also read again every 2 s while it uploads or matches, and when the window comes back, in
- * case that message was missed (a reconnect while matching).
+ * Measuring: the four steps, then a card per recorded device. Queued behind another user's run: only
+ * this run's place (another user's run steps are not sent to this app). The socket says when it ends;
+ * the run is also read again every 2 s while it uploads or matches, and when the window comes back,
+ * in case that message was missed (a reconnect while matching).
  */
 export default function RunProgress({ onDone }: { onDone?: () => void } = {}) {
   const { user = '', site = '', runId = '' } = useParams();
@@ -163,7 +160,6 @@ export default function RunProgress({ onDone }: { onDone?: () => void } = {}) {
         </div>
       ) : (
         <>
-          {/* The four steps: done ones ticked, the one going now ringed. */}
           <div className="mb-3 flex items-start">
             {STEPS.map((s, i) => {
               const k = ORDER.indexOf(s.state);
@@ -239,7 +235,6 @@ export default function RunProgress({ onDone }: { onDone?: () => void } = {}) {
         </>
       )}
       {run?.state === 'queued' ? (
-        // Only a run still in the queue can be called off.
         <BottomBar secondary={{ label: 'Cancel this run', onClick: () => void cancel(), loading: busy }} />
       ) : null}
     </div>

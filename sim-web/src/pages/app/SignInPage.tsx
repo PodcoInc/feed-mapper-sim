@@ -5,9 +5,8 @@ import type { AppUser } from '../../api/types';
 import { Badge, Button, Card, ErrorBanner, Spinner } from '../../components/ui';
 
 /**
- * The app's first screen: who is using it. Pick a user (a new one is made in the SIMULATOR panel
- * beside the app); Sign in has the app's backend (the sim-server) get their token. This tab then acts as them until Sign out;
- * to be two users at once, sign in as the other in another tab.
+ * The app's first screen: pick a user; Sign in has the app's backend (the sim-server) get their
+ * token. This tab acts as them until Sign out; two users at once need two tabs.
  */
 export default function SignInPage() {
   const nav = useNavigate();

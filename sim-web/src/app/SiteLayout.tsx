@@ -4,10 +4,7 @@ import { useDomain } from './useDomain';
 
 export type Site = ReturnType<typeof useDomain>;
 
-/**
- * A site in the app: one WebSocket for all its pages (map, install, runs, results, a tail), kept
- * open while you move between them, closed when you leave the site.
- */
+/** A site in the app: one WebSocket for all its pages, kept open while you move between them. */
 export function SiteLayout() {
   const { user = '', site = '' } = useParams();
   const d = useDomain(user, site);

@@ -10,14 +10,11 @@ import { failureName, sizeMismatchOf, sizeWords } from '../../app/explain';
 import { Badge, ErrorBanner, foundOf, RunRow, RunRowsHeader, Spinner, type RunTally } from '../../components/ui';
 import { useSim } from '../../context/SimContext';
 
-/** The totals shown as cards, in the verdict table's words and colours. */
 const CARDS: VerdictKind[] = ['wrong', 'missed', 'undecided', 'correct'];
 
 /**
- * The site's runs with the simulator's verdicts (the app's run list has none): the four SIM totals,
- * then one shared run row a run (RunRow, H4): what it found, the simulator's score after it, the
- * portal link; "Open as <user> ›" opens it in the app as the user who started it; a click shows why each tail
- * was or was not right.
+ * The site's runs with the simulator's verdicts (the app's run list has none): the SIM totals, then
+ * a shared RunRow per run; a click shows why each tail was or was not right.
  */
 export function SiteRuns({ site }: { site: Site }) {
   const { me } = useSim();
@@ -59,12 +56,11 @@ export function SiteRuns({ site }: { site: Site }) {
               <span className="rounded bg-violet-500 px-1 text-[9.5px] font-bold text-white">SIM</span>
               {VERDICT[k].label}
             </div>
-            {/* The simulator's score (rule 8): violet, red only for a wrong answer or a miss. */}
             <div className={['mt-1 text-2xl font-semibold', (totals[k] ?? 0) > 0 ? (SIM_WARN.includes(k) ? 'text-error-600 dark:text-error-400' : 'text-violet-700 dark:text-violet-300') : 'text-gray-800 dark:text-white/90'].join(' ')}>{totals[k] ?? 0}</div>
           </div>
         ))}
       </div>
-      {/* One row a run, the same row as the portal's and the app's run lists (H4, RunRow). */}
+      {/* One row a run, the same row as the portal's and the app's run lists. */}
       {list === null ? (
         <Spinner />
       ) : list.length === 0 ? (
@@ -76,7 +72,6 @@ export function SiteRuns({ site }: { site: Site }) {
             const user = v.user.name ?? v.user.id;
             const judged = v.counts && Object.values(v.counts).some((n) => n > 0);
             return (
-              // The run opened from the Overview's chart (?run=) is outlined and scrolled to.
               <div key={v.run_id} id={`run-${v.run_id}`} className={v.run_id === focus ? 'outline-2 -outline-offset-2 outline-brand-500' : ''}>
                 <RunRow
                   // Re-mounted when ?run= changes, so the run opened from the chart opens its why at once.
@@ -94,11 +89,9 @@ export function SiteRuns({ site }: { site: Site }) {
                     tally: tallies.get(v.run_id) ?? null,
                     tailCount: v.state === 'done' ? undefined : v.tail_device_ids.length,
                     failure: v.failure_reason ? failureName(v.failure_reason) : null, took: took(v.queued_at, v.finished_at),
-                    // Open: the run in the app, as the user who started it.
                     to: `${appBase(v.user.id, site.external_id)}/runs/${encodeURIComponent(v.run_id)}`,
                   }}
                   extra={
-                    // The simulator's own score (rule 8), what is wrong with the install, and the portal.
                     <span className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.target instanceof HTMLAnchorElement && e.stopPropagation()}>
                       {v.counts ? (
                         <CountsWithNotes counts={v.counts} domain={site.external_id} runId={v.run_id} />
@@ -123,7 +116,6 @@ export function SiteRuns({ site }: { site: Site }) {
                       )}
                     </span>
                   }
-                  // A click on the row opens why each tail was or was not right.
                   expand={judged ? <RunWhy domain={site.external_id} runId={v.run_id} /> : undefined}
                 />
               </div>
@@ -136,10 +128,7 @@ export function SiteRuns({ site }: { site: Site }) {
   );
 }
 
-/**
- * What each done run found for its tails (the row's bar and counts), read once a run from its
- * verdict: a few at a time, kept for the page's life.
- */
+/** What each done run found for its tails, read once a run from its verdict (kept for the page's life). */
 function useTallies(domain: string, list: VerdictSummary[] | null): Map<string, RunTally> {
   const [tallies, setTallies] = useState<Map<string, RunTally>>(new Map());
   const asked = useRef(new Set<string>());
@@ -172,10 +161,7 @@ function useTallies(domain: string, list: VerdictSummary[] | null): Map<string, 
   return tallies;
 }
 
-/**
- * A run's verdict counts; "Cannot judge" says why on hover, from the run's verdict (each such end's
- * note, e.g. "changed during the capture: …"), read the first time it is pointed at.
- */
+/** A run's verdict counts; "Cannot judge" says why on hover (the verdict is read the first time it is pointed at). */
 function CountsWithNotes({ counts, domain, runId }: { counts: Partial<Record<VerdictKind, number>>; domain: string; runId: string }) {
   const [why, setWhy] = useState<string | null>(null);
   const load = () => {
@@ -195,7 +181,6 @@ function CountsWithNotes({ counts, domain, runId }: { counts: Partial<Record<Ver
   );
 }
 
-/** What the run concluded for a tail, in words: the head it found, or why it found none. */
 function foundText(e: EndVerdict): string {
   const pairs = (p?: [number, number][]) => (p ?? []).map(([a, b]) => `${a}→${b}`).join(', ');
   if (e.outcome === 'matched') return `found ${e.matched_end?.name ?? '?'}${e.pairs && e.pairs.length > 1 ? ` (ch ${pairs(e.pairs)})` : ''}`;

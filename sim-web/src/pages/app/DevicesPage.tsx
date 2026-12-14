@@ -39,8 +39,6 @@ const keep: Record<Filter, (d: DeviceView) => boolean> = {
 };
 /** Names in natural order: CB-2 before CB-10. */
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
-/** Offline first, then a low battery, then the rest; by name within. */
-/** The dot on a device's icon. */
 const dotOf = (d: DeviceView): DeviceDot => (!d.online ? 'offline' : low(d) ? 'low' : 'online');
 const rank = (d: DeviceView) => (!d.online ? 0 : low(d) ? 1 : 2);
 
@@ -52,11 +50,9 @@ interface Chan {
   l?: string | null;
 }
 
-/** One device as the page shows it: its cable ends (each with its channels), whose tail, its watch. */
 interface Item {
   dev: DeviceView;
   ends: { id: string; name: string; phases?: number | null; chans: Chan[] }[];
-  /** The device's own name (or MAC). */
   name: string;
   /** What the row is known by: its cable ends' names. */
   label: string;
@@ -89,7 +85,6 @@ function itemsOf(state: DomainState, user: string, watches: ReturnType<typeof us
       name,
       label: ends.length ? ends.map((e) => e.name).join(' / ') : name,
       owner: dev.side === 'tail' && dev.user && dev.user.id !== user ? who(dev.user) : null,
-      // One cable end: its channels with their phases (L1…); else the device's.
       chans: ends.length === 1 ? ends[0].chans : chans,
       watch: dev.watched ? (w === 'paused' ? 'paused' : 'watching') : null,
     };
@@ -97,9 +92,8 @@ function itemsOf(state: DomainState, user: string, watches: ReturnType<typeof us
 }
 
 /**
- * A site's devices (the Devices page): search by name, MAC or cable end, quick filters, heads then
- * tails (the ones that need a look first). A tap opens the device's sheet: how it is now, its
- * details, its current, and watch on / off over the site's WebSocket (heads and your own tails).
+ * A site's devices: search, quick filters, heads then tails (the ones that need a look first). A tap
+ * opens the device's sheet; watch on / off goes over the site's WebSocket (heads and your own tails).
  */
 export default function DevicesPage() {
   const { user = '', site = '' } = useParams();
@@ -204,7 +198,7 @@ export default function DevicesPage() {
   );
 }
 
-/** Rule 5: ● Online / ● Offline (red: a device installed here that is off the network), and how long ago it was last seen. */
+/** ● Online / ● Offline (red: installed here but off the network), and when it was last seen. */
 function Online({ dev }: { dev: DeviceView }) {
   return (
     <span className="inline-flex h-[22px] items-center gap-1.5">
@@ -231,7 +225,6 @@ function Battery({ dev }: { dev: DeviceView }) {
   );
 }
 
-/** Currents per channel, each labelled in its channel's colour: "ch1 35.2 · ch2 35.1 A"; orange when one carries none. */
 function Amps({ chans, end }: { chans: Chan[]; end?: string }) {
   if (!chans.some((c) => c.a != null)) return null;
   const none = chans.some((c) => c.a != null && c.a < MIN_CURRENT);
@@ -257,7 +250,6 @@ function Amps({ chans, end }: { chans: Chan[]; end?: string }) {
   );
 }
 
-/** One device in the list: its cable end first (HEAD CB-1, the watch), the device under it, then online, battery, currents. */
 function Row({ x, user, picked, onOpen }: { x: Item; user: string; picked: boolean; onOpen: () => void }) {
   const { dev } = x;
   const several = x.ends.length > 1;
@@ -303,7 +295,6 @@ function Row({ x, user, picked, onOpen }: { x: Item; user: string; picked: boole
             <Battery dev={dev} />
             {dev.online && !several && <Amps chans={x.chans} />}
           </span>
-          {/* One device on several cable ends: each end on its own line with its channels. */}
           {dev.online && several && (
             <span className="mt-1 flex flex-col items-start gap-1">
               {x.ends.map((e) => (
@@ -317,11 +308,7 @@ function Row({ x, user, picked, onOpen }: { x: Item; user: string; picked: boole
   );
 }
 
-/**
- * A device's sheet: one line of how it is now (in its state's colours), its details, its current
- * per channel (each second while watched), and what can be done: watch on / off (heads and your
- * own tails, online), open its run while one pauses its watch, or the map.
- */
+/** A device's sheet: its state, details, current per channel (each second while watched) and watch on / off. */
 function DeviceSheet({
   x,
   base,
@@ -370,7 +357,6 @@ function DeviceSheet({
   const btn = 'flex h-12 items-center justify-center rounded-xl text-[15px] font-semibold';
   const primary = `${btn} flex-[1.4] bg-brand-600 text-white hover:bg-brand-700`;
   const secondary = `${btn} flex-1 cursor-pointer border-[1.5px] border-brand-500 bg-white text-brand-600 hover:bg-brand-50 dark:bg-gray-900 dark:text-brand-400`;
-  // One channel's current; with its cable end's name when the device carries more than one.
   const cell = (c: Chan & { endName: string | null }) => {
     const lo = c.a != null && c.a < MIN_CURRENT;
     return (

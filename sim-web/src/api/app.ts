@@ -185,7 +185,7 @@ export type Standing = 'waiting' | 'confirmed' | 'decided' | 'rejected' | 'outda
 /** Why a run left an end as it did, in more detail (the server's reason_detail). */
 export interface ReasonDetail {
   candidates?: Candidate[];
-  /** A no head tail (S-1): heads with its shape on every phase, off only on size; read with sizeMismatchOf. */
+  /** A no head tail: heads with its shape on every phase, off only on size; read with sizeMismatchOf. */
   size_mismatch?: unknown;
 }
 
@@ -194,7 +194,7 @@ export interface EndResult {
   outcome: 'matched' | 'no_match' | 'inconclusive';
   matched_end: EndInfo | null;
   reason: string | null;
-  /** ambiguous / channel_ambiguous: the candidates; no head (S-1): a head off only on size. */
+  /** ambiguous / channel_ambiguous: the candidates; no head: a head off only on size. */
   reason_detail: ReasonDetail | null;
   margin: number | null;
   standing: Standing | null;
@@ -202,7 +202,7 @@ export interface EndResult {
   channel_map: ChannelPair[] | null;
 }
 
-/** One recorded channel of a run (result.detail.channels): how much current it carried. */
+/** One recorded channel of a run (result.detail.channels). */
 export interface RunChannelReading {
   device_id: string;
   channel: number;
@@ -253,10 +253,7 @@ export interface Overlay {
   }[];
 }
 
-/**
- * The fields the app doc guarantees, and (optional) the run's thresholds, every compared pair and
- * every recorded channel, which the tail sheet reads to say why; devices are left out.
- */
+/** The app doc's fields plus optional thresholds, pairs and channels the tail sheet reads to say why. */
 export interface RunView extends RunSummary {
   result: { ends: EndResult[]; pairs?: RunPair[]; detail?: { channels?: RunChannelReading[] } | null } | null;
   thresholds?: { rms_ratio_max?: number; min_amps?: number; margin_min?: number; nrmse_max?: number } | null;
@@ -280,16 +277,15 @@ export interface ResultRow {
   reason: string | null;
   /** When inconclusive: the heads that run could not tell apart, best first. */
   candidates: EndInfo[];
-  /** No head (S-1): heads off only on size, as the newest run found; null otherwise. Read with sizeMismatchOf. */
+  /** No head: heads off only on size, as the newest run found; null otherwise. Read with sizeMismatchOf. */
   size_mismatch?: unknown;
   matched_end: EndInfo | null;
   channel_pairs: number[][] | null;
-  /** The same pairs as phases, [head L, tail L], in channel_pairs' order (cable-end-persist 2). */
+  /** The same pairs as phases, [head L, tail L], in channel_pairs' order. */
   phase_pairs?: number[][] | null;
   /** The pair's channel map in full: each channel pair's currents and scores, from its run. */
   channel_map: ChannelPair[] | null;
-  /** The run those numbers come from: the one a confirmed result was taken from, or that suggests it;
-   *  for an unsettled Cannot tell / Phases unclear / No head, the run that status came from. */
+  /** The run these numbers come from (the confirmed or suggesting run, or the run an unsettled status came from). */
   from_run_id: string | null;
   how: 'confirmed' | 'decided' | null;
   decided_by: UserRef | null;
@@ -436,7 +432,7 @@ export type ServerMessage =
   | { type: 'warnings'; warnings: Issue[] }
   | { type: 'watch_status'; device_id: string; state: WatchState; reason?: string; run_id?: string }
   | { type: 'live'; device_id: string; start: string; window_ms: number; channels: number[]; count: number; samples: number[][] }
-  /** A known cable end was removed (cable-end-persist step 2): the site is read again. */
+  /** A known cable end was removed: the site is read again. */
   | { type: 'cable_end'; change: 'removed'; config_version: number; cable_end: EndInfo & { removed_at?: string } };
 
 /** mapper-server's error, whole: code, message and the extra fields some codes carry. */
@@ -468,7 +464,6 @@ function query(q: Record<string, string | number | undefined>): string {
   return s ? `?${s}` : '';
 }
 
-/** The app API as one user. */
 export function appApi(user: string) {
   const base = `/app/u/${encodeURIComponent(user)}/api/v1`;
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -539,10 +534,7 @@ export function appApi(user: string) {
 
 export type AppApi = ReturnType<typeof appApi>;
 
-/**
- * A refused call in one plain sentence with what to do next (app/errorWords.ts); a refused start
- * says why device by device. The code and the server's own words are in appErrorDetails.
- */
+/** A refused call in one plain sentence with what to do next; the code and server words are in appErrorDetails. */
 export function appErrorText(e: unknown): string {
   if (!(e instanceof AppError)) return 'Something went wrong: try again.';
   const b = e.body;

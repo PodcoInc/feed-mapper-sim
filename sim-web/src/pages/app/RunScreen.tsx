@@ -6,9 +6,8 @@ import RunProgress from './RunProgress';
 import RunResultsPage from './RunResultsPage';
 
 /**
- * One run, from start to results, at one address: its progress while it goes, then, in the same
- * place, its results (no jump when it ends). A run that failed or was cancelled stays on the
- * progress side, which says so.
+ * One run at one address: its progress, then its results in the same place (no jump when it ends).
+ * A failed or cancelled run stays on the progress side.
  */
 export default function RunScreen() {
   const { site = '', runId = '' } = useParams();

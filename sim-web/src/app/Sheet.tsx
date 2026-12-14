@@ -3,9 +3,8 @@ import { ScrollBody } from './ScrollBody';
 import { GRIP_CLASS, useEscape } from './SheetDock';
 
 /**
- * A sheet over the page's bottom (no dim backdrop: the page stays as it is behind it), with a grip,
- * its title, × to close, and a body that scrolls. `full`: nearly the screen's height (a form, a list
- * of devices). A page bar inside it (`app-bar`, fixed at the bottom) sits on the sheet's bottom.
+ * A sheet over the page's bottom (no dim backdrop). `full`: nearly the screen's height. A page bar
+ * inside it (`app-bar`, fixed at the bottom) sits on the sheet's bottom.
  */
 export function Sheet({ title, extra, onClose, full, children }: { title: ReactNode; extra?: ReactNode; onClose: () => void; full?: boolean; children: ReactNode }) {
   useEscape(onClose);

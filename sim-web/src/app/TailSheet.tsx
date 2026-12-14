@@ -23,13 +23,11 @@ import { dayTime, shortWhen } from '../components/ui/rules';
 const NO_READING = ['no_current', 'clipped', 'capture_missing'];
 
 /**
- * One tail in a bottom sheet over the site's map: what stands for it (or what the run `runId`
- * found), why, each phase's currents, what to do next, and the buttons to settle it (TailCard's).
- * Only what the engine knows: no agreement percentages, "most likely" only for one head nobody else
- * has, and no "closest head" for a tail with none. `onChanged`: after it was settled here.
- * `record`: opened from the run's own page, a run is a record: only what that run found (its
- * headline, ① ② ③, waves), no standing (replaced, newer run, agrees, confirmed later, gone); the
- * settle form only for the owner's answers still waiting. From the map (no `record`): what stands.
+ * One tail in a bottom sheet over the site's map: what stands for it (or what run `runId` found),
+ * why, each phase's currents, what to do next, and TailCard's buttons to settle it. Only what the
+ * engine knows: no agreement percentages.
+ * `record`: opened from the run's own page, a run is a record: only what that run found, no
+ * standing; the settle form only for the owner's answers still waiting.
  */
 export function TailSheet({
   site,
@@ -57,7 +55,6 @@ export function TailSheet({
   const [, setParams] = useSearchParams();
   const [busy, setBusy] = useState<string | null>(null);
   const { run: live, blocked, state: siteState } = useSite();
-  // Its cable end with a device on it now: its device and ▶ Watch in the header, its watch atop the body.
   const watchEnd = siteState?.cable_ends.find((c) => c.id === tailId) ?? null;
   // Any run of the site finishing may take this one over: read again.
   const liveDone = live && ['done', 'failed', 'cancelled'].includes(live.run.state) ? live.run.id : null;
@@ -95,24 +92,21 @@ export function TailSheet({
   };
 
   const runEnd = run?.result?.ends.find((e) => e.cable_end.id === tailId);
-  // Replaced, but this run's suggestion still stands on the server (P2): settled as a waiting one
-  // (Replace back when its head is confirmed elsewhere, Confirm when it is free), with the tag.
+  // Replaced, but this run's suggestion still stands on the server: settled as a waiting one, with the tag.
   const later = !record && !!runEnd && runEnd.standing === 'replaced' && replacedLive(d) && d!.run_id === run?.id;
   const end = later ? { ...runEnd!, standing: 'waiting' as const } : runEnd;
   // Only the tail's owner settles, and only their own run's answer (the server's not_run_owner): a run
-  // of someone else (the tail moved to another owner since, QA-50 T-08) is read only, its waves shown.
+  // of someone else (the tail moved to another owner since) is read only.
   const owner = d?.cable_end.user ?? null;
   const othersRun = !!end && end.standing === 'waiting' && !!run && owner?.id !== run.user.id;
   const settle = !!end && end.standing === 'waiting' && run!.user.id === user && !othersRun;
   const [picked, setPicked] = useState<string | null>(null);
-  // A run's match against a confirmed result: drawn first (head with both tails), then two choices.
   const conflictPicture = !!d && !!run && end?.outcome === 'matched' && !!end.matched_end && (settle ? waitingInConflict(end.standing, d) : !record && d.status === 'conflict' && d.run_id === run.id);
   // Site mode, a settled result standing and the owner's newer run waiting with another answer: the sheet
-  // says what stands (as the card), the newer run's answer under its headline (full-3 #3, T-05).
+  // says what stands, the newer run's answer under its headline.
   const standsNow = !record && !runId && !!d?.how && !!d.confirmed && d.confirmed.from_run_id !== run?.id;
   const view = d ? sheetView(site, d, run, end, cableEnds, user, !!runId || (settle && !standsNow), picked, settle, record) : null;
-  // The run's answer is what already stands (no head against a confirmed Not connected, or the same
-  // head on the same wires against a confirmed match; DEMO-50 DB-26): nothing to settle, its why folded.
+  // The run's answer is what already stands: nothing to settle, its why folded.
   const stands = d?.confirmed && d.confirmed.from_run_id !== run?.id ? d.confirmed : null;
   const agrees =
     !record &&
@@ -128,7 +122,6 @@ export function TailSheet({
     agrees && stands
       ? agreesWords({ found: stands.outcome === 'matched' ? (stands.matched_end?.name ?? null) : null, by: who(stands.user), at: dayTime(stands.decided_at), how: stands.how })
       : null;
-  // The skeleton's words (D): the headline, Next for this reader (null: nothing for them to do, no box), the lead, the footer.
   const x = view ? explainSheet(view.c) : null;
   const actor = view?.c.k === 'not_right' ? d?.cable_end.user : (run?.user ?? d?.cable_end.user);
   const headline = !view
@@ -138,12 +131,11 @@ export function TailSheet({
         ? `${d!.cable_end.name} is on ${stands.matched_end?.name ?? ''}`
         : `${d!.cable_end.name} is not connected to any head`
       : x!.title;
-  // Not the owner's run: no Next for anyone; the sheet only shows what the run found.
-  // A run's record: Next only for the owner's answer still waiting (what they settle here).
+  // Not the owner's run: no Next for anyone. A run's record: Next only for the owner's answer still waiting.
   const nextText = !view || view.gone || othersRun || (record && !settle) ? null : agrees ? null : sheetNextFor(view.c, actor ? who(actor) : null, !!actor && actor.id === user, d!.cable_end.installed === false || !d!.cable_end.device_id ? d!.cable_end.name : null);
   const lead = !view || agrees ? null : [x!.sub, x!.why].filter(Boolean).join(' ') || null;
   const foot: ReactNode =
-    // (Site mode: when the line under the header says who settled it, the footer does not repeat it; full-4 #3.)
+    // Site mode: when the line under the header says who settled it, the footer does not repeat it.
     agrees && stands && !(!record && d && byLine(d)) ? (
       <p>
         {stands.how === 'decided' ? 'Decided' : 'Confirmed'} by <b>{who(stands.user)}</b> · {dayTime(stands.decided_at)}{' '}
@@ -154,7 +146,6 @@ export function TailSheet({
         )}
       </p>
     ) : x?.foot && !(!record && d && byLine(d)) ? (
-      // (Site mode: the line under the header already says who settled it, how and when.)
       <p>
         {x.foot}
         {x.note && <span className="block text-gray-500 dark:text-gray-400">“{x.note}”</span>}
@@ -163,11 +154,10 @@ export function TailSheet({
 
   return (
     <div className={SHEET_BOX}>
-      {/* Fixed at the top, as every sheet: the grip, the tail and its state, the run (link), ×. */}
       <div className="shrink-0 border-b border-gray-100 px-4 pt-2 pb-2 dark:border-gray-800">
         <div className={GRIP_CLASS} aria-hidden />
         <div className="flex items-center gap-2">
-          {/* The name whole: a long chip (S-1's words) wraps instead. */}
+          {/* The name whole: a long chip wraps instead. */}
           <b className="shrink-0 text-lg text-gray-900 dark:text-white">{d?.cable_end.name ?? end?.cable_end.name ?? ''}</b>
           {view &&
             (view.gone ? (
@@ -180,7 +170,7 @@ export function TailSheet({
                 className="min-w-0 !whitespace-normal"
               />
             ) : view.c.k === 'not_right' ? (
-              // Marked Not right: the card's chip (✕ Not right), not a bare No head (full-3 #4).
+              // Not a bare No head.
               <GoneChip k="not_right" />
             ) : view.found ? (
               // A run's record: what it found, not what stands now.
@@ -188,7 +178,7 @@ export function TailSheet({
             ) : (
               <StatusChip
                 status={view.status}
-                // Site mode: a person's choice says so ("Matched · decided", "Not connected · decided"; A2).
+                // Site mode: a person's choice says so ("Matched · decided").
                 detail={view.detail ?? (!record && d?.how === 'decided' && (view.status === 'matched' || view.status === 'not_connected') ? 'decided' : reasonDetail(view.reason, view.heads))}
                 className={view.detail ? 'min-w-0 !whitespace-normal' : undefined}
               />
@@ -199,10 +189,8 @@ export function TailSheet({
             ×
           </button>
         </div>
-        {/* Whose it is and its device now, ▶ Watch at its end; then the run the evidence below is from (my-tails §5). */}
         {/* Site mode only: a run's record says what the run found, not the device on it now. */}
         {d && !record && <EndHeadLine side="tail" end={watchEnd} owner={d.cable_end.user ?? null} />}
-        {/* Site mode: who settled what stands and how they know (decided-mark A2), or whose result replaced it. */}
         {d && !record && byLine(d) && <p className="mt-1 rounded-lg bg-success-50 px-2 py-1 text-[12.5px] font-semibold text-success-800 dark:bg-success-500/10 dark:text-success-300">{byLine(d)}</p>}
         {/* What stands came from an earlier run: its link (the newer one is in the ↻ line), else the run shown. */}
         {standsNow && d?.confirmed?.from_run_id ? (
@@ -227,7 +215,7 @@ export function TailSheet({
         {!d && !error && <Spinner />}
         {d && view && (
           <div className="space-y-2.5 pt-1.5 text-sm">
-            {/* One skeleton for every status (D): its watch (now) → headline → Next for this reader (only when they have something to do) → ① ② ③ → footer. */}
+            {/* One skeleton for every status: watch → headline → Next → ① ② ③ → footer. */}
             {watchEnd && !record && <EndWatch end={watchEnd} owner={d.cable_end.user ?? null} />}
             {later && d.replaced_by && (
               <p className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
@@ -281,7 +269,6 @@ export function TailSheet({
                 {view.table}
               </>
             )}
-            {/* Footer: who settled it and when, notes, no device, then the owner's buttons. */}
             {(foot || view.notes.length > 0 || view.history.length > 0 || (!record && d.cable_end.installed === false)) && (
               <div className="space-y-1 border-t border-gray-100 pt-2 text-[12.5px] text-gray-700 dark:border-gray-800 dark:text-gray-200">
                 {foot}
@@ -295,7 +282,7 @@ export function TailSheet({
                     {n}
                   </p>
                 ))}
-                {/* Its device was taken off: one grey line; when it needs measuring, how (no button: + Install is on the site page). */}
+                {/* No button: + Install is on the site page. */}
                 {!record && d.cable_end.installed === false && (
                   <p className="text-[12.5px] text-gray-500 dark:text-gray-400">
                     {noDeviceLine(d.cable_end.name, d.cable_end.device_left_at ? dayTime(d.cable_end.device_left_at) : null, view.c.k === 'not_tested')}
@@ -310,8 +297,7 @@ export function TailSheet({
             )}
           </div>
         )}
-        {/* Next in the host's list: the one action left when there is nothing to settle (solid, whole
-            row); under the settle buttons, the second one (outline). */}
+        {/* Solid when nothing is left to settle; outline under the settle buttons. */}
         {onNext && (
           <button
             type="button"
@@ -376,16 +362,16 @@ type View = {
   notes: string[];
   /** Neutral history lines (grey): e.g. removed in the partner system, then added again. */
   history: string[];
-  /** Why the run could not tell, and how many heads it could not tell apart: the chip's words (P3). */
+  /** Why the run could not tell, and how many heads it could not tell apart: the chip's words. */
   reason: string | null;
   heads: number;
-  /** The chip's words when they come from the case itself (S-1: a head failed on size only). */
+  /** The chip's words when they come from the case itself (a head failed on size only). */
   detail?: string;
-  /** A run's record: the head it found (its chip says "✓ Found H-22", not a standing). */
+  /** A run's record: the head it found, not a standing. */
   found?: string;
 };
 
-/** A run's record: "✓ Found H-22", the run page's words, in the matched colours (not a standing). */
+/** A run's record: "✓ Found H-22", the run page's words. */
 function FoundChip({ head }: { head: string }) {
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${STATUS.matched.chip}`}>
@@ -417,14 +403,12 @@ function sheetView(
   const ce = (id?: string | null) => cableEnds.find((c) => c.id === id);
   const runEnds = run?.result?.ends ?? [];
   const notes: string[] = [];
-  // The run's time, short (month-day hour:minute): the sheet's header is one line on a phone.
   const runAt = run && end ? dayTime(run.finished_at ?? run.queued_at) : null;
   const settledFromRun = end?.standing === 'confirmed' || end?.standing === 'decided';
   // A run's record: always the run's own answer, whatever stands now; never a gone label.
   const useRun = !!end && (record || (fromRun && !settledFromRun));
   const gone = useRun && !record ? goneKey(end.standing) : null;
 
-  // Each phase: head A, tail A, ✓ / ✕ and why, from the run's pairing.
   const phases = (map: ChannelPair[] | null | undefined, sameRun: boolean): ReactNode => {
     const rows = (map ?? []).filter((p) => typeof p.r === 'number' && typeof p.rms_head === 'number');
     if (!rows.length) return null;
@@ -452,7 +436,6 @@ function sheetView(
                 <tr key={`${p.head.channel}-${p.tail.channel}`} className="border-t border-gray-100 dark:border-gray-800">
                   <td className="py-1">
                     <span className="mr-1 inline-block size-2 rounded-full" style={{ background: chColor(p.head.channel) }} />
-                    {/* With the phases when the server gives them (L1 ch1 → L1 ch2), on an end of more than one. */}
                     {pairLabel([p.head.channel, p.tail.channel], phasePairAt(d.channel_pairs, d.phase_pairs, [p.head.channel, p.tail.channel]), d.cable_end.phases)}
                   </td>
                   <td className="py-1 text-right tabular-nums">{amps(p.rms_head)}</td>
@@ -469,7 +452,6 @@ function sheetView(
       </div>
     );
   };
-  // One end's phases as the run read them: current, or why there is none.
   const endReadings = (e: CableEnd | undefined) =>
     (e?.channels ?? []).map((c) => ({ ch: c.channel, r: e ? read(e.device_id, c.channel) : undefined }));
   const readingCell = (r: RunChannelReading | undefined) =>
@@ -535,7 +517,6 @@ function sheetView(
     );
   };
 
-  // A run that could not tell (from the run when it is the run's, else the row's names).
   const unclear = (reason: string | null): { c: SheetCase; status: Status; table: ReactNode } => {
     const cands = useRun || end?.outcome === 'inconclusive' ? (end?.reason_detail?.candidates ?? []) : [];
     const names = cands.length ? cands.map((c) => c.cable_end.name) : d.candidates.map((c) => c.name);
@@ -550,7 +531,7 @@ function sheetView(
       return {
         c: { k: 'phases_unclear', heads: names, takenBy: taken?.matched_end?.name ?? null, cause },
         status: 'phases_unclear',
-        // ① from the run's own pairing of the two (after the devices are off, the ends have no channels to list).
+        // ① from the run's own pairing (after the devices are off, the ends have no channels to list).
         table: only
           ? run && cands.length === 1
             ? <WhyPhases site={site} run={run} tailId={d.cable_end.id} cand={cands[0]} first={pair ? <PhaseBars run={run} map={pair.channel_map} /> : sideBySide(ce(only.id))} waves={!settling} />
@@ -562,7 +543,7 @@ function sheetView(
     }
     if (reason && NO_READING.includes(reason)) {
       const t = ce(d.cable_end.id);
-      // No usable reading: still Cannot tell, with why and the step; no recording at all: Not tested (P3).
+      // No usable reading: still Cannot tell; no recording at all: Not tested.
       return {
         c: { k: 'no_reading', reason, device: t?.device_id ?? null, minAmps: null, tail },
         status: reason === 'capture_missing' ? 'not_tested' : 'cannot_tell',
@@ -603,9 +584,9 @@ function sheetView(
           .filter(({ r }) => r && (!r.active || r.clipped))
           .map(({ c, r }) => ({ name: h.name, channel: c.channel, why: readingWhy(r) })),
       );
-    // By the cable's phases: after its devices were taken off, the ends have no channels (QA-50).
+    // By the cable's phases: after its devices were taken off, the ends have no channels.
     const sameCount = !run || hasSameCount({ side: 'tail', phases: k }, runEnds.map((x) => x.cable_end));
-    // S-1: a head with the tail's shape on every phase failed on size only: named, with the CT to check.
+    // A head with the tail's shape on every phase failed on size only: named, with the CT to check.
     const sm = sizeMismatchOf(end?.outcome === 'no_match' ? end.reason_detail?.size_mismatch : d.size_mismatch);
     const size = sm ? sizeWords(tail, k || 1, sm, { score: false }) : null;
     const listNode =
@@ -633,9 +614,8 @@ function sheetView(
           )}
         </div>
       ) : null;
-    // The run's closest head by its own score (as the portal names it): ① its currents beside this
-    // tail's, ② its waveforms on this tail's, ③ every head and why it does not fit (D). None compared: the tail's own.
-    // S-1: the head off on size only is the one shown (its currents say why), with the same ① ② ③.
+    // The run's closest head by its own score (as the portal names it); a head off on size only wins.
+    // None compared: the tail's own readings.
     const ours = (run?.result?.pairs ?? []).filter((p) => p.tail.id === d.cable_end.id);
     const closest = (size && sm ? ours.find((p) => p.head.name === sm.heads[0].name) : undefined) ?? [...ours].sort((a, b) => b.score - a.score)[0];
     const table: ReactNode =
@@ -663,7 +643,7 @@ function sheetView(
       : { c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases }, status: 'no_head', table };
   };
 
-  // ① and ② of a head on this tail (a conflict: ③ is no help, both answers fit), from the run when it is this answer's.
+  // ① and ② only (a conflict: ③ is no help, both answers fit).
   const twoBlocks = (headId: string | undefined, map: ChannelPair[] | null | undefined, sameRun: boolean): ReactNode =>
     run && sameRun && headId && map?.length ? (
       <div className="space-y-3">
@@ -689,7 +669,7 @@ function sheetView(
         : {
             c: { k: 'to_confirm', tail, head },
             status: 'to_confirm',
-            // A run's record: what it found (the owner's waiting one stays To confirm, to settle here).
+            // The owner's waiting one stays To confirm, to settle here.
             ...(record && !settling ? { found: head } : {}),
             table:
               end.matched_end && end.channel_map?.length ? (
@@ -701,7 +681,6 @@ function sheetView(
     } else if (end.outcome === 'no_match') v = noHead();
     else v = unclear(end.reason);
   } else if (record) {
-    // A run's record without this tail: the run did not record it.
     v = { c: { k: 'not_tested', notRecorded: true, tail }, status: 'not_tested', table: null };
   } else {
     const sameRun = (rid: string | null | undefined) => !!run && rid === run.id;
@@ -710,7 +689,6 @@ function sheetView(
         v = {
           c: { k: 'matched', tail, head: d.matched_end?.name ?? '', how: d.how ?? 'confirmed', by: who(d.decided_by), at: shortWhen(d.decided_at), note: d.confirmed?.note },
           status: 'matched',
-          // The same ① ② ③ as To confirm (D), from the run it was settled from.
           table:
             run && sameRun(d.confirmed?.from_run_id) && d.matched_end && (d.confirmed?.channel_map ?? d.channel_map)?.length ? (
               <WhyMatch site={site} run={run} tailId={d.cable_end.id} headId={d.matched_end.id} map={(d.confirmed?.channel_map ?? d.channel_map)!} cableEnds={cableEnds} />
@@ -721,13 +699,12 @@ function sheetView(
         for (const x of d.disagreements) notes.push(`A newer run (${who(x.run.user)}, ${shortWhen(x.run.finished_at)}) suggests ${x.suggests.name}.`);
         break;
       case 'no_match':
-        // Settled not connected: the closest head and why none fits, as No head (D).
         if (d.how) v = { c: { k: 'not_connected', tail, by: who(d.decided_by), at: shortWhen(d.decided_at), note: d.confirmed?.note }, status: 'not_connected', table: run ? noHead().table : null };
         else if (d.rejected)
           v = {
             c: { k: 'not_right', tail, head: end?.matched_end?.name ?? null, by: whoTo(d.cable_end.user, viewer) },
             status: 'no_head',
-            // What the run found, marked Not right (D): ① ②, no ③ (the answer was turned down).
+            // No ③: the answer was turned down.
             table: end?.outcome === 'matched' ? twoBlocks(end.matched_end?.id, end.channel_map, true) : null,
           };
         else v = noHead();
@@ -762,7 +739,6 @@ function sheetView(
   if (record) return { ...v, gone: null, runAt, notes, history: [], reason: v.status === 'cannot_tell' || v.status === 'not_tested' ? (end?.reason ?? null) : null, heads: end?.reason_detail?.candidates?.length ?? 0 };
   if (d.config_changed) notes.push('The device or its CTs changed since this result: it may be out of date. Run mapping again to check.');
   const history: string[] = [];
-  // Removed by the partner, then added again (not tested since): history, not a problem.
   if (d.replaced_by && !useRun && v.status === 'not_tested' && partnerRemoval(d.replaced_by.note))
     history.push(removedEarlier(shortWhen(d.replaced_by.at), partnerRemoval(d.replaced_by.note)!.note));
   else if (d.replaced_by && !useRun)

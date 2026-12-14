@@ -16,7 +16,6 @@ export function time(t: string): string {
   return `${d.toLocaleTimeString([], { hour12: false })}.${String(d.getMilliseconds()).padStart(3, '0')}`;
 }
 
-/** The message without its envelope, in one line. */
 export function summary(e: TraceEntry): string {
   if (e.kind === 'device' && e.state) return `${e.state.state} · ${e.state.phase}${e.state.watched ? ' · watched' : ''}`;
   if (e.kind === 'upload_chunk') return `seq ${e.seq_no} · ${e.bytes} bytes`;
@@ -37,7 +36,6 @@ export function arrow(e: TraceEntry): string {
   return '•';
 }
 
-/** Whether it went wrong: worth seeing among many. */
 export function isProblem(e: TraceEntry): boolean {
   if (e.kind === 'error' || e.kind === 'upload_retry' || e.kind === 'capture_failed' || e.kind === 'capture_abort') return true;
   if (e.kind === 'closed' || e.kind === 'refused' || e.kind === 'ws_refused' || e.kind === 'fault' || e.kind === 'upload_timeout') return true;
@@ -45,11 +43,7 @@ export function isProblem(e: TraceEntry): boolean {
   return (e.status ?? 0) >= 400;
 }
 
-/**
- * The message log at the bottom of every page: what each device and (later) each app user sent and
- * received, newest at the bottom. A row opens to its whole message.
- */
-/** inset: where it starts on the left, so a sidebar does not cover it (e.g. lg:left-60). */
+/** The message log at the bottom of every page, newest at the bottom. `inset`: left offset so a sidebar does not cover it. */
 export function TraceDrawer({ inset = '' }: { inset?: string }) {
   const { entries, traceConnected, drawer, setDrawer, devices } = useSim();
   const [showNoisy, setShowNoisy] = useState(false);

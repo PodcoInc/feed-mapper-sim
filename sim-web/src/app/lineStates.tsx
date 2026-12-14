@@ -8,13 +8,9 @@ import { STATUS, StatusChip, type Status } from './StatusChip';
 
 /**
  * How a line between a head and a tail stands now, the same on every page of the app (and as the
- * portal's run graph says it). The line keeps its channel's colour (phases unclear: orange, the
- * channels' pairing is not known); the state is in:
- * - a round badge in its middle, in the state's colour: green in force, blue to confirm, red
- *   conflict, orange cannot tell / phases unclear, filled with a white mark; once it no longer counts
- *   (a newer run, replaced later, cleared, not right), white with a grey ring and a grey mark;
- * - its shape: solid for one head found, dashed for heads it could not tell apart, none for no head
- *   (grey states keep the run's shape).
+ * portal's run graph says it). The line keeps its channel's colour (phases unclear: orange); the
+ * state is in a round badge in its middle (grey once it no longer counts) and in its shape: solid
+ * for one head, dashed for heads it could not tell apart, none for no head.
  */
 export type LineKey = 'matched' | 'to_confirm' | 'conflict' | 'cannot_tell' | 'phases_unclear' | 'newer_run' | 'replaced' | 'cleared' | 'not_right' | 'no_head';
 export type LineShape = 'solid' | 'dashed' | 'none';
@@ -55,13 +51,12 @@ export const LINE_STATES: LineState[] = [
 
 export const LINE: Record<LineKey, LineState> = Object.fromEntries(LINE_STATES.map((s) => [s.key, s])) as never;
 
-/** The line of a run's answer for a tail, as it stands now: `key` null when it has none to show. */
 /** A line as drawn: its state, its shape, and whether the run's answer was phases unclear (orange, live or not). */
 export type LineLook = { key: LineKey | null; shape: LineShape; phases?: boolean };
 
+/** The line of a run's answer for a tail, as it stands now: `key` null when it has none to show. */
 export function lineOfEnd(e: EndResult, detail?: ResultDetail | null): LineLook {
   const settled = e.standing === 'confirmed' || e.standing === 'decided';
-  // Settled: as it was settled (a head, or not connected); otherwise as the run left it.
   const head = settled ? (detail?.confirmed ? !!detail.confirmed.matched_end : e.outcome === 'matched') : e.outcome === 'matched';
   const shape: LineShape = head ? 'solid' : !settled && e.outcome === 'inconclusive' ? 'dashed' : 'none';
   if (shape === 'none') return { key: null, shape };
@@ -103,7 +98,7 @@ export function lineOfRow(status: Status): { key: LineKey | null; shape: LineSha
 /** A Results row's grey key: marked not right, replaced or cleared (nothing of its own stands). */
 export function goneKeyOfRow(r: ResultRow): LineKey | null {
   if (r.rejected && r.status === 'no_match' && !r.how) return 'not_right';
-  // Replaced, but its suggestion still stands (conflict or suggested): drawn by that status (P2).
+  // Replaced, but its suggestion still stands (conflict or suggested): drawn by that status.
   if (r.replaced && !replacedLive(r)) return r.cleared ? 'cleared' : 'replaced';
   return null;
 }
@@ -111,18 +106,12 @@ export function goneKeyOfRow(r: ResultRow): LineKey | null {
 /** A short line's colour: its (first) channel's, or neutral grey without one or without a head. */
 export const wireColor = (ch?: number | null) => (ch ? chColor(ch) : GREY);
 
-/**
- * A line's stroke, from the run's answer: its channel's colour, except phases unclear, orange (which
- * channel goes where is not known), live or not: `phases` says the run's answer was phases unclear.
- */
+/** A line's stroke: its channel's colour, except phases unclear (`phases`), orange, live or not. */
 export const strokeOf = (k: LineKey | null | undefined, ch?: number | null, phases = false) =>
   k === 'phases_unclear' || phases ? LINE.phases_unclear.color : wireColor(ch);
 export const lineDash = (shape: LineShape, scale = 1) => (shape === 'dashed' ? `${6 * scale} ${4 * scale}` : undefined);
 
-/**
- * Each state's mark, an SVG stroke icon on a 24 box centred at (12, 12): the same family as the
- * status chips' icons, readable at r 7. The portal's lineLook.tsx draws the same paths.
- */
+/** Each state's mark, an SVG stroke on a 24 box. The portal's lineLook.tsx draws the same paths. */
 const MARK: Record<LineKey, string> = {
   matched: 'M7 12.5l3.2 3.2L17 9',
   to_confirm: 'M9.3 9.4a2.8 2.8 0 1 1 3.9 2.6c-.8.4-1.2.9-1.2 1.7v.4M12 16.8v.1',
@@ -137,10 +126,8 @@ const MARK: Record<LineKey, string> = {
 };
 
 /**
- * The round badge in a line's middle, inside an svg: centred on (cx, cy); hovered, "<label>: <meaning>".
- * In its 24 box (scaled to r / 11), as the portal draws it: live, r 11 filled in the state's colour
- * with a white mark; no longer counts, a step bigger (r + 1) on the graph, r 10.3 white with a 1.5
- * grey ring and a gray-700 mark (dark: gray-900 with a gray-200 mark).
+ * The round badge in a line's middle, inside an svg, centred on (cx, cy), as the portal draws it:
+ * live, filled in the state's colour; no longer counts, a step bigger (r + 1), white with a grey ring.
  */
 export function LineBadge({ k, cx, cy, r = 10, person = false }: { k: LineKey; cx: number; cy: number; r?: number; person?: boolean }) {
   const s = LINE[k];
@@ -212,10 +199,7 @@ export function LineChip({ k, className = '', detail }: { k: LineKey; className?
   return s.status ? <StatusChip status={s.status} detail={detail} title={s.meaning} className={className} /> : <GoneChip k={k} className={className} />;
 }
 
-/**
- * The short line between a head and a tail in a line of text: in its (first) channel's colour, in
- * the state's shape, with its badge in the middle; dotted grey for no head.
- */
+/** The short line between a head and a tail in a line of text; dotted grey for no head. */
 export function StateWire({ k, shape, ch, phases = false, className = 'w-5' }: { k: LineKey | null; shape: LineShape; ch?: number | null; phases?: boolean; className?: string }) {
   const line = (
     <span
@@ -269,10 +253,7 @@ function ShapeSample({ kind }: { kind: 'solid' | 'dashed' | 'orange' | 'dotted' 
   );
 }
 
-/**
- * The legend: the lines' shapes once (their colour is the channel's), then the badge on the line, a
- * row a state in two groups (still counts; does not count any more), and no head under it.
- */
+/** The legend: the lines' shapes, then a row per state in two groups (still counts; does not count any more). */
 export function LineLegend({ by = 'channel' }: { by?: 'wire' | 'channel' } = {}) {
   const shapes: { kind: 'solid' | 'dashed' | 'orange' | 'dotted'; text: string }[] = [
     { kind: 'solid', text: by === 'wire' ? LEGEND_WORDS.solidWire : LEGEND_WORDS.solid },
@@ -295,7 +276,7 @@ export function LineLegend({ by = 'channel' }: { by?: 'wire' | 'channel' } = {})
         <td className="py-1.5 pr-1.5 text-gray-700 dark:text-gray-200">{s.meaning}</td>
         <td className="py-1.5 text-gray-600 dark:text-gray-300">{s.todo}</td>
       </tr>,
-      // Under Matched: the same, chosen by a person (decided), its badge with the person mark (A2).
+      // Under Matched: the same, chosen by a person (decided), its badge with the person mark.
       ...(s.key === 'matched'
         ? [
             <tr key="matched-person" className="border-t border-gray-100 align-top dark:border-gray-700">
@@ -361,7 +342,6 @@ export function LineLegend({ by = 'channel' }: { by?: 'wire' | 'channel' } = {})
         </tbody>
       </table>
       <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">{LEGEND_WORDS.noHead}</p>
-      {/* A card whose end has no device now (taken off): its icon. */}
       <p className="mt-2 flex items-center gap-2 text-[11px] text-gray-700 dark:text-gray-200">
         <NoDeviceIcon title={noDeviceTip(true)} />
         {NO_DEVICE_LEGEND}
@@ -374,7 +354,6 @@ export function LineLegend({ by = 'channel' }: { by?: 'wire' | 'channel' } = {})
 export function LegendLink({ className = '', by = 'channel' }: { className?: string; by?: 'wire' | 'channel' }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  // A tap outside the sheet closes it.
   useEffect(() => {
     if (!open) return;
     const away = (ev: PointerEvent) => {

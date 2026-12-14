@@ -4,9 +4,8 @@ import { deviceLabel } from './names';
 /**
  * Whether this user's test can start now, worked out as the server checks it when the run is sent
  * (mapper-server src/domain/readiness.rs): the run records every head of the site and this user's
- * tails, so it cannot start with no head, with no tail of this user, or with one of those devices
- * offline. Another user's tail being offline does not matter. Warnings (battery low, no current…)
- * do not stop it. Watching a device does not stop it either: the watch pauses during the run.
+ * tails, so one of those devices offline stops it; another user's tail offline does not. Warnings
+ * and watches do not stop it (the watch pauses during the run).
  */
 export interface StartCheck {
   /** Why the test cannot start, in plain sentences; empty: it can start. */

@@ -2,7 +2,6 @@ import { createContext, useCallback, useContext, useRef, useState, type ReactNod
 import { Button } from '.';
 import { Modal } from './Modal';
 
-/** What to ask: a title, what happens, and the button that does it. */
 export interface ConfirmAsk {
   title: string;
   message?: ReactNode;
@@ -18,10 +17,7 @@ type Ask = (a: ConfirmAsk) => Promise<boolean>;
 
 const Ctx = createContext<Ask>(() => Promise.resolve(false));
 
-/**
- * The page's own confirmation dialog, in place of the browser's: `await confirm({title, …})` is true
- * when confirmed, false when cancelled (Cancel, Escape, a click outside).
- */
+/** In place of the browser's confirm: `await confirm({title, …})` is false on Cancel, Escape or a click outside. */
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [ask, setAsk] = useState<ConfirmAsk | null>(null);
   const done = useRef<(ok: boolean) => void>(() => undefined);

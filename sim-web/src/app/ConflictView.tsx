@@ -12,10 +12,8 @@ import { shortWhen } from '../components/ui/rules';
 export type ConflictChoice = 'replace' | 'reject';
 
 /**
- * A run's match that clashes with a confirmed result (design: Conflict), as a picture first: the
- * head with both tails, the confirmed one (✓) and this run's (!). Then one line, each tail's
- * current against the head at its own run, this run's overlay, and two choices that say what they
- * do. `card(choice, cancel)`: the settle card for the choice made (notes, Replace / Not right).
+ * A run's match that clashes with a confirmed result, as a picture first (the head with both tails),
+ * then the evidence and two choices. `card(choice, cancel)`: the settle card for the choice made.
  */
 export function ConflictView({
   site,
@@ -92,11 +90,7 @@ export function ConflictView({
   );
 }
 
-/**
- * One head, two tails: the confirmed one above (✓), this run's below (!). Lines in their channels'
- * colours, one strand per channel pair (the badges carry the state). The confirmed result's pairs
- * when its run was read; else one strand per head channel of this run's.
- */
+/** One head, two tails: the confirmed one above (✓), this run's below (!); one strand per channel pair. */
 function Picture({
   head,
   confirmed,
@@ -112,14 +106,11 @@ function Picture({
   minePairs: number[][];
   confirmedPairs: number[][] | null;
 }) {
-  // The head in the middle of the left; the confirmed tail above on the right, this run's below.
   const H = 124;
   const y1 = 28;
   const y2 = 84;
   const hy = (y1 + y2) / 2;
-  // Strands: each head wire (L1…) in order at the head, each to its tail wire's place at the tail.
-  // Its channels not known (the run not loaded yet): one grey line box to box, not a made-up
-  // ch → same ch (lines audit P10).
+  // Channels not known (the run not loaded yet): one grey line box to box, not a made-up ch → same ch.
   const strands = (pairs: number[][] | null, y: number): WireLine[] => {
     if (!pairs?.length) return [{ y1: hy, y2: y, color: 'var(--color-gray-400)', width: 2.5 }];
     const ps = pairs;
@@ -190,7 +181,6 @@ function Side({ title, run, map, tone, fallback }: { title: string; run: RunView
 function ChoiceButton({ onClick, head, tail, title, sub, ch }: { onClick: () => void; head: string; tail: string; title: string; sub: string; ch: number }) {
   return (
     <button type="button" onClick={onClick} className="cursor-pointer rounded-xl border-2 border-brand-300 bg-white p-2 text-left hover:border-brand-500 dark:bg-gray-900">
-      {/* What the choice makes of it: this head on this tail, confirmed. */}
       <Wires
         height={30}
         leftW="45%"

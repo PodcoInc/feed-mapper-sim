@@ -23,16 +23,15 @@ const OTHER = 'Other…';
 const standingNow = (detail: ResultDetail | undefined, runId: string) =>
   detail?.confirmed && detail.confirmed.from_run_id !== runId ? detail.confirmed : null;
 
-/**
- * Whether the run's match for this tail is confirmed with one tap: nothing confirmed is in its way,
- * or what stands is this very cable on these very wires (L; other channels after a device swap are
- * still the same; confirming records it from this run).
- * Otherwise the tail needs a look first (Review).
- */
 /** Answers a TailCard says in its own words (whose results are in the way, what stands): the page shows no error for them. */
 export const saidByCard = (e: unknown) =>
   e instanceof AppError && ['confirmed_elsewhere', 'conflicts_changed', 'same_as_confirmed'].includes(e.body.code);
 
+/**
+ * Whether the run's match is confirmed with one tap: nothing confirmed is in its way, or what stands
+ * is this very cable on these very wires (other channels after a device swap are still the same).
+ * Otherwise the tail needs a look first (Review).
+ */
 export function confirmsAtOnce(e: EndResult, detail: ResultDetail | undefined, runId: string): boolean {
   if (e.outcome !== 'matched' || e.standing !== 'waiting' || !detail || detail.conflict_with.length > 0) return false;
   if ((detail.would_replace?.length ?? 0) > 0) return false;
@@ -41,12 +40,9 @@ export function confirmsAtOnce(e: EndResult, detail: ResultDetail | undefined, r
 }
 
 /**
- * One tail of a run, to settle (design v19). In the list: its name, status and one button on a
- * line (Confirm, Not connected, Choose, Match phases), and a small drawing of head and tail below.
- * Tapping the card opens the tail's sheet (TailSheet, ?tail=&run=), which shows it `inline`: what happened and
- * what to do, the result in force, the heads it could not tell apart, the channels (set per head
- * channel from the phase marks: the run gives no guess when it cannot tell them), how you know (kept
- * as the note), and the buttons.
+ * One tail of a run, to settle. In the list: name, status, one button and a small drawing. Tapping
+ * opens the tail's sheet (TailSheet, ?tail=&run=), which shows it `inline` with everything needed to
+ * settle it (the run gives no phase guess when it cannot tell them apart).
  */
 export function TailCard({
   e,
@@ -77,20 +73,13 @@ export function TailCard({
   api: AppApi;
   base: string;
   inline?: boolean;
-  /**
-   * Inside the tail sheet (with `inline`): the sheet says what happened, why and the currents, so
-   * the card keeps only what settles it (what stands now, the heads to pick, the phases, how you
-   * know, the buttons); its button row stays at the sheet's bottom.
-   */
+  /** Inside the tail sheet (with `inline`): the sheet says what happened, so the card keeps only what settles it. */
   sheet?: boolean;
   /** The run (with its pairs and readings): a picked head shows its evidence and the cards the currents at the run. */
   run?: RunView | null;
   /** Told the head picked (or none), so the sheet can mark it in its own blocks. */
   onPick?: (headId: string | null) => void;
-  /**
-   * A conflict decided in the sheet's picture first: 'replace' shows only how you know and Replace;
-   * 'reject' only the Not right question. `onChoiceCancel`: back to the choice.
-   */
+  /** A conflict decided in the sheet first: 'replace' shows only how you know and Replace; 'reject' only Not right. */
   choice?: 'replace' | 'reject';
   onChoiceCancel?: () => void;
 }) {
@@ -102,28 +91,23 @@ export function TailCard({
   const [pick, setPick] = useState<string | null>(decidable && cands.length === 1 ? cands[0].cable_end.id : null);
   const [pairs, setPairs] = useState<number[][] | null>(null);
   useEffect(() => onPick?.(pick), [pick]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The phases to set, once a head is picked and the cable ends are known: none set yet (tail
-  // channel 0), so nothing is drawn as if it were an answer (lines audit P6).
+  // None set yet (tail channel 0), so nothing is drawn as if it were an answer.
   useEffect(() => {
     if (pick && channelsUnclear) setPairs(unsetPairs(cableEnds, pick, id));
   }, [cableEnds, pick]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The phases set so far, and whether every head channel has its tail channel.
   const setSoFar = (pairs ?? []).filter(([, t]) => t > 0);
   const allSet = !channelsUnclear || (!!pairs && pairs.length > 0 && setSoFar.length === pairs.length);
   const bases = channelsUnclear ? BASES.phases : BASES.heads;
   const [basis, setBasis] = useState(bases[0]);
   const [other, setOther] = useState('');
   const note = basis === OTHER ? other.trim() : basis;
-  // The tail's sheet, from this run, over the page it is on: where it is settled when it takes more than one tap.
   const [, setParams] = useSearchParams();
   const openPage = () => setParams((p) => (p.set('tail', id), p.set('run', runId), p));
-  // A confirm that would clear what someone confirmed earlier: replace it, with a note.
   const [replaces, setReplaces] = useState<PriorResult[] | null>(null);
   // Said by the server after a tap: more is in the way than listed ("tap again"), or Not right on
   // what stands already.
   const [again, setAgain] = useState<string | null>(null);
   const [standsNote, setStandsNote] = useState(false);
-  // Not right asks once before it is sent.
   const [rejecting, setRejecting] = useState(choice === 'reject');
   useEffect(() => setRejecting(choice === 'reject'), [choice]);
   const waiting = e.standing === 'waiting' && owner;
@@ -134,7 +118,6 @@ export function TailCard({
   const end = (x: EndInfo | null | undefined) => (x ? cableEnds.find((c) => c.id === x.id) : undefined);
   const tail = cableEnds.find((c) => c.id === id);
   const toPairs = (m: ChannelPair[] | null | undefined) => m?.map((p) => [p.head.channel, p.tail.channel]) ?? null;
-  // What to draw: the head (or none), the channel pairs, and whether the lines are for you to decide.
   let head: { info: EndInfo | null; ce?: CableEnd } = { info: null };
   let drawn: number[][] | null = null;
   let amps: { head: Record<number, number>; tail: Record<number, number> } = { head: {}, tail: {} };
@@ -182,7 +165,6 @@ export function TailCard({
         if (!inline) openPage();
       } else if (b?.code === 'same_as_confirmed') setStandsNote(true);
     });
-  // The result in force from an earlier run: shown to compare with, and replaced by what is settled here.
   const now = waiting ? standingNow(detail, runId) : null;
   const nowPairs = toPairs(now?.channel_map);
   const newHead = decidable ? pick : e.outcome === 'matched' ? (e.matched_end?.id ?? null) : null;
@@ -193,14 +175,12 @@ export function TailCard({
     !!now &&
     (now.matched_end?.id ?? null) === newHead &&
     JSON.stringify([...(nowPairs ?? [])].sort()) === JSON.stringify([...(newPairs ?? [])].sort());
-  // Everyone's results in the way, as the server says before any tap (would_replace), and as a 409
-  // said since.
+  // Results in the way: the server's would_replace before any tap, plus any a 409 named since.
   const inWay = [...(detail?.would_replace ?? []), ...(replaces ?? [])].filter((r, i, all) => all.findIndex((x) => x.id === r.id) === i);
   const others = inWay.filter((r) => r.id !== now?.id);
   const replaceIds = [...(now && !same ? [now.id] : []), ...others.map((r) => r.id)];
   const headName = (hid: string) => cands.find((c) => c.cable_end.id === hid)?.cable_end.name ?? hid;
-  // Each channel's wire (L) as this run recorded them, for setting the phases: the person picks knowing
-  // the wires. Not as a pick made for them: nothing is set until they tap.
+  // Each channel's wire (L) as this run recorded it, shown while setting phases; nothing is set until they tap.
   const runW = run ? runWires(run.result?.pairs ?? []) : null;
   const pickW = { h: pick ? runW?.get(pick) : undefined, t: runW?.get(id) };
   const confirm = () => void try_(id, () => api.confirm(site, id, { run_id: runId }));
@@ -217,8 +197,7 @@ export function TailCard({
       }),
     );
 
-  // The status; a run's match is to confirm until someone settles it. Once it no longer counts: only
-  // where it went (grey), never a status beside it.
+  // Once it no longer counts: only where it went (grey), never a status beside it.
   const gk = goneKey(e.standing);
   const line = lineOfEnd(e, detail);
   const chip: { status: Status; detail?: string } | LineKey = settled
@@ -232,7 +211,6 @@ export function TailCard({
         ? gk
         : { status: statusOfOutcome(e.outcome, e.reason) };
   const chipEl = typeof chip === 'string' ? <GoneChip k={chip} /> : <StatusChip status={chip.status} detail={chip.detail} />;
-  // The words under it in the sheet.
   const words = settled
     ? `${kept!.how === 'decided' ? 'Decided' : 'Confirmed'} by ${who(kept!.user)}${kept!.note ? `: “${kept!.note}”` : ''}`
     : e.standing === 'outdated'
@@ -244,7 +222,6 @@ export function TailCard({
           : e.outcome === 'matched' && e.channel_map?.length
             ? `accuracy ${Math.round(Math.min(...e.channel_map.map((p) => p.accuracy_pct)) * 10) / 10}%`
             : '';
-  // Why the run left it without a head, and what to do: while it waits to be settled.
   const why =
     !settled && e.standing === 'waiting' && e.outcome !== 'matched'
       ? explainReason(e.reason, { candidates: cands.map((c) => c.cable_end.name), head: cands[0]?.cable_end.name })
@@ -252,7 +229,6 @@ export function TailCard({
   const stripe = typeof chip === 'string' ? 'var(--color-gray-400)' : STATUS[chip.status].color;
   const gone = !!gk;
 
-  // The list's one button: confirm what the run found, or open the sheet to choose.
   const stop = (f: () => void) => (ev: React.MouseEvent) => {
     ev.stopPropagation();
     f();
@@ -280,7 +256,6 @@ export function TailCard({
     </Button>
   ) : null;
 
-  // The small drawing: the head, or each head it could not tell apart, and the tail.
   const miniHeads: string[] = settled
     ? kept!.matched_end
       ? [kept!.matched_end.name]
@@ -292,7 +267,6 @@ export function TailCard({
       : decidable
         ? cands.map((c) => c.cable_end.name)
         : [];
-  // The tail's own channel numbers, so each dot and line is in its channel's colour (ch2 is pink).
   const miniChs = tail?.channels.map((c) => c.channel) ?? [1];
   const card = (
     <div
@@ -302,8 +276,6 @@ export function TailCard({
       onKeyDown={(ev) => ev.key === 'Enter' && openPage()}
       className={[
         'cursor-pointer rounded-2xl border border-l-4 px-3 py-2.5 shadow-sm hover:shadow-md',
-        // No longer counts: a grey card (solid edge) on a light grey, in normal ink; its chip says where it
-        // went. Settled counts: white, with its status's stripe.
         gone ? 'border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800' : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800',
       ].join(' ')}
       style={{ borderLeftColor: gone ? 'var(--color-gray-400)' : stripe }}
@@ -355,8 +327,7 @@ export function TailCard({
               {now.note ? ` · “${now.note}”` : ''}
             </span>
           </div>
-          {/* The result in force: drawn as a settled cable (solid, in the channels' colours); not
-              again when this run says the same. */}
+          {/* Not drawn again when this run says the same. */}
           <div className={same && !channelsUnclear ? 'hidden' : ''}>
             <Wiring
               head={end(now.matched_end)}
@@ -387,7 +358,6 @@ export function TailCard({
               ].join(' ')}
             >
               <b className="text-[13px]">{c.cable_end.name}</b>
-              {/* Its score is the mean r of its channel pairs. */}
               {c.matched_to && <span className="block text-[10.5px] text-warning-600">also on {c.matched_to.name}</span>}
             </button>
           ))}
@@ -396,8 +366,7 @@ export function TailCard({
 
       {waiting && channelsUnclear && pick && pairs ? (
         <>
-          {/* The run cannot tell the phases apart: no guess of its own, only what is seen on site (said
-              once: the box above says it when it is shown). */}
+          {/* Said once: the box above says it when it is shown. */}
           {!why && !sheet && (
             <p className="mt-3 text-sm text-gray-700 dark:text-gray-200">
               Which phase is which could not be told. Check the phase marks on site, then match the phases.
@@ -412,7 +381,6 @@ export function TailCard({
               </span>
             )}
           </div>
-          {/* Only the phases set: a line appears as each is picked. */}
           <Wiring head={head.ce} headName={head.info?.name ?? null} tail={tail} tailName={e.cable_end.name} pairs={setSoFar} amps={amps} dashed={false} editable={false} onChange={setPairs} wires={pickW} />
           {runCaption}
           <PhasePicker
@@ -448,7 +416,6 @@ export function TailCard({
       )}
 
       {waiting && !choice && (replaceIds.length > 0 || same) && (
-        // The same as now: nothing changes, so plain grey; a different answer replaces something: amber.
         <p className={['mt-2 text-xs', replaceIds.length === 0 ? 'text-gray-500 dark:text-gray-400' : 'text-warning-700 dark:text-warning-400'].join(' ')}>
           {replaceIds.length === 0
             ? 'The same as what stands now: confirm it to record it from this run.'
@@ -456,7 +423,6 @@ export function TailCard({
         </p>
       )}
 
-      {/* How you know: kept with what you decide or replace, for whoever checks it later. */}
       {waiting && choice !== 'reject' && (decidable || replaceIds.length > 0) && (
         <div className="mt-3">
           <div className="mb-1 text-[11px] text-gray-500 dark:text-gray-400">How do you know? (kept with the result)</div>
@@ -586,7 +552,7 @@ function PhasePicker({
   phases?: number;
 }) {
   const tails = [...given].sort((a, b) => a - b);
-  // "L1 ch2", the L in its colour; no wire recorded: "ch2" (never worked out by order).
+  // No wire recorded: "ch2" (never worked out by order).
   const name = (side: 'h' | 't', ch: number) => {
     const w = wireOf?.(side, ch);
     return w ? (
@@ -624,12 +590,7 @@ function PhasePicker({
   );
 }
 
-/**
- * The list's small drawing: the head (or each head it could not tell apart, or "no head") and the
- * tail as cable ends, a dot per channel, and a line per channel in its colour, in the state's shape,
- * with the state's badge in the middle (a dotted grey stub for no head). `gone`: no longer counts, the ends
- * drawn as grey cards (solid edge, rule 7).
- */
+/** The list's small drawing: head(s) and tail, a line per channel in the state's shape, the state's badge in the middle. */
 function MiniWiring({
   heads,
   tail,
@@ -674,7 +635,6 @@ function MiniWiring({
       )}
       <div className="relative flex min-w-10 flex-1 flex-col justify-center gap-1 px-0.5">
         {many ? (
-          // A dashed line from each head it could not tell apart, meeting at the tail.
           <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
             {heads.map((h, i) => {
               const y = ((i + 0.5) / heads.length) * 100;
@@ -749,22 +709,14 @@ export function Wiring({
   onChange: (p: number[][]) => void;
   /** Head channels whose line differs from what it is compared with: a "!" on the line. */
   flags?: number[];
-  /**
-   * How the pair stands now: its lines (each in its head channel's colour) in the state's shape, with
-   * one badge in their middle. Without it (matching phases: a tool, not a state): no badge.
-   */
+  /** How the pair stands: lines in the state's shape with one badge. Without it (matching phases: a tool, not a state): no badge. */
   line?: LineLook;
-  /** No longer counts: head and tail drawn as grey cards. */
   gone?: boolean;
-  /**
-   * Each channel's wire (L) as the run recorded them (h: the head's, t: the tail's), for settling a
-   * run's answer; else the cable ends' own channels say it. None recorded: by channel, as before.
-   */
+  /** Each channel's wire (L) as the run recorded it; else the cable ends' own channels say it. */
   wires?: { h?: Map<number, number>; t?: Map<number, number> } | null;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  // The devices' live state and who is looking, from the site the page is in: the same second line
-  // as the Map's and the Results' cards.
+  // The devices' live state, for the same second line as the Map's and the Results' cards.
   const site = useSite();
   const { user = '' } = useParams();
   const devOf = (ce: CableEnd) => site?.state?.devices.find((d) => d.device_id === ce.device_id);
@@ -798,10 +750,8 @@ export function Wiring({
     onChange(pairs.map(([h, x]) => (h === sel ? [h, t] : x === t && from !== undefined ? [h, from] : [h, x])));
     setSel(null);
   };
-  // A channel's row: its name and current, and its port on the card's edge facing the other card
-  // (a ring in its colour, filled when a line is drawn to it), as on the Map's cards.
+  // Port rings filled when a line is drawn to them, as on the Map's cards.
   const linked = (side: 'h' | 't', ch: number) => !!pairs?.some(([h, t]) => (side === 'h' ? h : t) === ch);
-  // A channel's wire (L): as the run recorded it, else as its cable end says; none: by channel.
   const wireOf = (side: 'h' | 't', ch: number) =>
     wires?.[side]?.get(ch) ?? (side === 'h' ? head : tail)?.channels.find((c) => c.channel === ch)?.phase ?? null;
   const phases = head?.phases ?? tail?.phases ?? headChs.length;
@@ -811,7 +761,6 @@ export function Wiring({
       key={ch}
       onClick={onClick}
       className={[
-        // Laid out the same on both sides (name, current), as the cards on the Map.
         'relative flex h-6 items-center gap-1.5 rounded-md px-2 font-mono text-[11px]',
         onClick ? 'cursor-pointer hover:bg-brand-500/10' : '',
         on ? 'bg-brand-500/25' : '',
@@ -823,7 +772,6 @@ export function Wiring({
         // Centred on the card's edge: out past its border (1.5px).
         style={{ borderColor: colorOf(side, ch), [side === 'h' ? 'right' : 'left']: 'calc(-1.5px - 6px)', ...(linked(side, ch) ? { background: colorOf(side, ch) } : {}) }}
       />
-      {/* Its wire first (as the Map's cards), the device channel small after it; no wire: the channel. */}
       {wireOf(side, ch) ? (
         <span className="inline-flex items-baseline gap-1">
           <b style={{ color: colorOf(side, ch) }}>{wireName(wireOf(side, ch)!, phases)}</b>
@@ -837,7 +785,6 @@ export function Wiring({
       {a !== undefined && <span className="ml-auto text-gray-500 dark:text-gray-400">{a.toFixed(1)} A</span>}
     </div>
   );
-  // One badge per cable: in the middle of its lines.
   const mids = (pairs ?? [])
     .map(([h, t]) => {
       const a = geo.at.get(`h${h}`);
@@ -857,7 +804,6 @@ export function Wiring({
               if (!a || !b) return null;
               const y1 = a.top + a.height / 2;
               const y2 = b.top + b.height / 2;
-              // From port centre to port centre.
               const x1 = a.left + a.width / 2;
               const x2 = b.left + b.width / 2;
               const mx = (x1 + x2) / 2;
@@ -894,7 +840,6 @@ export function Wiring({
         <div className={`min-w-0 py-1 ${box_('head')}`}>
           <div className="flex items-center gap-1 px-2 pb-0.5 text-[13px] font-bold">
             <HeadIcon />
-            {/* The whole name, wrapped: never cut at 390. */}
             <span className="min-w-0 break-words">{headName}</span>
           </div>
           {head && (

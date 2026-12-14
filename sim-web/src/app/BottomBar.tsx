@@ -27,9 +27,8 @@ function Action({ a, cls }: { a: BarAction; cls: string }) {
 }
 
 /**
- * A page's bottom bar, the same everywhere: the page's main action solid on the right, a second one
- * outlined on its left; lines above them (`top`: what waits, what runs) and a note under them. Back
- * is never here: it is the ‹ at the top left.
+ * A page's bottom bar, the same everywhere: the main action solid on the right, a second one outlined
+ * on its left. Back is never here: it is the ‹ at the top left.
  */
 export function BottomBar({ primary, secondary, top, note, hidden }: { primary?: BarAction; secondary?: BarAction; top?: ReactNode; note?: ReactNode; hidden?: boolean }) {
   return (

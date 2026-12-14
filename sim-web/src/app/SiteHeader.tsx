@@ -54,7 +54,6 @@ export function SiteHeader({
   const [last, setLast] = useState<RunSummary | null | undefined>(undefined);
   const { blocked, state, run } = useSite();
   useEffect(() => {
-    // Again when the server answers again.
     if (blocked) return;
     sim
       .site(site)
@@ -89,8 +88,6 @@ export function SiteHeader({
 
   return (
     <div className="mb-3">
-      {/* Two patterns only. Back: always a small ‹ at the top left, saying where it goes. Then the
-          page's name, large, and one link at the right (History ›); the map adds the site's line. */}
       <BackLink to={back?.to ?? `/app/u/${encodeURIComponent(user)}/sites`} label={back?.label ?? 'Sites'} />
       <div className="mt-0.5 flex items-center gap-2">
         <h1 className="min-w-0 truncate text-xl font-semibold text-gray-900 dark:text-white" title={title ?? rec?.name ?? site}>
@@ -103,15 +100,13 @@ export function SiteHeader({
           </Link>
         )}
       </div>
-      {/* The id line, as on the portal's and the simulator's header: the site's id (copy), its config, its ends. */}
+      {/* The id line, as on the portal's and the simulator's header. */}
       {!title && (
         <div className="mt-0.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
           <span className="font-mono">{site}</span>
           <CopyButton text={site} label="Copy the site's id" className="-my-1 !h-5 !w-5 align-middle" /> · {summary}
         </div>
       )}
-      {/* The site's devices: how many are online (amber with some offline, red with none), how many
-          watched; the whole line opens the Devices page. */}
       {!title && devs.length > 0 && (
         <Link
           to={`${base}/devices`}

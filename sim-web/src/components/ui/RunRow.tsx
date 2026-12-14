@@ -5,13 +5,9 @@ import { CopyButton } from './CopyButton';
 import { fullWhen, runName } from './rules';
 
 /**
- * One run as one row (H4, docs/design/app/ui-rules), the same words and marks as the portal's run
- * lines (feed-mapper-portal src/admin/RunLines.tsx): its name (Run 12-07 12:08) and id, who ran it,
- * its state, what it found for its tails (a small bar and "N tails: ✓ found 3 · ≈ cannot tell 5"; a run
- * is a record: nothing of what came after it, no newer run or settled tags), how long it took, and
- * "Open ›". `wide`: one line (the simulator's Runs tab, as the portal); `compact`: the app's History,
- * a list row (about 52 px, no card): its time and who, what it found (`middle`), a chip and ›, the
- * whole row the link (2026-12-11, option A).
+ * One run as one row, the same words and marks as the portal's run lines (feed-mapper-portal
+ * src/admin/RunLines.tsx). A run is a record: nothing of what came after it (no newer run or settled
+ * tags). `wide`: one line (the simulator's Runs tab); `compact`: the app's History, the whole row the link.
  */
 
 /** What the run found for a tail, in four groups (phases unclear apart from cannot tell). */
@@ -22,12 +18,11 @@ export const FOUND: Record<Found, { mark: string; color: string; word: string; s
   unclear: { mark: '≈', color: STATUS.cannot_tell.color, word: 'could not tell', short: 'cannot tell' },
   none: { mark: '✕', color: STATUS.no_head.color, word: 'no head', short: 'no head' },
 };
-/** A tail's group from the run's outcome for it (matched, inconclusive, no_match); inconclusive on which phase is which (channel_ambiguous): phases unclear. */
+/** A tail's group from its outcome; inconclusive with channel_ambiguous is phases unclear. */
 export const foundOf = (outcome: string | null | undefined, reason?: string | null): Found =>
   outcome === 'matched' ? 'head' : outcome === 'inconclusive' ? (reason === 'channel_ambiguous' ? 'phases' : 'unclear') : 'none';
 
 export interface RunTally {
-  /** Tails by what the run found. */
   found: Record<Found, number>;
 }
 
@@ -46,11 +41,10 @@ export function RunTails({ tally, noResult }: { tally: RunTally | null; noResult
       </span>
       <span className="shrink-0 whitespace-nowrap text-gray-700 dark:text-gray-200" title={parts.map((k) => `${n[k]} ${FOUND[k].word}`).join(', ')}>
         {total} tail{total === 1 ? '' : 's'}:{' '}
-        {/* Each count with its word (a mark alone had to be learned). */}
         {parts.map((k, i) => (
           <span key={k}>
             {i > 0 && ' · '}
-            {/* The mark in its state's colour; the words in the text colour (coloured words read as links). */}
+            {/* Words stay in the text colour: coloured words read as links. */}
             <span className="font-semibold" style={{ color: FOUND[k].color }}>
               {FOUND[k].mark}
             </span>{' '}
@@ -62,10 +56,7 @@ export function RunTails({ tally, noResult }: { tally: RunTally | null; noResult
   );
 }
 
-/**
- * What a run found, short, for a list row: "4 tails: ✓ 3 · ✕ 1" (the ≈ kinds named, both are ≈),
- * with a 4 px bar under it (`bar`: rows of more than two tails).
- */
+/** "4 tails: ✓ 3 · ✕ 1" for a list row (the ≈ kinds named, both are ≈); `bar`: a 4 px bar under it. */
 export function TallyLine({ tally, bar }: { tally: RunTally; bar?: boolean }) {
   const n = tally.found;
   const parts = (Object.keys(n) as Found[]).filter((k) => n[k]);
@@ -98,21 +89,17 @@ export function TallyLine({ tally, bar }: { tally: RunTally; bar?: boolean }) {
 
 export interface RunRowData {
   id: string;
-  /** Its short id, as shown (e.g. the first 12 hex digits). */
   shortId: string;
   queued_at: string;
-  /** Who ran it, in words; none to leave it out. */
+  /** Who ran it; none to leave it out. */
   user?: string;
-  /** Its state, as a chip or words (the page's own). */
   state?: ReactNode;
   tally: RunTally | null;
   /** How many tails it was to test, when it has no result. */
   tailCount?: number;
-  /** Why it failed, in words (in place of the tails). */
+  /** Why it failed (in place of the tails). */
   failure?: string | null;
-  /** How long it took, in words. */
   took?: string;
-  /** Its page. */
   to: string;
 }
 
@@ -141,9 +128,8 @@ export function RunRow({
   lead?: ReactNode;
   /** Compact: what it found, in the row's middle (else its tally, failure or state). */
   middle?: ReactNode;
-  /** The row's own look. */
   className?: string;
-  /** Wide: `extra` inside the Tails cell (inline), or on a line of its own under the row, from the name's column to Open (below). */
+  /** Wide: `extra` inside the Tails cell (inline), or on its own line under the row (below). */
   extraPlacement?: 'inline' | 'below';
   /** Wide: the expand open from the start (e.g. the run a link points at). */
   defaultOpen?: boolean;
@@ -163,7 +149,7 @@ export function RunRow({
         to={run.to}
         className={['flex min-h-[52px] items-center gap-3 border-b border-gray-200 bg-white px-4 py-1.5 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:hover:bg-white/5', className].join(' ')}
       >
-        {/* Its time (the day is the list's header) and who ran it. */}
+        {/* Time only: the day is the list's header. */}
         <span className="flex w-14 shrink-0 flex-col leading-tight">
           <b className="text-[14.5px] text-gray-900 tabular-nums dark:text-white" title={fullWhen(run.queued_at)}>
             {fullWhen(run.queued_at).slice(11, 16)}
@@ -205,9 +191,8 @@ export function RunRow({
         onClick={expand ? () => setOpen((o) => !o) : undefined}
         onKeyDown={expand ? (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen((o) => !o)) : undefined}
         className={['grid items-center gap-3 px-4 py-2.5 text-sm', expand ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800' : ''].join(' ')}
-        // Narrow (a side panel): Submitted gives way first (9–13rem), Tails keeps at least 8rem.
-        // The Open column wider when its words are the page's own ("Open as FX Ann ›"): one fixed
-        // width, so the columns line up row under row (a longer label is cut, in full on hover).
+        // Narrow: Submitted gives way first, Tails keeps 8rem. A custom Open label gets one fixed
+        // wider width so columns line up row under row.
         style={{ gridTemplateColumns: `1rem minmax(9rem,13rem) ${run.user ? '9rem ' : ''}6.5rem minmax(8rem,1fr) 4.5rem ${openLabel ? '9.5rem' : '4.5rem'}` }}
       >
         <span className="text-xs text-gray-500 dark:text-gray-400">{expand ? (open ? '▾' : '▸') : ''}</span>
@@ -234,7 +219,6 @@ export function RunRow({
         >
           <span className="min-w-0 truncate">{openLabel ?? 'Open ›'}</span>
         </Link>
-        {/* Under the row, from the Tails column to Open: room for a wide extra (the simulator's scores). */}
         {extra && extraPlacement === 'below' && (
           <span className="-mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5" style={{ gridColumn: '2 / -1' }}>
             {extra}

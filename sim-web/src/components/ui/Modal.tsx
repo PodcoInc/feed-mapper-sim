@@ -1,7 +1,5 @@
-// Copied from feed-mapper-portal (src/components/ui/Modal.tsx) 2026-11-25. Local change: in dark
-// mode the dialog is a shade lighter than the cards, with a clear edge and a deeper shadow, so it
-// stands out from them (the portal's, the same colour as the cards, is hard to see on dark pages);
-// the backdrop dims the page without hiding it.
+// Copied from feed-mapper-portal (src/components/ui/Modal.tsx). Local change: in dark mode the dialog
+// is lighter than the cards, with an edge and deeper shadow, so it stands out on dark pages.
 import { useEffect, type ReactNode } from 'react';
 
 interface ModalProps {

@@ -97,9 +97,7 @@ export const sim = {
   reconnect: (mac: string) => call<SimDevice>('POST', `${dev(mac)}/reconnect`),
   pushFault: (mac: string, kind: string, delayS?: number) => call<SimDevice>('POST', `${dev(mac)}/faults`, delayS ? { kind, delay_s: delayS } : { kind }),
   clearFaults: (mac: string) => call<SimDevice>('DELETE', `${dev(mac)}/faults`),
-  /** Drops queued fault i (0: the first). */
   removeFault: (mac: string, i: number) => call<SimDevice>('DELETE', `${dev(mac)}/faults/${i}`),
-  /** What each CT reads: its RMS every step_ms over the last ms (null: on nothing). */
   /** Every instance's current on a site: RMS every step_ms over the last ms, one list per conductor. */
   siteTrend: (id: string, ms = 30000, stepMs = 250) =>
     call<{ from_us: number; step_ms: number; instances: { id: string; on: boolean; rms: number[][]; step_shift?: number; twins: string[] }[] }>(
@@ -119,7 +117,6 @@ export const sim = {
   renameSource: (name: string, to: string) => call<SignalSource>('POST', `/sim/v1/sources/${encodeURIComponent(name)}/rename`, { name: to }),
   /** Parameters not saved yet, as they are being edited. */
   previewDraft: (src: Partial<SignalSource>, o: PreviewOpts) => call<SourcePreview>('POST', `/sim/v1/sources/preview?${previewQuery(o)}`, src),
-  /** An instance of a saved source. */
   preview: (name: string, o: PreviewOpts) => call<SourcePreview>('GET', `/sim/v1/sources/${encodeURIComponent(name)}/preview?${previewQuery(o)}`),
   /** Every source's RMS over the last ms (each shown with its own seed): the list's moving curves. */
   sourcesTrend: (ms: number, stepMs: number) => call<SourcesTrend>('GET', `/sim/v1/sources/trend?ms=${ms}&step_ms=${stepMs}`),
@@ -129,7 +126,6 @@ export const sim = {
   verdicts: (domain: string) => call<VerdictSummary[]>('GET', `/sim/v1/verdicts?domain=${encodeURIComponent(domain)}`),
 };
 
-/** The ws:// URL of a path on this origin. */
 export function wsUrl(path: string): string {
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
   return `${proto}://${window.location.host}${path}`;

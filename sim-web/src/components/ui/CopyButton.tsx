@@ -15,7 +15,7 @@ async function copy(text: string) {
   el.remove();
 }
 
-/** A small icon button that copies `text` and shows a tick for a moment. Its click stays its own: a row it sits in is not clicked. */
+/** Copies `text` and shows a tick; its click does not reach the row it sits in. */
 export function CopyButton({ text, label = 'Copy', className = '' }: { text: string; label?: string; className?: string }) {
   const [done, setDone] = useState(false);
   useEffect(() => {

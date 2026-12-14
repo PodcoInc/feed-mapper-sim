@@ -35,10 +35,7 @@ let names: Record<string, string> = {};
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-/**
- * What this tab's site WebSocket sent and received (useDomain logs it), for the messages dock: only
- * this tab's, not those of the user's other tabs or browsers.
- */
+/** What this tab's site WebSocket sent and received (useDomain logs it), for the messages dock. */
 export const socketLog = {
   add(e: Omit<SocketEntry, 'seq' | 't'>) {
     const entry = { ...e, seq: ++seq, t: new Date().toISOString() };
@@ -54,7 +51,6 @@ export const socketLog = {
   },
 };
 
-/** The list with the entry added, the oldest past `keep` dropped. */
 function pushed(list: SocketEntry[], entry: SocketEntry, keep: number): SocketEntry[] {
   const next = [...list, entry].slice(-keep);
   // The entry that just fell out of the newest RAW_KEEP lets its raw text go.

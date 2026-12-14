@@ -34,12 +34,10 @@ function bounds(f: DateFilter): { from: Date | null; to: Date | null } {
 }
 
 /**
- * History (G), from the map's History ›: the site's runs, newest first, as a list a day (time and
- * who, what each found). Filters, in the address: Only mine (?mine=1), a date (?date=today | 7d |
- * YYYY-MM-DD; all by default) and a tail or head (?q=T-22: the runs that recorded it). A date is
- * read in full (pages of GET …/runs with `before` until past its start, so nothing is missed); every
- * run comes a page at a time ("Older runs", the newest N said); a tail or head from GET
- * …/results/{id}/runs. A tap opens a done run's results (D), else its progress page.
+ * History: the site's runs, newest first, a list a day. Filters in the address: ?mine=1, ?date=today
+ * | 7d | YYYY-MM-DD, ?q=T-22 (the runs that recorded that tail or head). A date is read in full (pages
+ * of GET …/runs with `before` until past its start); every run comes a page at a time; a tail or head
+ * from GET …/results/{id}/runs.
  */
 export default function RunsPage() {
   const { user = '', site = '' } = useParams();
@@ -63,12 +61,10 @@ export default function RunsPage() {
   const [views, setViews] = useState<Record<string, RunView>>({});
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [more, setMore] = useState(false);
-  // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
   const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
   // A head searched for: runs that recorded it but found no tail on it (every run records every head), left out.
   const [quiet, setQuiet] = useState(0);
-  // The tail or head searched for, as the site knows it (none: no such cable end).
   const ends = [...(d.state?.cable_ends ?? []), ...(d.state?.cable_ends_without_device ?? [])];
   const found = q ? ends.find((c) => c.name.toLowerCase() === q.toLowerCase() || c.external_id.toLowerCase() === q.toLowerCase()) : undefined;
   const liveState = d.run?.run.state;
@@ -132,7 +128,6 @@ export default function RunsPage() {
     void load();
   }, [load, liveState]);
 
-  // What each finished run found: its tails, from the run itself.
   useEffect(() => {
     const want = (runs ?? []).filter((r) => r.state === 'done' && !views[r.id]);
     if (want.length === 0) return;
@@ -146,7 +141,6 @@ export default function RunsPage() {
   const nameOf = (mac: string) => d.state?.cable_ends.find((c) => c.device_id === mac)?.name ?? d.state?.devices.find((x) => x.device_id === mac)?.name ?? mac.slice(-5);
   const deviceOf = deviceWords(d.state);
   const days: [string, RunSummary[]][] = [];
-  // A run going or waiting its turn on top, under "Now"; then the rest by day.
   const going = (r: RunSummary) => !['done', 'failed', 'cancelled'].includes(r.state);
   const ordered = [...(runs ?? []).filter(going), ...(runs ?? []).filter((r) => !going(r))];
   for (const r of ordered) {
@@ -155,7 +149,6 @@ export default function RunsPage() {
     if (last && last[0] === k) last[1].push(r);
     else days.push([k, [r]]);
   }
-  // Nothing to list: said plainly for the filter in use.
   const { from } = bounds(date);
   const empty = q
     ? found
@@ -180,9 +173,7 @@ export default function RunsPage() {
   useTokenRenewed(load);
   return (
     <div className="mx-auto max-w-xl pb-16">
-      {/* This site's runs: its name in the title (cut when long; whole on hover). */}
       <SiteHeader user={user} site={site} title={`History · ${d.state?.domain.name ?? site}`} back={{ to: base, label: 'Map' }} history={false} refresh={liveState} />
-      {/* Filters, one row (wraps on a phone): a date, a tail or head, Only mine. In the address. */}
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         {(
           [
@@ -246,7 +237,6 @@ export default function RunsPage() {
               {more && day === days[days.length - 1][0] ? '+' : ''} run{list.length === 1 && !more ? '' : 's'}
             </span>
           </div>
-          {/* One list a day: its column titles, then rows with thin lines between, no cards. */}
           <div className="overflow-hidden rounded-xl border border-gray-300 dark:border-gray-700 [&>a:last-child]:border-b-0">
             <div className="flex items-center gap-3 border-b border-gray-200 bg-gray-50 px-4 py-1 text-[11px] font-medium tracking-wide text-gray-500 uppercase dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400">
               <span className="w-14 shrink-0">Time · by</span>
@@ -373,10 +363,8 @@ function FocusFound({ focus, tails }: { focus: { id: string; side: 'head' | 'tai
 }
 
 /**
- * One run, a record, as a list row (2026-12-11, option A): its time and who ("You" for yours), what
- * it found (up to two tails by name, else counts with a 4 px bar), ›. Nothing of what came after
- * (settled, not right, cleared, a newer run): that is the site's. The one exception: your own run's
- * answers still waiting, a small "Settle N" chip.
+ * One run, a record, as a list row: its time, who, what it found. Nothing of what came after (that is
+ * the site's); the one exception: your own run's answers still waiting, a small "Settle N" chip.
  */
 function RunCard({
   r,
@@ -401,13 +389,10 @@ function RunCard({
 }) {
   const going = !['done', 'failed', 'cancelled'].includes(r.state);
   const tails = (view?.result?.ends ?? []).filter((e) => e.cable_end.side === 'tail');
-  // Your own run's answers still waiting for you: the one thing said of what stands.
   const waiting = mine ? tails.filter((e) => e.standing === 'waiting').length : 0;
-  // What the run found, as the run lines say it everywhere.
   const tally: RunTally | null = tails.length
     ? { found: { head: 0, phases: 0, unclear: 0, none: 0, ...Object.fromEntries((['head', 'phases', 'unclear', 'none'] as const).map((k) => [k, tails.filter((e) => foundOf(e.outcome, e.reason) === k).length])) } }
     : null;
-  // The row's middle: under way (and its devices), cancelled, up to two tails by name; else the row's own (counts, failure).
   const middle = going ? (
     <>
       <span className="block font-semibold text-brand-600 dark:text-brand-300">{r.state === 'queued' ? `In the queue${r.queue_position ? ` · ${r.queue_position}` : ''}` : (PHASE[r.state] ?? r.state)}</span>
@@ -431,7 +416,6 @@ function RunCard({
   return (
     <RunRow
       layout="compact"
-      // Done: that run's results (D); going, failed or cancelled: its progress page, which says so.
       run={{
         id: r.id,
         shortId: runShort(r.id),
@@ -443,7 +427,6 @@ function RunCard({
       }}
       lead={going ? <MiniRing r={r} progress={progress} /> : undefined}
       middle={middle}
-      // Yours to settle from this run: a small chip (the row opens the run, To settle on top).
       right={waiting > 0 ? <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[11.5px] font-semibold whitespace-nowrap text-white dark:bg-brand-500">Settle {waiting}</span> : undefined}
     />
   );

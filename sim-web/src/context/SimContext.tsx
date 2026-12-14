@@ -11,13 +11,11 @@ interface SimContextValue {
   /** By MAC. */
   devices: Map<string, SimDevice>;
   devicesLoaded: boolean;
-  /** Puts a device as an API call returned it. */
   putDevice: (d: SimDevice) => void;
   dropDevice: (mac: string) => void;
   /** The message log, oldest first. */
   entries: TraceEntry[];
   traceConnected: boolean;
-  /** The drawer of the message log, and which device it shows. */
   drawer: { open: boolean; device: string };
   setDrawer: (d: { open?: boolean; device?: string }) => void;
 }
@@ -25,9 +23,8 @@ interface SimContextValue {
 const SimContext = createContext<SimContextValue | null>(null);
 
 /**
- * One connection to the sim-server's message log feeds the whole page: the log itself, and each
- * device's state as it changes (source sim, kind device). The device list is also read every 5 s,
- * for the counters that do not come as events.
+ * One message-log connection feeds the whole page: the log and each device's state (source sim, kind
+ * device). The device list is also read every 5 s for counters that do not come as events.
  */
 export function SimProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);

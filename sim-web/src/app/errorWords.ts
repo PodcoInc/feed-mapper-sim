@@ -46,10 +46,7 @@ function notFound(message: string): string {
   return 'Not found here any more: go back and open it again.';
 }
 
-/**
- * A refused request's first problem we have words for (422 validation_failed lists them), e.g. a
- * cable end with a phase but no CT; null when none.
- */
+/** A refused request's first problem we have words for (422 validation_failed lists them); null when none. */
 export function problemSentence(problems: { code: string; [k: string]: unknown }[] | undefined): string | null {
   for (const p of problems ?? []) {
     if (p.code === 'cable_end_phases_mismatch' && typeof p.cable_end === 'string' && typeof p.channels === 'number') {

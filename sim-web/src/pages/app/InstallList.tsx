@@ -26,12 +26,9 @@ interface Item {
 }
 
 /**
- * Install (F): the site as a small board, heads left and tails right, a card a cable end. The ones
- * without a device are dashed with a ＋ and come first; an installed one shows its device online and
- * its current now (orange when a clamped channel has none, under 2 A). A tap opens the install steps
- * (or the check of its device) as a sheet over this list; Done there opens the next cable end without
- * a device, or closes the sheet with the end just installed ringed. Done here goes back to the map. The cable ends come from the simulator's site (in the real app, the partner's
- * system names them).
+ * Install: the site as a small board, heads left and tails right, a card a cable end. A tap opens the
+ * install steps as a sheet over this list. The cable ends come from the simulator's site (in the real
+ * app, the partner's system names them).
  */
 export default function InstallList() {
   const { user = '', site = '' } = useParams();
@@ -97,7 +94,6 @@ export default function InstallList() {
 
   const card = (e: Item) => {
     const dev = e.end ? d.state?.devices.find((x) => x.device_id === e.end!.device_id) : undefined;
-    // Its steps open over this list (the address keeps the list under the sheet).
     const to = e.end ? `?mac=${encodeURIComponent(e.end.device_id)}` : `?end=${encodeURIComponent(e.id)}`;
     const ring = e.id === flash ? 'ring-2 ring-brand-500 ring-offset-1 dark:ring-offset-gray-900' : '';
     if (!e.end)
@@ -111,7 +107,6 @@ export default function InstallList() {
           className={`flex items-center gap-2 px-2.5 py-1.5 hover:shadow-md ${endBox(e.side)} ${notInstalledEdge(e.side)} ${ring}`}
         >
           <span className="min-w-0 flex-1">
-            {/* The name whole on its own line (never cut); its phases and "not installed" under it. */}
             <span className="flex min-w-0 items-center gap-1">
               {e.side === 'head' ? <HeadIcon /> : <TailIcon />}
               <b className="min-w-0 text-sm break-words text-gray-900 dark:text-white">{e.name}</b>
@@ -184,7 +179,6 @@ export default function InstallList() {
   );
 }
 
-/** How many of the site's cable ends have a device, as a ring. */
 function Ring({ done, total }: { done: number; total: number }) {
   const r = 20;
   const len = 2 * Math.PI * r;

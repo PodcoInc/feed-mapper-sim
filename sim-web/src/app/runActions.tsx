@@ -29,9 +29,8 @@ const TONE: Record<ReturnType<typeof actionChip>['tone'], string> = {
 };
 
 /**
- * What a result replaced, for the viewer: the same tail's own earlier result ("replaced your earlier
- * DB-5 ↔ CB-5", or "FX Cat's earlier …"), or another tail's ("replaced DB-3 ↔ CB-3, yours" / "FX Cat's").
- * The portal says the same without "your" (runActionRows.ts, replacedWords).
+ * What a result replaced, for the viewer ("replaced your earlier DB-5 ↔ CB-5"). The portal says the
+ * same without "your" (runActionRows.ts, replacedWords).
  */
 export function replacedWords(p: PriorResult, tailId: string, user: string): string {
   const pair = `${p.cable_end.name} ↔ ${p.matched_end?.name ?? 'not connected'}`;

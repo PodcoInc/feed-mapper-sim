@@ -8,13 +8,7 @@ const NO_READING = ['no_current', 'clipped', 'capture_missing'];
 const HEAD = '#2563eb';
 const TAIL = '#ea7a12';
 
-/**
- * Why a run found this head for a tail (design E1), only from what the run stored: ① each phase's
- * head and tail current at the run, side by side; ② each phase's waveforms on one axis as the run
- * lined them up (GET …/overlay); ③ the other heads: which fit on every phase, which do not and on
- * which phase, which were not compared, then the two margins the engine kept (this tail over its
- * next head, the head over its other tails) against the run's margin_min.
- */
+/** Why a run found this head for a tail, only from what the run stored (② from GET …/overlay). */
 export function WhyMatch({ site, run, tailId, headId, map, cableEnds }: { site: string; run: RunView; tailId: string; headId: string; map: ChannelPair[]; cableEnds: CableEnd[] }) {
   return (
     <div className="space-y-3">
@@ -55,10 +49,7 @@ export function Bar({ frac, color, label }: { frac: number; color: string; label
   );
 }
 
-/**
- * Charts drawn at one scale (`SameScale` around them, `Waves shared`): each reports its largest
- * amplitude and all draw at the largest, so sizes compare across candidates. Off unless asked.
- */
+/** Charts drawn at one scale (`Waves shared`), so sizes compare across candidates. Off unless asked. */
 const ScaleCtx = createContext<{ amp: number; report: (key: string, amp: number) => void } | null>(null);
 export function SameScale({ children }: { children: React.ReactNode }) {
   const [amps, setAmps] = useState<Record<string, number>>({});
@@ -100,7 +91,6 @@ export function Waves({
         setErr(e instanceof AppError && e.status === 410 ? 'The recording is no longer kept, so the waveforms cannot be shown. The result still stands.' : 'The waveforms could not be loaded.'),
       );
   }, [api, site, runId, tailId, headId]);
-  // Its largest amplitude, for a shared scale.
   const own = ov ? Math.max(1e-9, ...ov.channels.flatMap((c) => [c.head_wave, c.tail_wave]).flatMap(pts).map(([, a]) => Math.abs(a))) : 0;
   const report = shared ? scale?.report : undefined;
   useEffect(() => {
@@ -168,13 +158,7 @@ export function missesOf(run: RunView, map: ChannelPair[]): WireMiss[] {
     .map((x) => ({ wire: wireOf(x.c, map.length), kind: x.k as WireMiss['kind'] }));
 }
 
-/**
- * ③: the run's other heads for this tail, in plain words. A clear match (one head fits, and no other
- * head or tail came near) is one line. Otherwise: which fit on every phase, the heads that came near
- * (some wires fit, or only the size is off), each with why, and the rest counted ("and 9 more do not
- * fit at all": no list, user 2026-12-11; the portal's Why keeps every head), which were not compared,
- * and how near the next came.
- */
+/** ③: the run's other heads; those that came near with why, the rest only counted (the portal's Why keeps every head). */
 export function Others({ run, tailId, headId, cableEnds, margins = true }: { run: RunView; tailId: string; headId?: string; cableEnds: CableEnd[]; margins?: boolean }) {
   const marginMin = run.thresholds?.margin_min ?? 0.02;
   const ends = run.result?.ends ?? [];
@@ -195,7 +179,6 @@ export function Others({ run, tailId, headId, cableEnds, margins = true }: { run
   const headM = headEnd?.margin ?? null;
   // How near the next came, in words only (the figures are the portal's).
   const ok = (m: number | null) => m !== null && m >= marginMin;
-  // A clear match: its head the only one that fits, nothing near, both sides well ahead: one line.
   if (margins && headId && fits.length === 1 && fits[0].head.id === headId && near.length === 0 && notCompared.length === 0 && ok(tailMargin) && ok(headM))
     return (
       <p className="text-[12.5px] text-success-700 dark:text-success-400">
@@ -211,7 +194,6 @@ export function Others({ run, tailId, headId, cableEnds, margins = true }: { run
         <span className="text-gray-500 dark:text-gray-400">Fits on every phase: </span>
         {fits.length === 0 ? <b>none</b> : fits.length === 1 ? <b>only {fits[0].head.name}</b> : <b>{fits.map((p) => p.head.name).join(' · ')}</b>}
       </p>
-      {/* The heads that came near, each with why; the rest only counted. */}
       {near.map((p) => (
         <p key={p.head.id}>
           <b>{p.head.name}</b>: {wireMissWords(tailName, missesOf(run, p.channel_map), p.channel_map.length) || 'does not fit'}
@@ -253,7 +235,7 @@ export function PhaseBars({ run, map }: { run: RunView; map: ChannelPair[] }) {
   return (
 <div className="space-y-1.5">
         {rows.map((p) => {
-          // A reading the run could not use says so (no current, over range); else the plain miss (QA-50 #10).
+          // A reading the run could not use says so (no current, over range); else the plain miss.
           const reading = phaseWhy(p, { head: read(p.head.device_id, p.head.channel), tail: read(p.tail.device_id, p.tail.channel) }, ratioMax);
           const miss = channelMiss(p, th);
           const why = p.same_line ? null : reading && /current|range/i.test(reading) ? reading : wireMissShort(miss === 'same' ? 'other' : miss);
@@ -272,16 +254,10 @@ export function PhaseBars({ run, map }: { run: RunView; map: ChannelPair[] }) {
   );
 }
 
-/**
- * Why a run could not tell which head (design: Cannot tell): each candidate (up to three) side by
- * side, ① its phases' currents with this tail's, ② the tail's waveforms on it as the run lined them
- * up (they overlap as well on each: that is why), ③ the margin the run kept between the best two
- * that fit on every phase, and whom a candidate is already matched to.
- */
+/** Why a run could not tell which head: each candidate (up to three) side by side. */
 export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: string; run: RunView; tailId: string; cands: Candidate[]; picked?: string | null }) {
   const marginMin = run.thresholds?.margin_min ?? 0.02;
   const shown = cands.slice(0, 3);
-  // The head picked below: ringed, and said so.
   const ring = (id: string) => (id === picked ? '-mx-1.5 rounded-lg px-1.5 py-1 ring-2 ring-brand-500' : '');
   const mark = (id: string) =>
     id === picked ? <span className="ml-1.5 rounded-full bg-brand-500 px-1.5 py-px text-[10.5px] font-semibold text-white">picked</span> : null;
@@ -353,10 +329,7 @@ export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: stri
   );
 }
 
-/**
- * Phases unclear, one head (the app): ① each phase's current (how alike, when that is the cause),
- * ② the run's best guess as waveforms. The run's figures (shape difference, lead) are the portal's.
- */
+/** Phases unclear, one head. The run's figures (shape difference, lead) are the portal's. */
 export function WhyPhases({ site, run, tailId, cand, first, waves = true }: { site: string; run: RunView; tailId: string; cand: Candidate; first: React.ReactNode; waves?: boolean }) {
   const marginMin = run.thresholds?.margin_min ?? 0.02;
   const pair = (run.result?.pairs ?? []).find((p) => p.head.id === cand.cable_end.id && p.tail.id === tailId);
@@ -387,10 +360,7 @@ export function WhyPhases({ site, run, tailId, cand, first, waves = true }: { si
   );
 }
 
-/**
- * Phases unclear, several heads (the app): ① each head's current with this tail's, ② this tail on
- * each head as waveforms at one scale (so a head reading more shows), in the run's order.
- */
+/** Phases unclear, several heads: waveforms at one scale, so a head reading more shows. */
 export function WhyCandidates({ site, run, tailId, cands }: { site: string; run: RunView; tailId: string; cands: Candidate[] }) {
   const pairs = (run.result?.pairs ?? []).filter((p) => p.tail.id === tailId);
   const shown = cands
@@ -427,10 +397,8 @@ export function WhyCandidates({ site, run, tailId, cands }: { site: string; run:
 }
 
 /**
- * The evidence for a head the user picks (TailCard's pick area), from the run only. Cannot tell: the
- * pair's ① phase currents with ✓ / ✕ and ② the tail on that head as the run lined them up.
- * Phases unclear, once the user set the phases: ① each SET pair's head and tail current at the run
- * (the order is the user's, so no ✓ / ✕), ② the run's best guess as waveforms, labelled so.
+ * The evidence for a head the user picks (TailCard's pick area), from the run only. Phases unclear,
+ * once the user set the phases: no ✓ / ✕ (the order is the user's), and ② is the run's best guess.
  */
 export function PickEvidence({
   site,

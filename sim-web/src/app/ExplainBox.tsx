@@ -4,7 +4,6 @@ import type { Explained } from './explain';
 
 /** A device in the words a field user knows it by: the cable ends it measures, else its name. */
 export function deviceWords(state: DomainState | null | undefined) {
-  // "QA-H2 on CB-2", as every page names a device (app/names.ts).
   return labeller(state);
 }
 

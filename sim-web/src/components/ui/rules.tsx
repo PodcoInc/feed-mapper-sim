@@ -2,11 +2,8 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { CopyButton } from './CopyButton';
 
-/**
- * The shared UI rules (docs/design/app/ui-rules, rules 1–5), for the app's pages and the
- * simulator's. Kept the same as the portal's (feed-mapper-portal src/components/ui/rules.tsx): the
- * same words and formats in all three webs.
- */
+// The shared UI rules (docs/design/app/ui-rules), the same as the portal's
+// (feed-mapper-portal src/components/ui/rules.tsx): same words and formats in all three webs.
 
 const p2 = (n: number) => String(n).padStart(2, '0');
 const parse = (iso: string | null | undefined): Date | null => {
@@ -31,10 +28,8 @@ export function dayTime(iso: string | null | undefined, now: Date = new Date()):
 }
 
 /**
- * A time in a few characters (rule 3): within the hour "now" / "5 min ago" (`relative`, the
- * default); this year "12-07 12:08"; before "2025-11-30". A column of a table passes
- * `relative: false`, so one column never mixes "5 min ago" with dates. The full time goes in
- * `title` (fullWhen, or the When component).
+ * A short time: within the hour "now" / "5 min ago" (`relative`); this year "12-07 12:08"; before
+ * "2025-11-30". Table columns pass `relative: false` so one column never mixes the two.
  */
 export function shortWhen(iso: string | null | undefined, { relative = true, now = new Date() }: { relative?: boolean; now?: Date } = {}): string {
   const d = parse(iso);
@@ -45,7 +40,6 @@ export function shortWhen(iso: string | null | undefined, { relative = true, now
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 }
 
-/** shortWhen with the full time on hover. */
 export function When({ at, relative = true, className = '' }: { at: string | null | undefined; relative?: boolean; className?: string }) {
   return (
     <time dateTime={at ?? undefined} title={fullWhen(at)} className={className}>
@@ -54,12 +48,11 @@ export function When({ at, relative = true, className = '' }: { at: string | nul
   );
 }
 
-/** A run's name (rule 2): "Run 12-07 12:08", from when it was queued; its id goes beside it (RunId). */
+/** "Run 12-07 12:08", from when it was queued. */
 export function runName(run: { queued_at?: string | null } | null | undefined): string {
   return run?.queued_at ? `Run ${dayTime(run.queued_at)}` : 'Run';
 }
 
-/** A run's id, short (its first 12 hex digits), small and in mono, with copy. */
 export function RunId({ id, className = '' }: { id: string; className?: string }) {
   const short = id.replace(/-/g, '').slice(0, 12);
   return (
@@ -70,7 +63,6 @@ export function RunId({ id, className = '' }: { id: string; className?: string }
   );
 }
 
-/** The back link (rule 1): "‹ X" at the top left, blue and bold, X where it goes. */
 export function BackLink({ to, label, className = '' }: { to: string; label: string; className?: string }) {
   return (
     <Link to={to} className={`text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400 ${className}`}>
@@ -79,7 +71,6 @@ export function BackLink({ to, label, className = '' }: { to: string; label: str
   );
 }
 
-/** A head's mark: a square with a block. */
 export const HeadMark = ({ className = 'h-3.5 w-3' }: { className?: string }) => (
   <svg viewBox="0 0 16 18" className={`shrink-0 ${className}`} aria-hidden>
     <rect x="1" y="1" width="14" height="16" rx="2" fill="none" stroke="#465fff" strokeWidth="1.8" />
@@ -87,7 +78,6 @@ export const HeadMark = ({ className = 'h-3.5 w-3' }: { className?: string }) =>
   </svg>
 );
 
-/** A tail's mark: a round socket. */
 export const TailMark = ({ className = 'h-3.5 w-3' }: { className?: string }) => (
   <svg viewBox="0 0 16 18" className={`shrink-0 ${className}`} aria-hidden>
     <circle cx="8" cy="9" r="7" fill="none" stroke="#f79009" strokeWidth="1.8" />
@@ -96,7 +86,6 @@ export const TailMark = ({ className = 'h-3.5 w-3' }: { className?: string }) =>
   </svg>
 );
 
-/** A cable end's side (rule 4): its mark and HEAD / TAIL, head on blue, tail on orange. */
 export function SideBadge({ side, className = '' }: { side: 'head' | 'tail' | string; className?: string }) {
   const head = side === 'head';
   return (
@@ -113,10 +102,7 @@ export function SideBadge({ side, className = '' }: { side: 'head' | 'tail' | st
   );
 }
 
-/**
- * A device's connection (rule 5): "● Online" / "● Offline" (red words when that is a problem);
- * its state only when it is not active ("Maintenance").
- */
+/** "● Online" / "● Offline" (red when a problem); the state only when not active. */
 export function ConnLabel({ online, state, problem = false, className = '' }: { online: boolean; state?: string | null; problem?: boolean; className?: string }) {
   return (
     <span className={`inline-flex items-center gap-1.5 text-xs whitespace-nowrap ${className}`}>
@@ -131,10 +117,7 @@ function StateTag({ children }: { children: ReactNode }) {
   return <span className="rounded-full bg-gray-100 px-2 py-px text-[11px] font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-300">{children}</span>;
 }
 
-/**
- * A board's column title (rule 9): the column in small capitals, what it shows in plain words:
- * "HEADS · current now".
- */
+/** A board's column title: "HEADS · current now". */
 export function ColTitle({ main, sub, subTitle, className = '', right }: { main: string; sub?: string; subTitle?: string; className?: string; right?: ReactNode }) {
   return (
     <div className={`text-[11px] font-semibold tracking-wide text-gray-500 dark:text-gray-400 ${right ? 'flex flex-wrap items-center gap-x-1 gap-y-1' : ''} ${className}`}>
@@ -150,10 +133,7 @@ export function ColTitle({ main, sub, subTitle, className = '', right }: { main:
   );
 }
 
-/**
- * "To settle" in one look (rule 10): a tinted brand row, "→ Settle 2 tails ›". The classes for the
- * row (a Link or, inside a link, a span), and its words.
- */
+/** "→ Settle 2 tails ›": the row's classes (a Link, or a span inside a link) and its words. */
 export const settleRowClass =
   'flex items-center gap-2 rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-[13px] font-semibold text-brand-700 hover:bg-brand-100 dark:border-brand-500/35 dark:bg-brand-500/15 dark:text-brand-300 dark:hover:bg-brand-500/25';
 export function SettleWords({ n }: { n: number }) {

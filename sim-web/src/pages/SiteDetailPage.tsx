@@ -16,18 +16,14 @@ export type SiteTab = 'summary' | 'map' | 'runs';
 /** The tab in the address: ?tab=map (the old ?tab=workspace too) or ?tab=runs; else Overview. */
 export const tabOf = (t: string | null): SiteTab => (t === 'runs' ? 'runs' : t === 'map' || t === 'workspace' ? 'map' : 'summary');
 
-/** The links across (Portal ↗, App ↗): one violet look, as the mockup's. */
 const ACROSS =
   'inline-flex h-8 items-center rounded-lg border border-violet-200 bg-violet-50 px-2.5 text-[13px] font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-500/40 dark:bg-violet-500/15 dark:text-violet-300 dark:hover:bg-violet-500/25';
 const ICON_BTN =
   'flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-gray-200 bg-white text-sm text-gray-600 hover:border-brand-500 hover:text-brand-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300';
 
 /**
- * One site (design §6, §10), the right side of the Sites page. Its header: the site (a list to
- * switch to another), ✎ to rename it in place, whether it is on the portal, the links across, and
- * ⋯ (Rename, Delete site…); under it the id and what is on the site. Then the tabs: Overview (what
- * a run should find beside the portal's results, how the runs went), Map (the terminals and lines,
- * edited here) and Runs. No "‹ Sites": the list is on the left.
+ * One site, the right side of the Sites page: a header (switch, rename, Portal ↗ / App ↗, ⋯) and
+ * the tabs Overview, Map and Runs. No "‹ Sites": the list is on the left.
  */
 export function SiteDetail({
   site,
@@ -82,7 +78,6 @@ export function SiteDetail({
       .catch(() => setDomain(null));
   }, [id]);
   useEffect(() => setName(site.name), [site.name]);
-  // The menu closes on a click anywhere else.
   useEffect(() => {
     if (!menu) return;
     const close = (e: PointerEvent) => {
@@ -158,7 +153,6 @@ export function SiteDetail({
           : tab === 'map'
             ? `${portal}/map`
             : portal;
-  // App ↗ opens the site as an app user (with the tail's sheet when one is lit up).
   const appHere = (user: string) => `/app/u/${encodeURIComponent(user)}/sites/${encodeURIComponent(id)}${tailEnd ? `?tail=${encodeURIComponent(tailEnd)}` : ''}`;
 
   return (
@@ -275,7 +269,6 @@ export function SiteDetail({
             </span>
           </span>
         </div>
-        {/* The id (copied with one click) and what is on the site. */}
         <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-gray-500 dark:text-gray-400">
           <span className="font-mono">{id}</span>
           <CopyButton text={id} label="Copy site id" />

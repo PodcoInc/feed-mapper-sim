@@ -2,9 +2,8 @@ import { chColor } from './channels';
 import { WIRE_CH_CLASS, wireName } from './explain';
 
 /**
- * A channel pair by its wires, as the maps say it: "L1 → L3" in the wires' colours, each device
- * channel small after it ("L ch1 → L ch2" on a 1-phase cable). With no wire recorded for either side
- * (never worked out by order): the channels, as before ("ch1 → ch3").
+ * A channel pair by its wires, as the maps say it: "L1 → L3", each device channel small after it.
+ * With no wire recorded (never worked out by order): the channels ("ch1 → ch3").
  */
 export function WirePairLabel({ h, t, phases }: { h: { ch: number; wire?: number | null }; t: { ch: number; wire?: number | null }; phases: number }) {
   if (!h.wire || !t.wire)

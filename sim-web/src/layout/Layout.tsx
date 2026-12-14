@@ -8,7 +8,6 @@ import { TraceDrawer } from '../trace/TraceDrawer';
 import { ThemeButton } from './ThemeButton';
 import { simVersion } from '../version';
 
-/** 18 px line icons, drawn in the text colour. */
 const Icon = ({ children }: { children: ReactNode }) => (
   <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
     {children}
@@ -66,10 +65,7 @@ function readFolded(): boolean {
   }
 }
 
-/**
- * The simulator's area, like the Feed Mapper Portal: sidebar and top bar. On a wide screen the
- * sidebar folds to its icons (☰ in the top bar, remembered); on a narrow one it slides in.
- */
+/** Sidebar and top bar, like the portal's: wide screens fold the sidebar to icons, narrow ones slide it in. */
 export function Layout() {
   const { me, drawer, reloadMe } = useSim();
   const [open, setOpen] = useState(false);
@@ -83,7 +79,7 @@ export function Layout() {
       // Remembered only while the page is open.
     }
   };
-  // Folded: icons only, on a wide screen (the narrow-screen menu always shows the names).
+  // The narrow-screen menu always shows the names.
   const short = folded ? 'lg:hidden' : '';
   const build = simVersion();
   return (
@@ -123,7 +119,7 @@ export function Layout() {
               </Icon>
               <span className={`whitespace-nowrap ${short}`}>Open the app ↗</span>
             </Link>
-            {/* The portal. Everyone sees it for now; later only admins will. */}
+            {/* Everyone sees the portal link for now; later only admins will. */}
             {me?.portal_url && (
               <a
                 href={`${me.portal_url.replace(/\/$/, '')}/`}
@@ -141,7 +137,6 @@ export function Layout() {
             )}
           </div>
         )}
-        {/* Which build this is, small, at the very bottom (as the portal's). Folded: the version alone. */}
         <div className={`px-6 pt-1 pb-3 font-mono text-[11px] text-gray-500 dark:text-gray-400 ${folded ? 'lg:px-0 lg:text-center' : ''}`} title="Version and commit of this build">
           <span className={short}>{build.full}</span>
           {folded && <span className="hidden lg:inline">{build.short}</span>}
@@ -178,7 +173,7 @@ export function Layout() {
           )}
           <div className="ml-auto flex items-center gap-2">
             {me?.auth === 'on' && me.name && (
-              // Who is signed in, where and as the portal's "Acting as" shows it: a label, then a box.
+              // As the portal's "Acting as": a label, then a box.
               <span className="flex items-center gap-2 text-sm">
                 <span className="hidden text-gray-500 sm:inline dark:text-gray-400">Signed in as</span>
                 <span className="flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-1.5 dark:border-gray-700">

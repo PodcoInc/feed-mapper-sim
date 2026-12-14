@@ -45,10 +45,7 @@ function Act({ kind }: { kind: 'signed_out' | 'unreachable' }) {
   );
 }
 
-/**
- * The banner on every site page while the app cannot show the site as it is now (signed out, or
- * the server cannot be reached): what happened and what to do, above whatever is still on screen.
- */
+/** The banner on every site page while the app cannot show the site as it is now, above whatever is still on screen. */
 export function BlockedBanner(_: { user?: string } = {}) {
   const { blocked } = useSite();
   if (!blocked) return null;

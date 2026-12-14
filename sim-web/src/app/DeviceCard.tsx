@@ -7,9 +7,7 @@ import { ampsText } from './current';
 
 /**
  * A card's state: a problem (red stops the run, orange worth a look), in this run, not in it, done,
- * or plain. The card keeps its side's look everywhere (a head square with a blue bar on the left, a
- * tail round with an orange bar on the right, as on the map); the state is its tag, a red ring when
- * it stops the run, and a white card when it is not in this run.
+ * or plain. The card keeps its side's look everywhere; the state is its tag.
  */
 export type CardLook = 'error' | 'warning' | 'run' | 'out' | 'done' | 'plain';
 
@@ -31,11 +29,7 @@ export function cardNames(state: DomainState | null | undefined, id: string): st
   return ends.length ? ends.join(' / ') : (state?.devices.find((d) => d.device_id === id)?.name ?? id);
 }
 
-/**
- * A device as a small named card: its cable ends' names, its device (online or not), its current now
- * at the right, and one tag saying its state (in this run, offline, uploading 40%…). A tap opens it
- * when `to` is given.
- */
+/** A device as a small named card: its cable ends' names, its device, its current now, and one state tag. */
 export function DeviceCard({
   id,
   side,
@@ -144,7 +138,7 @@ export function CardColumns({
   );
 }
 
-/** The device's current now, in its channels in use: orange when one of them carries none (under 2 A), with the words when `say`. */
+/** The device's current now, in its channels in use: orange when one of them carries none, with the words when `say`. */
 export function Amps({ dev, say = false }: { dev?: DeviceView; say?: boolean }) {
   const used = (dev?.channels ?? []).filter((c) => c.binding);
   if (!dev?.online || used.length === 0) return null;

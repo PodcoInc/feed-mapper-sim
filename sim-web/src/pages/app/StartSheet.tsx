@@ -14,15 +14,12 @@ import { Button, ErrorBanner } from '../../components/ui';
 /** A device by its cable ends' names (CB-2 / CB-3), else its own name or MAC. */
 export const endNames = cardNames;
 
-/** 1st, 2nd, 3rd, 4th… */
 export const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 
 /**
- * Measure (B), a sheet over the map: which of my tails this run takes (all mine, or only those not settled yet, said in
- * devices: a run takes devices, and every tail on a device is measured with it), the site's devices
- * as named cards in two columns (heads, tails): the ones that need a look first, then the tails this
- * run takes (blue), then the others (grey). Only what the server refuses stops it (red): no head
- * device, no tail chosen, a head or a chosen tail offline.
+ * Measure, a sheet over the map: which of my tails this run takes (a run takes devices, so every tail
+ * on a device is measured with it). Only what the server refuses stops it (red): no head device, no
+ * tail chosen, a head or a chosen tail offline.
  */
 export default function StartSheet({ onClose }: { onClose: () => void }) {
   const { user = '', site = '' } = useParams();
@@ -55,7 +52,6 @@ export default function StartSheet({ onClose }: { onClose: () => void }) {
   const chosenSet = new Set(chosen);
   const takes = myEnds.filter((c) => chosenSet.has(c.device_id)).length;
 
-  // What stops it (red, said above the cards) and each device's card.
   const lines: { key: string; text: string }[] = [];
   // A device opens its check over the map (this sheet closes).
   const devTo = (id: string) => `${base}?mac=${encodeURIComponent(id)}`;
@@ -81,7 +77,6 @@ export default function StartSheet({ onClose }: { onClose: () => void }) {
     .sort((a, b) => rank(a.p) - rank(b.p) || byName(a.x, b.x));
   const tailCards = tails
     .map((x) => ({ x, inRun: chosenSet.has(x.device_id), p: chosenSet.has(x.device_id) ? problemOf(x, true) : null }))
-    // In this run with a problem, in this run, then the rest (theirs or not chosen).
     .sort((a, b) => Number(!a.inRun) - Number(!b.inRun) || rank(a.p) - rank(b.p) || byName(a.x, b.x));
   const keepHeads = headCards.filter((c) => c.p).length;
   const keepTails = tailCards.filter((c) => c.p).length;

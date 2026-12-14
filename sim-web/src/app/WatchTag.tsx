@@ -1,7 +1,4 @@
-/**
- * That the device's watch is on (`watched`, whoever started it): green while readings come, amber
- * while a run pauses it. `small`: on a drawn device or card.
- */
+/** That the device's watch is on (whoever started it): green while readings come, amber while a run pauses it. */
 export function WatchTag({ state = 'watching', small }: { state?: 'watching' | 'paused'; small?: boolean }) {
   const [label, dot, tone] =
     state === 'paused'

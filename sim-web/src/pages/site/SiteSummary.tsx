@@ -16,17 +16,11 @@ import { StatusChip, statusOfEnd, type Status } from '../../app/StatusChip';
 import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
 
 /**
- * A site at a glance (the first tab, Overview): the score tiles, then what a run should find (the
- * simulator's own answer key) beside what the portal has (its results, the shared summary), the
- * tails that differ, how the runs went, who ran them, why some failed, and its devices. The
- * name and deleting the site are in the header (SiteDetail).
+ * A site at a glance (Overview): what a run should find (the simulator's answer key) beside what
+ * the portal has, the tails that differ, how the runs went, and its devices.
  */
 
-/**
- * Verdicts drawn on the runs chart, by colour as the verdict table has them (app/Verdicts.tsx):
- * right (green), to look at (orange), got wrong (red); each named with the verdicts' own words.
- */
-// The simulator's own score (rule 8): violet, never the tails' status colours; red only for a wrong answer.
+/** Verdicts drawn on the runs chart: violet, never the tails' status colours; red only for a wrong answer. */
 const group = (key: string, kinds: VerdictKind[], label: string, color: string) => ({ key, kinds, label, color });
 const GROUPS: { key: string; label: string; kinds: VerdictKind[]; color: string }[] = [
   group('correct', ['correct'], 'Correct', SIM_COLOR),
@@ -202,7 +196,6 @@ export function SiteSummary({
         ) : runs === null ? <Spinner /> : runs.length === 0 ? <Empty>No runs on this site yet: start one in the app.</Empty> : <RunsChart runs={runs.slice(0, SHOWN_RUNS).reverse()} />}
       </Panel>
 
-      {/* Only when a run failed; who ran each run is in the chart's hover and on the Runs tab. */}
       {stats.reasons.length > 0 && (
         <Panel title="Why runs failed">
           <Bars wide rows={stats.reasons.map(([r, n]) => ({ label: failureName(r === 'unknown' ? null : r), title: r, value: n, note: `${n}` }))} />
@@ -241,7 +234,6 @@ export function SiteSummary({
         }
         below={
           mine.length > 0 && (
-            // Toggle chips, a group at a time; they wrap under the title on a narrow page.
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               {CHIP_GROUPS.map((g) => (
                 <span key={g.title} className="flex items-center gap-1" role="group" aria-label={g.title}>
@@ -268,7 +260,6 @@ export function SiteSummary({
                   })}
                 </span>
               ))}
-              {/* Quiet, so it does not look like another filter: resets the text and the chips. */}
               {filtering && (
                 <button
                   type="button"
@@ -304,7 +295,6 @@ export function SiteSummary({
             <tbody>
               {shownMine.map((d) => {
                 const where = [...new Set(d.assigned.flatMap((a) => (a ? [a.terminal] : [])))];
-                // By name, as the app and the portal call it, shaped as head or tail.
                 const named = where.map((id) => site.terminals.find((t) => t.id === id) ?? { id, name: id, side: 'head' as const });
                 const up = d.power && d.state === 'online';
                 return (
@@ -326,8 +316,6 @@ export function SiteSummary({
                       </span>
                     </td>
                     <td className="py-2.5">
-                      {/* Rule 5: ● Online / ● Offline (red: it is installed here), the simulator's own state
-                          beside it when it says more (Off, Connecting…). */}
                       <ConnLabel online={up} problem state={!up && d.state !== 'offline' ? deviceStateLabel(d.power, d.state) : undefined} />
                     </td>
                     <td className={['py-1.5 text-right', d.battery < 20 ? 'text-error-600 dark:text-error-400' : ''].join(' ')}>{d.battery}%</td>
@@ -354,7 +342,6 @@ function Tile({ label, value, note, alert }: { label: string; value: string | nu
 
 type Chip = 'head' | 'tail' | 'online' | 'offline' | 'low';
 type Terminal = Site['terminals'][number];
-/** The installed devices' filter chips, by group: OR within a group, AND across. */
 const CHIP_GROUPS: { title: string; chips: { k: Chip; label: string; dot?: string; has: (d: SimDevice, on: (Terminal | null)[]) => boolean }[] }[] = [
   {
     title: 'Side',
@@ -397,12 +384,7 @@ const Empty = ({ children }: { children: React.ReactNode }) => <p className="tex
 /** A column at least this wide shows its "9/10" over it; narrower, the count shows on hover only. */
 const LABEL_W = 30;
 
-/**
- * One column per run, oldest to newest: its judged tail ends stacked by verdict (right at the
- * bottom), "correct/judged" over it while the columns are wide enough, a failed run as a hatched
- * column of full height. Hover: the run's time, who ran it and its counts; a click opens it on the
- * Runs tab.
- */
+/** One column per run, oldest to newest: its judged tail ends stacked by verdict; a failed run hatched. */
 function RunsChart({ runs }: { runs: VerdictSummary[] }) {
   const [, setParams] = useSearchParams();
   const [hover, setHover] = useState<number | null>(null);
@@ -463,7 +445,6 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
                     {label(v)}
                   </span>
                 )}
-                {/* The column pointed at gets an outline; the others keep their colours. */}
                 <span className={['flex flex-col-reverse items-stretch rounded-t', hover === i ? 'outline-2 outline-offset-1 outline-gray-700 dark:outline-gray-200' : ''].join(' ')}>
                   {failed ? (
                     <span className="block rounded-t border border-gray-400 bg-[repeating-linear-gradient(45deg,var(--color-gray-400)_0_2px,transparent_2px_5px)]" style={{ height: H - 4 }} />
@@ -487,7 +468,6 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
             style={{ left: `clamp(0px, ${(hover! + 0.5) * (colW + 3) - 120}px, calc(100% - 240px))` }}
           >
             <div className="flex items-baseline gap-2">
-              {/* Named by when it was queued (rule 2), its id small. */}
               <span className="font-medium text-gray-900 dark:text-white">{runName(h)}</span>
               <span className="font-mono text-[10.5px] text-gray-500 dark:text-gray-400">{h.run_id.replace(/-/g, '').slice(0, 12)}</span>
               <b className="ml-auto text-gray-900 dark:text-white">{label(h)}</b>
@@ -520,7 +500,6 @@ function RunsChart({ runs }: { runs: VerdictSummary[] }) {
   );
 }
 
-/** Horizontal bars of one measure, each labelled with its value. */
 /** `wide`: room for a few words as the label (why runs failed); `title`: shown on hover (a code). */
 function Bars({ rows, wide = false }: { rows: { label: string; value: number; note: string; mono?: boolean; title?: string }[]; wide?: boolean }) {
   const top = Math.max(1, ...rows.map((r) => r.value));
@@ -541,7 +520,6 @@ function Bars({ rows, wide = false }: { rows: { label: string; value: number; no
   );
 }
 
-/** Expected for each tail, counted by kind in the platform's order. */
 function expectedCounts(site: Site): [ExpectedKey, number][] {
   const n = new Map<ExpectedKey, number>();
   for (const a of site.answers ?? []) n.set(expectedKey(a.expected), (n.get(expectedKey(a.expected)) ?? 0) + 1);
@@ -639,7 +617,6 @@ function Compare({ site, results, portal }: { site: Site; results: ResultList | 
   );
 }
 
-/** One tail whose portal result is not what the simulator expects. */
 interface Differs {
   tail: string;
   expected: ExpectedKey;
@@ -650,12 +627,9 @@ interface Differs {
 }
 
 /**
- * Each tail of the answer key against its portal row: as expected when a match is matched or
- * suggested on the portal on the expected head (and its channel pairs), cannot tell is inconclusive, no head is no match,
- * cannot tell when cannot tell is right too (Either); anything else differs.
- * Why, only where it can be told: settled by a user, heads it may be alike to, run together with a
- * tail on the same line (only when the portal says cannot tell, what that causes), not tested yet;
- * else said plainly that it differs.
+ * Each tail of the answer key against its portal row: as expected when the portal's status is the
+ * expected kind (a match only on the expected head and pairs; cannot tell also when Either), else
+ * differs. Why is said only where it can be told.
  */
 function compareTails(site: Site, r: ResultList): { total: number; same: number; differ: Differs[] } {
   const rows = new Map(r.ends.filter((e) => e.cable_end.side === 'tail').map((e) => [e.cable_end.external_id, e]));
@@ -699,7 +673,6 @@ function compareTails(site: Site, r: ResultList): { total: number; same: number;
                   : st === 'untested'
                     ? 'not tested yet'
                     : 'differs from what the simulator expects';
-    // Known but with no device now (taken off): its result is still the portal's; the icon says so.
     const noDevice = row?.cable_end.installed === false ? row.status !== 'untested' : null;
     differ.push({ tail: a.terminal, expected: expectedKey(a.expected), portal: row ? statusOfEnd(row.status, row.how, row.reason) : null, why, noDevice });
   }
@@ -707,7 +680,6 @@ function compareTails(site: Site, r: ResultList): { total: number; same: number;
   return { total: answers.length, same: answers.length - differ.length, differ };
 }
 
-/** "39 / 50 as expected", then a row per tail that differs, each opening the tail on the map. */
 function Differ({ site, d }: { site: string; d: { total: number; same: number; differ: Differs[] } }) {
   return (
     <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900">

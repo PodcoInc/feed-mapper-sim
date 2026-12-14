@@ -14,13 +14,11 @@ export type Conn =
   | { kind: 'not_found' }
   /** Closed for good until the tester acts: the token expired, is missing, or does not allow this domain. */
   | { kind: 'stopped'; code: number; reason: string }
-  /** Closed; trying again. */
   | { kind: 'retrying'; code: number; reason: string; inMs: number };
 
 /**
- * Why the app cannot show the site as it is now: signed out (no token, or it expired) or the server
- * cannot be reached. Pages then draw nothing that would look like real state (no board, no device
- * list) and every site page shows a banner (SiteHeader).
+ * Why the app cannot show the site as it is now. Pages then draw nothing that would look like real
+ * state and every site page shows a banner (SiteHeader).
  */
 export type Blocked = 'signed_out' | 'unreachable' | null;
 
@@ -49,14 +47,12 @@ export function useDomain(user: string, site: string) {
   const [watches, setWatches] = useState<Map<string, Watch>>(new Map());
   const [live, setLive] = useState<Map<string, LiveSet[]>>(new Map());
   const [attempt, setAttempt] = useState(0);
-  // A call was refused for the token (401): signed out until a new token.
   const [signedOut, setSignedOut] = useState(false);
   const ws = useRef<WebSocket | null>(null);
   // The run followed now, for the reconnect (which reads it again if it ended meanwhile).
   const runRef = useRef<RunSummary | null>(null);
   runRef.current = run?.run ?? null;
 
-  // reload, for a message that changes the site's cable ends (defined below).
   const reloadRef = useRef<() => void>(() => undefined);
   const apply = useCallback((m: ServerMessage) => {
     switch (m.type) {
@@ -78,7 +74,6 @@ export function useDomain(user: string, site: string) {
         break;
       case 'watch_status':
         setWatches((w) => new Map(w).set(m.device_id, { state: m.state, reason: m.reason, run_id: m.run_id }));
-        // Stopped (by anyone, or by itself): its readings are not current any more.
         if (m.state === 'stopped')
           setLive((l) => {
             const n = new Map(l);
@@ -139,8 +134,7 @@ export function useDomain(user: string, site: string) {
             .then((r) => setRun((cur) => (cur && cur.run.id === r.id ? cur : { run: r, progress: null })))
             .catch(() => undefined);
         }
-        // A run this page follows that ended while the socket was down (a reconnect while it
-        // matched): its last message was missed, so read how it ended.
+        // A followed run that ended while the socket was down: its last message was missed.
         const followed = runRef.current;
         if (s && followed && !['done', 'failed', 'cancelled'].includes(followed.state) && followed.id !== mine?.run_id) {
           api
@@ -205,15 +199,13 @@ export function useDomain(user: string, site: string) {
       window.clearTimeout(retry);
       sock.close();
       if (ws.current === sock) ws.current = null;
-      // Watches end with the connection.
       setWatches(new Map());
     };
   }, [api, site, user, attempt, apply, reload]);
 
   /**
-   * Starts a device's watch or stops it. A watch is the device's, not this page's (app-api.html
-   * "Live current"): `off` stops it for everyone, and it is not sent again after a reconnect
-   * (whether it is on comes with the device, `watched`).
+   * A watch is the device's, not this page's: `off` stops it for everyone, and it is not sent again
+   * after a reconnect (whether it is on comes with the device, `watched`).
    */
   const watch = useCallback((mac: string, on: boolean) => {
     const sock = ws.current;
@@ -250,8 +242,7 @@ export function useDomain(user: string, site: string) {
     (loadError instanceof AppError && (loadError.status === 0 || loadError.status >= 500));
   const blocked: Blocked = signedOut || tokenGone ? 'signed_out' : down ? 'unreachable' : null;
 
-  // The socket is up but the site could not be read (the server did not answer): read it again
-  // every few seconds until it does.
+  // The socket is up but the site could not be read: read it again every few seconds.
   const readFailed = conn.kind === 'open' && loadError instanceof AppError && (loadError.status === 0 || loadError.status >= 500);
   useEffect(() => {
     if (!readFailed) return;

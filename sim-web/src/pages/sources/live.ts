@@ -46,7 +46,6 @@ export class Clock {
 }
 
 const CHUNK_MS = 500;
-/** The waveform kept behind the moment shown: the capture view's 5 s. */
 export const CAPTURE_US = 5e6;
 
 function addRms(f: Feed, p: SourcePreview, from: number) {
@@ -61,7 +60,6 @@ async function step(f: Feed, clock: Clock) {
   f.busy = true;
   try {
     if (f.rmsEnd === 0) {
-      // The last 30 s of RMS to start with.
       const from = real - f.historyUs;
       addRms(f, await f.fetch({ ms: f.historyUs / 1000, from, waveMs: 0 }), from);
       f.rmsEnd = real;

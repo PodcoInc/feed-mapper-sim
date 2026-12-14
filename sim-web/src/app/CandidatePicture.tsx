@@ -1,9 +1,6 @@
 /**
- * A run that could not tell (or not which phase goes where): this tail on the right, each head it
- * could be on at the left, an orange dashed line to each, as the map draws them when the tail is
- * picked. With one head that fits another tail as well, that tail under this one, a grey dashed
- * line to the head ("fits as well"). Drawn at the sheet's top, so the lines are seen even where the
- * sheet covers the map.
+ * A run that could not tell: this tail on the right, each head it could be on at the left, as the
+ * map draws them. Drawn at the sheet's top, so the lines are seen even where the sheet covers the map.
  */
 export function CandidatePicture({ tail, heads, rival }: { tail: string; heads: string[]; rival?: string | null }) {
   if (!heads.length) return null;

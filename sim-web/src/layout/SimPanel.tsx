@@ -134,9 +134,8 @@ function NewUser() {
 }
 
 /**
- * The SIMULATOR panel, beside the app and never inside it: who the app acts as and their token, this
- * run in the portal, links to the simulator's devices and site, the notes the app's pages leave for
- * the simulator user, and the app's WebSocket messages. Every portal link of the app's area is here.
+ * The SIMULATOR panel, beside the app and never inside it: user and token, sim links, the app pages'
+ * notes and WebSocket messages. Every portal link of the app's area is here.
  */
 export function SimPanel({
   user,
@@ -152,7 +151,7 @@ export function SimPanel({
   run?: string | null;
   portal?: string;
   onClose?: () => void;
-  /** The frame's size (wide screens only; a phone shows the app full screen). */
+  /** Wide screens only; a phone shows the app full screen. */
   size?: FrameSize;
   setSize?: (v: FrameSize) => void;
 }) {

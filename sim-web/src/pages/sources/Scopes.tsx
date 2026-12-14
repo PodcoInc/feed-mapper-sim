@@ -13,7 +13,6 @@ export const SERIES_COLORS = [...CH_COLORS, '#06aed4'];
  */
 export const COMPONENT_COLORS = ['#65a30d', '#a8a29e', '#0369a1'];
 
-/** A harmonic as set on a source. */
 export interface Component {
   order: number;
   pct: number;
@@ -26,7 +25,6 @@ function cyclesAt(freq: number, tUs: number): number {
   return ((freq * sec) % 1) + (freq * (tUs - sec * 1e6)) / 1e6;
 }
 
-/** One curve: conductor `line` of feed `feed`. */
 export interface Series {
   label: string;
   feed: number;
@@ -294,10 +292,7 @@ export function RmsScope({
   return <canvas ref={ref} className="block w-full" style={{ height }} />;
 }
 
-/**
- * Small curves of evenly spaced values (the list's and the examples' moving curves): one, or one
- * per phase in the phases' colours.
- */
+/** Small curves of evenly spaced values: one, or one per phase in the phases' colours. */
 export function Spark({ values, hi, color = 'var(--color-brand-500)', height = 26 }: { values: number[][]; hi: number; color?: string; height?: number }) {
   if (!values.length || values[0].length < 2) return <div style={{ height }} />;
   const w = 200;

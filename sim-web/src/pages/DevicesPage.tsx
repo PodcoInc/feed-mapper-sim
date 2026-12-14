@@ -17,9 +17,8 @@ import { arrow, EntryDetail, isProblem, summary, time } from '../trace/TraceDraw
 import { SERIES_COLORS, Spark } from './sources/Scopes';
 
 /**
- * Simulated devices (design §9): a tree on the left, by the site each is installed at, and the
- * chosen device on the right: power and connection, where its CTs are, faults to make it
- * misbehave, what it sent and received, and its measurement error.
+ * Simulated devices: a tree by site on the left, the chosen device on the right (power, CTs,
+ * faults, messages, measurement error).
  */
 
 /** A MAC no real device has: 02 (locally administered), then "SI". */
@@ -56,7 +55,6 @@ const stateOf = (d: SimDevice) => (d.power ? STATE[d.state] : STATE.off);
 
 const PHASE: Record<SimDevice['phase'], string> = { idle: '', prepared: 'Prepared', capturing: 'Capturing', uploading: 'Uploading' };
 
-/** The steps a device goes through to be online. */
 const STEPS: { label: string; states: SimDevice['state'][] }[] = [
   { label: 'Joining', states: ['joining', 'refused'] },
   { label: 'Waiting for approval', states: ['awaiting_approval', 'rejected'] },
@@ -111,7 +109,6 @@ const FAULTS: { stage: string; note?: string; list: [string, string, boolean?, s
   },
 ];
 
-/** The site a device is installed at ('' if none). */
 const siteOf = (d: SimDevice) => d.assigned.find(Boolean)?.site ?? '';
 /** Its name is the portal's (given when approved): the MAC until then. */
 const nameOf = (d: SimDevice) => d.name || d.mac;
@@ -123,7 +120,6 @@ const sideOf = (d: SimDevice, sites: Site[]) => {
   const a = d.assigned.find(Boolean);
   return a ? (sites.find((s) => s.external_id === a.site)?.terminals.find((t) => t.id === a.terminal)?.side ?? null) : null;
 };
-/** A channel as everywhere: "● chN" in its colour. */
 const Ch = ({ n }: { n: number }) => (
   <span className="font-semibold whitespace-nowrap" style={{ color: chColor(n) }}>
     ● ch{n}
@@ -132,7 +128,6 @@ const Ch = ({ n }: { n: number }) => (
 
 export default function DevicesPage() {
   const { devices, devicesLoaded } = useSim();
-  // The last New device's result, in a dialog over the page until OK (Escape or the backdrop too).
   const [created, setCreated] = useState<Created | null>(null);
   const [params, setParams] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
@@ -172,7 +167,6 @@ export default function DevicesPage() {
       {!devicesLoaded ? (
         <Spinner />
       ) : (
-        // One column on a phone (nothing wider than the screen), list + detail from lg.
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[290px_minmax(0,1fr)]">
           <Tree list={list} sites={sites} chosen={adding ? undefined : chosen?.mac} onChoose={(mac) => setParams({ d: mac })} />
           {adding ? (
@@ -206,7 +200,6 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
   const listRef = useRef<HTMLDivElement>(null);
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const shown = list.filter((d) => deviceMatches(q, d));
-  // Waiting for an admin, and those an admin rejected (they ask again by themselves), apart.
   const waiting = (d: SimDevice) => d.power && d.state === 'awaiting_approval';
   const rejected = (d: SimDevice) => d.power && d.state === 'rejected';
   const refused = (d: SimDevice) => d.power && d.state === 'refused';
@@ -260,7 +253,6 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
     });
 
   return (
-    // Its own scroll column (the search stays put), kept in view beside the detail pane.
     <ScrollList
       scrollRef={listRef}
       head={
@@ -299,7 +291,6 @@ function Tree({ list, sites, chosen, onChoose }: { list: SimDevice[]; sites: Sit
                   onClick={() => onChoose(d.mac)}
                   className={[
                     'grid w-full cursor-pointer grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-2 border-x-[3px] border-transparent py-1.5 pr-3 pl-[17px] text-left',
-                    // Its cable end's side, as the cards: a blue bar on the left for a head, orange on the right for a tail.
                     side === 'head' ? '!border-l-brand-500' : side === 'tail' ? '!border-r-warning-500' : '',
                     d.mac === chosen ? 'bg-brand-100 dark:bg-brand-500/25' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50',
                   ].join(' ')}
@@ -344,13 +335,11 @@ const normMac = (m: string) => m.trim().toUpperCase().replace(/:/g, '-');
 
 type RowState = { k: 'waiting' } | { k: 'made' } | { k: 'failed'; why: string };
 
-/** A New device's result: each MAC and how it went. */
 interface Created {
   macs: string[];
   states: RowState[];
 }
 
-/** A row's state in words: waiting, made, or why not. */
 function stateWord(s: RowState | undefined) {
   return !s ? null : s.k === 'waiting' ? (
     <span className="text-xs text-gray-500 dark:text-gray-400">waiting</span>
@@ -363,10 +352,6 @@ function stateWord(s: RowState | undefined) {
   );
 }
 
-/**
- * The result of New device, over the page: how many were made and where to approve them (the portal's
- * Device approvals), every MAC with ✓ made or ✕ why, OK. OK, Escape or the backdrop closes it.
- */
 function CreatedDialog({ r, onClose }: { r: Created; onClose: () => void }) {
   const { me } = useSim();
   const made = r.macs.filter((_, i) => r.states[i].k === 'made');
@@ -417,7 +402,6 @@ function NewDevice({
 }: {
   taken: Set<string>;
   onCancel: () => void;
-  /** After Create: every MAC and how it went (the page shows it in a dialog). */
   onCreated: (r: Created) => void;
   onError: (e: string | null) => void;
 }) {
@@ -437,7 +421,6 @@ function NewDevice({
       return out;
     });
   const setAt = (i: number, v: string) => setMacs((list) => list.map((m, j) => (j === i ? v : m)));
-  // Repeats: among the list, or a device the simulator already has.
   const dup = macs.map((m, i) => {
     const v = normMac(m);
     return !!v && (macs.findIndex((x) => normMac(x) === v) !== i || taken.has(v));
@@ -467,7 +450,6 @@ function NewDevice({
       setStates([...st]);
     }
     setBusy(false);
-    // The result: every MAC and how it went, in a dialog over the page until OK.
     onCreated({ macs: list, states: [...st] });
   };
   const reroll = (
@@ -590,10 +572,8 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
             {/* To paste it in the portal, as the portal's ids have. */}
             <CopyButton text={d.mac} label="Copy MAC" />
           </span>
-          {/* The tag beside it says it waits for approval. */}
           {!d.name && unapproved(d) && <span className="text-xs font-medium text-warning-700 dark:text-warning-400">Name it in the portal</span>}
-          {/* Rule 5: online or offline as ● Online / ● Offline; the simulator's other states (off,
-              joining, waiting for approval…) stay as a tag, they say what the device is doing. */}
+          {/* The simulator's other states (off, joining…) stay as a tag: they say what the device is doing. */}
           {d.power && (d.state === 'online' || d.state === 'offline') ? (
             <span title={st.hint}>
               <ConnLabel online={d.state === 'online'} problem />
@@ -702,7 +682,6 @@ function Detail({ d, sites, onError, onDeleted }: { d: SimDevice; sites: Site[];
         <Section n={3} title="Faults" right={<span className="text-xs font-normal text-gray-500 dark:text-gray-400">each happens once, at the next message it concerns</span>}>
           <div className="space-y-1.5">
             {FAULTS.map((g) => (
-              // The stage above its faults on a phone, beside them from sm (nothing wider than the screen).
               <div key={g.stage} className="flex flex-col gap-1 sm:flex-row sm:gap-2">
                 <span className="shrink-0 pt-1.5 text-xs text-gray-500 sm:w-44 dark:text-gray-400">
                   {g.stage}
@@ -967,7 +946,6 @@ const NOISY = new Set(['live', 'upload_chunk']);
 
 function Activity({ d }: { d: SimDevice }) {
   const { entries, drawer, setDrawer } = useSim();
-  // Open on this device: the same link closes it.
   const shown = drawer.open && drawer.device === d.mac;
   const [open, setOpen] = useState<number | null>(null);
   const mine = useMemo(() => entries.filter((e: TraceEntry) => e.device === d.mac && e.source === 'device' && !NOISY.has(e.kind)).slice(-200).reverse(), [entries, d.mac]);
@@ -1022,7 +1000,6 @@ function Activity({ d }: { d: SimDevice }) {
   );
 }
 
-/** The device's own measurement error: open at first, and can be folded to one line. */
 function ErrorsSection({ d, save }: { d: SimDevice; save: (e: Partial<SimErrors> | { ideal: true } | { default: true }) => Promise<void> }) {
   const [open, setOpen] = useState(true);
   const e = d.errors;

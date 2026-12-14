@@ -29,10 +29,7 @@ export function DeviceGlyph({ className = 'size-6' }: { className?: string }) {
   );
 }
 
-/**
- * A device as a tile: the glyph on its side's tint (head brand, tail orange; `any` neutral), solid
- * grey when offline, with its state's dot at the bottom-right corner.
- */
+/** A device as a tile: the glyph on its side's tint, solid grey when offline, with its state's dot. */
 export function DeviceIcon({ side, dot, size = 'md' }: { side: 'head' | 'tail' | 'any'; dot?: DeviceDot; size?: keyof typeof SIZE }) {
   const s = SIZE[size];
   return (

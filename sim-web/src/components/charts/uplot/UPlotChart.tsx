@@ -1,9 +1,5 @@
-// Copied from feed-mapper-portal (src/components/charts/uplot) 2026-11-25, unchanged.
-// Copied from feed-algo-web (src/components/charts/uplot) 2026-11-10, which
-// copied it from unisense-web (src/components/charts/uplot) 2026-08-13.
-// Local addition: `xMode: 'time' | 'index'` — this project plots sample
-// indices, not timestamps. Keep other changes minimal so the two copies
-// stay easy to diff/re-sync.
+// Copied from feed-mapper-portal (src/components/charts/uplot); keep changes minimal so the copies
+// stay easy to diff/re-sync. Local addition: `xMode: 'time' | 'index'` (sample indices, not timestamps).
 
 import { useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react';
 import uPlot from 'uplot';
@@ -27,8 +23,7 @@ export interface UPlotSeriesConfig {
   scale: string;
 }
 
-// One Y axis. Derived automatically from the series' unique `scale`s when
-// `axes` is not provided, but can be passed explicitly for labels/ranges.
+// One Y axis; derived from the series' unique `scale`s when `axes` is not given.
 export interface UPlotAxisConfig {
   scale: string;
   label: string;
@@ -39,8 +34,7 @@ export interface UPlotAxisConfig {
 type ChartMode = 'realtime' | 'historical';
 type XMode = 'time' | 'index';
 
-// Local addition: translucent vertical bands (e.g. to mark the overlap
-// region of each capture on the raw chart).
+// Local addition: translucent vertical bands (e.g. each capture's overlap on the raw chart).
 export interface UPlotRegion {
   from: number;
   to: number;
@@ -60,13 +54,11 @@ interface UPlotChartProps {
   /** Visibility per series (aligned to `series`). Defaults to all visible. */
   seriesVisibility?: boolean[];
   onSeriesToggle?: (index: number) => void;
-  /** uPlot cursor-sync group; charts sharing a key sync their cursors.
-   *  Omit to keep the chart fully independent (no cross-chart cursor sync). */
+  /** uPlot cursor-sync group; charts sharing a key sync their cursors. */
   syncKey?: string;
   /** Show the toolbar (toggles, zoom, view-all). Defaults to true. */
   showToolbar?: boolean;
-  /** Show a "Y-Scale" control letting the user pin manual y-axis ranges
-   *  (per scale). Default off; charts opt in. */
+  /** Show a "Y-Scale" control to pin manual y-axis ranges per scale. Default off. */
   enableYScaleControl?: boolean;
 
   mode?: ChartMode;
@@ -80,16 +72,14 @@ interface UPlotChartProps {
   timeWindow?: number;
 
   // --- controlled zoom (historical always; realtime when onZoom is given) ---
-  // timeRange is the visible window. In realtime it is null when "live"
-  // (auto-scroll); a non-null value pauses the chart at that window.
+  // timeRange is the visible window; in realtime null means "live", a value pauses there.
   timeRange?: { start: number; end: number } | null;
   onZoom?: (min: number, max: number) => void;
   onResetToFullData?: () => void;
 
   // --- controlled selection (for synced groups) ---
-  // When onSelectionChange is provided, the drag-selection is lifted to the
-  // parent: the chart reports its drag and renders the box from `selection`
-  // (so every chart in the group shows the same selection).
+  // With onSelectionChange the drag-selection is lifted to the parent, so every
+  // chart in the group renders the same `selection`.
   selection?: { min: number; max: number } | null;
   onSelectionChange?: (sel: { min: number; max: number } | null) => void;
 
@@ -103,7 +93,6 @@ interface UPlotChartProps {
   onCursorX?: (x: number | null) => void;
 }
 
-// Derive one axis per unique scale, alternating left/right, when not given.
 function deriveAxes(series: UPlotSeriesConfig[]): UPlotAxisConfig[] {
   const seen = new Set<string>();
   const axes: UPlotAxisConfig[] = [];
@@ -147,12 +136,9 @@ export default function UPlotChart({
 }: UPlotChartProps) {
   const onCursorXRef = useRef(onCursorX);
   onCursorXRef.current = onCursorX;
-  // Controlled when a parent provides zoom handling (historical always; realtime
-  // IMU group). Grouped selection when onSelectionChange is provided.
   const controlledZoom = !!onZoom;
   const grouped = !!onSelectionChange;
 
-  // Clamp a visible-window duration (seconds) to the configured zoom limits.
   const clampRange = (r: number) => {
     let out = r;
     if (minRange != null) out = Math.max(out, minRange);
@@ -165,7 +151,6 @@ export default function UPlotChart({
   const plotRef = useRef<uPlot | null>(null);
   const [measuredWidth, setMeasuredWidth] = useState(0);
 
-  // Interaction refs (ported from the original realtime/historical charts)
   const isInteractingRef = useRef(false); // realtime: pause auto-scroll
   const isDraggingRef = useRef(false);
   const hasZoomedRef = useRef(false); // realtime: zoom-once guard per drag
@@ -178,13 +163,11 @@ export default function UPlotChart({
   const [isZoomed, setIsZoomed] = useState(false);
   const [showTooltip, setShowTooltip] = useState(true);
 
-  // Manual y-axis ranges per scale key (absent/null = auto-fit to data). The
-  // scales' range functions read the ref, so toggling auto/manual never
-  // requires rebuilding the chart.
+  // Manual y-axis ranges per scale key (absent/null = auto-fit). The range
+  // functions read the ref, so toggling auto/manual never rebuilds the chart.
   const [yRanges, setYRanges] = useState<Record<string, { min: number; max: number } | null>>({});
   const yRangesRef = useRef(yRanges);
   const [showYScale, setShowYScale] = useState(false);
-  // Input drafts for the Y-Scale popover, keyed by scale.
   const [yDraft, setYDraft] = useState<Record<string, { min: string; max: string }>>({});
   const [hoveredPoint, setHoveredPoint] = useState<{
     time: number;
@@ -192,15 +175,12 @@ export default function UPlotChart({
     x: number;
     y: number;
   } | null>(null);
-  // Internal drag-selection (time range) when not part of a synced group.
   const [internalSelection, setInternalSelection] = useState<{
     min: number;
     max: number;
   } | null>(null);
 
-  // The selection to display: the parent's (group) or our own.
   const activeSelection = grouped ? controlledSelection ?? null : internalSelection;
-  // Report a drag selection to the parent (group) or keep it local.
   const reportSelection = (sel: { min: number; max: number } | null) => {
     if (grouped) onSelectionChangeRef.current?.(sel);
     else setInternalSelection(sel);
@@ -218,10 +198,8 @@ export default function UPlotChart({
   const effectiveWidth = width && width > 0 ? width : measuredWidth;
   const ready = effectiveWidth > 0;
 
-  // Self-measure the container when no explicit width is given. We measure with
-  // integer offsetWidth and ignore no-op changes so sub-pixel jitter can't drive
-  // a resize loop. Combined with `min-w-0` on the root (so the chart never forces
-  // its grid/flex track wider), this is loop-free.
+  // Self-measure when no width is given: integer widths and ignored no-op changes (plus
+  // `min-w-0` on the root) keep sub-pixel jitter from driving a resize loop.
   useLayoutEffect(() => {
     if (width && width > 0) return;
     const el = outerRef.current;
@@ -247,7 +225,6 @@ export default function UPlotChart({
     [series, resolvedAxes, regions]
   );
 
-  // Keep callback/ref mirrors fresh without rebuilding the chart.
   useEffect(() => {
     onZoomRef.current = onZoom;
   }, [onZoom]);
@@ -276,14 +253,12 @@ export default function UPlotChart({
     return () => observer.disconnect();
   }, []);
 
-  // Initialize / rebuild the chart. Waits for a real width so it never
-  // instantiates at a fallback size and then grows.
+  // Waits for a real width so the chart never starts at a fallback size and then grows.
   useEffect(() => {
     if (!containerRef.current || !ready) return;
 
     const xAxisColor = isDarkMode ? '#ffffff' : '#000000';
 
-    // Build Y scales (with optional fixed ranges).
     const scales: uPlot.Scales = { x: { time: xMode === 'time' } };
     if (mode === 'historical') {
       scales.x = {
@@ -302,8 +277,7 @@ export default function UPlotChart({
         scales[axis.scale] = { range: () => r };
       } else {
         const key = axis.scale;
-        // Auto-fit (uPlot's default 10% padded range) unless the user has
-        // pinned a manual range via the Y-Scale control.
+        // Auto-fit (10% padded) unless pinned via the Y-Scale control.
         scales[key] = {
           range: (_u, dataMin, dataMax) => {
             const manual = yRangesRef.current[key];
@@ -328,8 +302,7 @@ export default function UPlotChart({
           if (min == null || max == null || !isFinite(min) || !isFinite(max) || max <= min) {
             return [];
           }
-          // Budget ~one label per 120px of plot area so labels never overlap,
-          // however wide or narrow the panel is.
+          // ~One label per 120px so labels never overlap.
           const plotWidthPx = u.bbox.width / (window.devicePixelRatio || 1);
           const maxLabels = Math.max(2, Math.floor(plotWidthPx / 120));
           const incr =
@@ -369,7 +342,6 @@ export default function UPlotChart({
       })),
     ];
 
-    // Series: index 0 is time, then one per config entry.
     const uSeries: uPlot.Series[] = [
       { label: xMode === 'time' ? 'Time' : 'Sample' },
       ...series.map((s, i) => ({
@@ -381,8 +353,6 @@ export default function UPlotChart({
         // Stepped values hold until the next: a gap (null) means not known then, so it stays a gap.
         spanGaps: !stepped,
         ...(stepped ? { paths: uPlot.paths.stepped!({ align: 1 }) } : {}),
-        // Leave points at uPlot's default: markers auto-appear once samples are
-        // spaced far enough apart (i.e. when zoomed in), and hide when dense.
       })),
     ];
 
@@ -398,7 +368,6 @@ export default function UPlotChart({
       axes: uAxes,
       series: uSeries,
       hooks: {
-        // Paint the region bands over the plot area (local addition).
         draw: [
           (u: uPlot) => {
             if (!regions || regions.length === 0) return;
@@ -418,10 +387,8 @@ export default function UPlotChart({
             ctx.restore();
           },
         ],
-        // Re-assert any manual (pinned) y ranges after an x-scale change —
-        // zooming/panning re-ranges the y scales and would otherwise snap them
-        // back to auto-fit. Guarded (only sets when different, ignores y keys)
-        // so it cannot recurse.
+        // Re-assert pinned y ranges after an x-scale change (zoom/pan would snap them
+        // back to auto-fit). Only sets when different and ignores y keys, so no recursion.
         setScale: [
           (u: uPlot, key: string) => {
             if (key !== 'x') return;
@@ -435,9 +402,7 @@ export default function UPlotChart({
             }
           },
         ],
-        // Fires on release (uPlot does not fire this during the drag). The live
-        // label is driven by the mouse handlers attached below. Here we only
-        // apply the zoom, once.
+        // Fires on release only; the live label comes from the mouse handlers below.
         setSelect: [
           (u) => {
             const sel = u.select;
@@ -445,18 +410,14 @@ export default function UPlotChart({
               hasZoomedRef.current = true;
               const rawMin = u.posToVal(sel.left, 'x');
               const rawMax = u.posToVal(sel.left + sel.width, 'x');
-              // Clamp the dragged window to the zoom limits (around its center).
               const clamped = clampRange(rawMax - rawMin);
               const center = (rawMin + rawMax) / 2;
               const min = center - clamped / 2;
               const max = center + clamped / 2;
 
               if (onZoomRef.current) {
-                // Controlled (historical, or realtime IMU group) — let the
-                // parent own the zoom window (and sync it to the group).
                 onZoomRef.current(min, max);
               } else if (mode === 'realtime') {
-                // Standalone realtime — zoom the buffer in place.
                 u.setScale('x', { min, max });
                 setIsZoomed(true);
               }
@@ -518,10 +479,8 @@ export default function UPlotChart({
     const plot = new uPlot(opts, initData, containerRef.current);
     plotRef.current = plot;
 
-    // Drive the selection-range label from raw drag events — uPlot's setSelect
-    // hook only fires on release, so it can't show a live label during the drag.
-    // We report the selected time range; the box is rendered from `activeSelection`
-    // (which, for a synced group, is the shared parent selection on every chart).
+    // Raw drag events drive the live selection label (setSelect fires only on release);
+    // the box is rendered from `activeSelection`.
     let dragging = false;
     let startX = 0;
 
@@ -566,13 +525,10 @@ export default function UPlotChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDarkMode, mode, xMode, configKey, syncKey, ready, stepped]);
 
-  // --- Data updates ---
   useEffect(() => {
     if (!plotRef.current || !data || data[0].length === 0) return;
 
     if (mode === 'realtime' && controlledZoom) {
-      // Group-controlled realtime: parent owns the window. A non-null timeRange
-      // pauses the chart at that window; null means "live" (auto-scroll).
       plotRef.current.setData(data);
       if (timeRange) {
         plotRef.current.setScale('x', { min: timeRange.start, max: timeRange.end });
@@ -597,14 +553,12 @@ export default function UPlotChart({
     }
   }, [data, timeWindow, timeRange, mode]);
 
-  // Resize the plot when the measured/explicit width changes.
   useEffect(() => {
     if (plotRef.current && effectiveWidth > 0 && height > 0) {
       plotRef.current.setSize({ width: effectiveWidth, height });
     }
   }, [effectiveWidth, height]);
 
-  // Apply visibility without rebuilding.
   useEffect(() => {
     if (!plotRef.current) return;
     resolvedVisibility.forEach((visible, i) => {
@@ -612,9 +566,7 @@ export default function UPlotChart({
     });
   }, [resolvedVisibility]);
 
-  // --- Toolbar handlers ---
-  // "Go Live" (realtime): controlled groups ask the parent to clear the window;
-  // standalone charts reset their own scale to the live window.
+  // "Go Live": controlled groups ask the parent; standalone charts reset their own scale.
   const handleResetToLive = () => {
     if (controlledZoom) {
       onResetToFullDataRef.current?.();
@@ -631,7 +583,6 @@ export default function UPlotChart({
   const handleViewAll = () => {
     if (controlledZoom) {
       if (mode === 'realtime') {
-        // Show the full buffer (paused) across the group.
         if (data[0]?.length > 0) {
           onZoomRef.current?.(data[0][0] as number, data[0][data[0].length - 1] as number);
         }
@@ -640,7 +591,6 @@ export default function UPlotChart({
       }
       return;
     }
-    // Standalone realtime: show full buffer in place.
     if (plotRef.current && data[0]?.length > 0) {
       isInteractingRef.current = true;
       setIsZoomed(true);
@@ -669,7 +619,6 @@ export default function UPlotChart({
     }
   };
 
-  // --- Y-Scale (manual y-axis range) handlers ---
   const applyYRange = (scaleKey: string, manual: { min: number; max: number } | null) => {
     yRangesRef.current = { ...yRangesRef.current, [scaleKey]: manual };
     setYRanges(yRangesRef.current);
@@ -683,8 +632,7 @@ export default function UPlotChart({
     }
   };
 
-  // Open the popover with drafts seeded from the manual range (if pinned) or
-  // the chart's current visible range, so the user edits from what they see.
+  // Drafts start from the pinned range or the visible one, so the user edits from what they see.
   const toggleYScalePopover = () => {
     if (!showYScale) {
       const u = plotRef.current;
@@ -716,8 +664,7 @@ export default function UPlotChart({
   const xRange =
     (plotRef.current?.scales.x.max ?? 0) - (plotRef.current?.scales.x.min ?? 0);
 
-  // Pixel geometry of the selection box for THIS panel (each panel in a synced
-  // group computes its own from the shared {min,max} time range).
+  // Each panel in a synced group computes its own box from the shared {min,max}.
   const selBox = (() => {
     if (!activeSelection || !plotRef.current) return null;
     const u = plotRef.current;
@@ -880,7 +827,6 @@ export default function UPlotChart({
         </div>
       )}
 
-      {/* Chart + selection label */}
       <div className="relative">
         <div
           ref={containerRef}
@@ -888,7 +834,6 @@ export default function UPlotChart({
           style={{ minHeight: height }}
         />
 
-        {/* Selection rectangle + time-range label (synced across the group) */}
         {selBox && (
           <>
             <div
@@ -915,7 +860,6 @@ export default function UPlotChart({
         )}
       </div>
 
-      {/* Hover tooltip */}
       {showTooltip && hoveredPoint && (
         <div
           className="pointer-events-none absolute z-50 rounded-lg border border-gray-300 bg-white p-3 shadow-lg dark:border-gray-600 dark:bg-gray-800"

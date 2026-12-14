@@ -39,17 +39,14 @@ export type Three<T> = [T, T, T];
 /** A simulated device (devices.View). */
 export interface SimDevice {
   mac: string;
-  /** Its name on mapper-server, given in the portal when it is approved (and renamed there); absent until then. */
+  /** Its name on mapper-server, given in the portal on approval; absent until then. */
   name?: string;
   power: boolean;
   /** What each CT is actually on (null: nothing). */
   clamps: Three<Clamp | null>;
   /** What the app's assignment says each channel is on. */
   assigned: Three<Clamp | null>;
-  /**
-   * Install's wiring (simulator only): the slot each port reads on that terminal, 0 = not used; the
-   * next saved assignment there applies it. Absent: in order.
-   */
+  /** Install's wiring (sim only): the slot each port reads, 0 = unused; applied by the next saved assignment. Absent: in order. */
   wiring?: { site: string; terminal: string; slots: [number, number, number] } | null;
   errors: SimErrors;
   battery: number;
@@ -136,9 +133,7 @@ export interface Me {
   /** The signed-in tester; null when sign-in is on and nobody is signed in. */
   name: string | null;
   auth: 'on' | 'off';
-  /** mapper-server's address. */
   target: string;
-  /** The portal, for links to it. */
   portal_url: string;
   /** Whether mapper-server answered the sim-server's last probe (every 10 s). */
   target_ok?: boolean;
@@ -194,10 +189,7 @@ export interface Terminal {
   name: string;
   side: 'head' | 'tail';
   channels: 1 | 2 | 3;
-  /**
-   * Its phases, read only (the sim-server's): phases_override if set, else the phases of the source on
-   * its first wired slot, else its channels. The partner's record the app installs by.
-   */
+  /** Read only: phases_override, else the first wired slot's source phases, else channels. The app installs by it. */
   phases?: 1 | 2 | 3;
   /** Set by hand (e.g. a single-phase tap off a 3-phase line = 1); absent: from the wiring. */
   phases_override?: 1 | 2 | 3;
@@ -251,12 +243,9 @@ export interface Expected {
   alike?: string[];
   /** Cannot tell is right too: its load stayed level in the capture, or its line may be alike to a head's (maybe_alike). */
   either?: boolean;
-  /** Heads (names) whose line carries the same waveform, with a load that barely changes in a capture: a run may not tell them apart. */
+  /** Heads (names) on the same waveform with a near-level load: a run may not tell them apart. */
   maybe_alike?: string[];
-  /**
-   * With kind inconclusive: the phases of one three-phase line that share one load, only 120°
-   * apart: which phase is which cannot be told (Phases unclear); head and pairs say how it is wired.
-   */
+  /** Inconclusive: one 3-phase line sharing one load, so which phase is which cannot be told (head/pairs: the real wiring). */
   phases_alike?: boolean;
 }
 
@@ -267,8 +256,7 @@ export interface Site {
   instances: Instance[];
   terminals: Terminal[];
   created_at: string;
-  /** What a run should conclude for each tail terminal, with every head in it. */
-  /** `with`: other tails on the same line: the answer is for this tail run alone; together, Cannot tell. */
+  /** What a run should conclude for each tail; `with`: tails on the same line (run together: Cannot tell). */
   answers?: { terminal: string; expected: Expected; with?: string[] }[];
   lines?: Line[];
 }
@@ -308,7 +296,7 @@ export interface EndVerdict {
   verdict: VerdictKind;
   channel_ok?: boolean;
   note: string;
-  /** The server's reason_detail, as it is (a no head's size_mismatch, S-1). */
+  /** The server's reason_detail, as it is (e.g. a no head's size_mismatch). */
   reason_detail?: unknown;
   /** Missed: the simulator settings that change the current's size on the tail and its head. */
   settings?: string[];

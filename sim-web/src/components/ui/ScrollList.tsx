@@ -5,11 +5,9 @@ const STICK = 80;
 const GAP = 12;
 
 /**
- * The list column of a master-detail page (Sites, Sources, Devices, App users): its head (the search
- * box) stays put and only the list scrolls. From lg it is kept in view beside the detail (sticky
- * under the top bar) and reaches down to just above the Messages bar (folded or open), measured as
- * the page moves, so no row hides under it; the detail scrolls with the page. Narrower, it is capped
- * and scrolls too. `scrollRef`: the scrolling element (positioned: a row's offsetTop is measured in it).
+ * A master-detail page's list column: the head stays put, only the list scrolls. From lg it is sticky
+ * and reaches to just above the Messages bar (re-measured as the page moves), so no row hides under it.
+ * `scrollRef`: the scrolling element (positioned: a row's offsetTop is measured in it).
  */
 export function ScrollList({ head, children, scrollRef }: { head?: ReactNode; children: ReactNode; scrollRef?: Ref<HTMLDivElement> }) {
   const box = useRef<HTMLDivElement>(null);

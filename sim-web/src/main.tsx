@@ -22,7 +22,6 @@ import UsersPage from './pages/UsersPage';
 import './index.css';
 
 const router = createBrowserRouter([
-  // The simulator: sidebar and top bar, like the Feed Mapper Portal.
   {
     path: '/',
     element: <Layout />,
@@ -48,9 +47,8 @@ const router = createBrowserRouter([
         path: 'u/:user/sites/:site',
         element: <SiteLayout />,
         children: [
-          // The map; Measure (B) and a cable end's install steps open over it (?measure=1, ?end=, ?mac=).
+          // The map; Measure and a cable end's install steps open over it (?measure=1, ?end=, ?mac=).
           { index: true, element: <SitePage /> },
-          // Install (F): the site's cable ends; the steps open over it (?end=, ?mac=).
           { path: 'install', element: <InstallPage /> },
           { path: 'measure', element: <ToSite search="?measure=1" /> },
           // One run, start to results, at one address (progress, then its results in place).
@@ -59,7 +57,6 @@ const router = createBrowserRouter([
           { path: 'runs/:runId/results', element: <ToSite run /> },
           { path: 'settle', element: <SettleList /> },
           { path: 'runs', element: <RunsPage /> },
-          // The site's devices: search, filters, a device's sheet (watch over the site's WebSocket).
           { path: 'devices', element: <AppDevicesPage /> },
           // The old Results page: what is left to settle.
           { path: 'results', element: <Navigate to="../settle" replace /> },

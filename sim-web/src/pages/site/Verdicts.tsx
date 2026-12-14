@@ -38,7 +38,6 @@ export function runTone(state: string, counts: Partial<Record<VerdictKind, numbe
   return 'success';
 }
 
-/** A tone as text colour (for a line of words). */
 export const TONE_TEXT: Record<Tone, string> = {
   error: 'text-error-600 dark:text-error-400',
   warning: 'text-warning-700 dark:text-warning-400',
@@ -48,7 +47,7 @@ export const TONE_TEXT: Record<Tone, string> = {
   violet: 'text-violet-600 dark:text-violet-400',
 };
 
-/** One verdict as the simulator's own score (rule 8): the violet SIM pill (pages/site/SimScore). */
+/** One verdict as the simulator's own score: the violet SIM pill. */
 export function VerdictBadge({ v }: { v: VerdictKind }) {
   return <SimScore k={v} />;
 }
@@ -60,7 +59,7 @@ export function verdictLine(counts: Partial<Record<VerdictKind, number>>): strin
     .join(' · ');
 }
 
-/** Non-zero counts as the simulator's own score pills (rule 8), worst first. */
+/** Non-zero counts as the simulator's own score pills, worst first. */
 export function VerdictCounts({ counts }: { counts: Partial<Record<VerdictKind, number>> }) {
   if (!VERDICTS.some((k) => (counts[k] ?? 0) > 0)) return <span className="text-xs text-gray-500">no tail ends</span>;
   return <SimCounts counts={counts} />;

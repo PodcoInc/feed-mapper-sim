@@ -51,7 +51,6 @@ export default function UsersPage() {
     return () => window.clearInterval(t);
   }, [reload]);
 
-  // Each user's runs, newest first, with the site they were on.
   const runsOf = useMemo(() => {
     const m = new Map<string, (VerdictSummary & { site: string })[]>();
     for (const [site, list] of runs) for (const v of list) m.set(v.user.id, [...(m.get(v.user.id) ?? []), { ...v, site }]);
@@ -138,10 +137,7 @@ function TokenBadge({ u }: { u: AppUser }) {
   );
 }
 
-/**
- * A run's outcome: failed in red words (the code is the run's, on its page), the state as every page
- * says it, or the simulator's score on it (rule 8: violet SIM pills, never the status colours).
- */
+/** A run's outcome: failed in red words, the state, or the simulator's score (violet SIM pills, never the status colours). */
 function verdictWords(v: VerdictSummary): ReactNode {
   if (v.state === 'failed') return <span className="text-error-600 dark:text-error-400">Failed · {failureName(v.failure_reason)}</span>;
   if (v.state !== 'done') return <span>{runStateLabel(v.state)}</span>;
@@ -234,7 +230,6 @@ export function TtlSelect({ value, onChange }: { value: number; onChange: (v: nu
   );
 }
 
-/** A new token (for every site): how long, auto renew. */
 function TokenForm({
   initial,
   submitLabel,
@@ -414,7 +409,6 @@ function UserDetail({
               Auto renew
             </label>
             <span className="ml-auto flex gap-2">
-              {/* As every removing button: red outline, and asked first (the user is signed out of the app). */}
               <Button
                 size="xs"
                 variant="destructive"
@@ -521,7 +515,6 @@ function UserDetail({
                 return (
                   <tr key={r.run_id} className="border-t border-gray-100 dark:border-gray-800">
                     <td className="py-2.5 pr-3">
-                      {/* Named by when it was queued (rule 2), its id small under it. */}
                       <Link className="font-medium text-brand-600 hover:underline dark:text-brand-400" title={fullWhen(r.queued_at)} to={`${appLink(r.site)}/runs/${encodeURIComponent(r.run_id)}`}>
                         {runName(r)}
                       </Link>

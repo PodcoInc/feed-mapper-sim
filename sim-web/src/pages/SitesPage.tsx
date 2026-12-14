@@ -10,17 +10,15 @@ import { SiteDetail, tabOf } from './SiteDetailPage';
 import { SimCounts } from './site/SimScore';
 
 /**
- * Sites (design §6), like Devices and Signal sources: the app backend's sites on the left, the
- * chosen one on the right with its tabs. On the Map tab the list folds away so the canvas has
- * the width; the site's name above it switches sites, ☰ beside it shows the list again. Making a site does not call
- * mapper-server: its domain appears when the first device is assigned.
+ * Sites: the app backend's sites on the left, the chosen one on the right. On the Map tab the list
+ * folds away for the canvas. Making a site does not call mapper-server: its domain appears when
+ * the first device is assigned.
  */
 export default function SitesPage() {
   const { site: id } = useParams();
   const nav = useNavigate();
   const [params] = useSearchParams();
   const adding = params.get('new') !== null;
-  // Map (the old ?tab=workspace too), Runs, else Overview.
   const tab = tabOf(params.get('tab'));
   const [sites, setSites] = useState<Site[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +119,6 @@ function SiteList({ sites, chosen, onChoose, onFold }: { sites: Site[]; chosen?:
 }
 
 function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () => void }) {
-  // mapper-server does not answer: its domain cannot be read, and that is said.
   const targetDown = useSim().me?.target_ok === false;
   const [domain, setDomain] = useState<SiteDomain | null>(null);
   const [last, setLast] = useState<VerdictSummary | null | undefined>(undefined);
@@ -180,11 +177,10 @@ function SiteRow({ site, on, onClick }: { site: Site; on: boolean; onClick: () =
   );
 }
 
-/** The last run: when, then the simulator's score on it (rule 8: violet SIM pills, red words only for a wrong answer); a failed run in red words. */
+/** The last run: when, then the simulator's score (violet SIM pills, red words only for a wrong answer). */
 function LastRun({ v }: { v: VerdictSummary | null | undefined }) {
   if (v === undefined) return null;
   if (v === null) return <span>no runs yet</span>;
-  // When (rule 3: one format down the list, the full time on hover); why a run failed in words, its code on hover.
   const at = shortWhen(v.queued_at, { relative: false });
   if (v.state === 'failed')
     return (

@@ -1,9 +1,6 @@
 import { when } from './results';
 
-/**
- * What a device's current is: a reading of its last status report (about every minute), or live
- * while it is watched. The same words in the app and the portal (portal utils/reading.ts).
- */
+/** A device's current: its last status report (about every minute), or live while watched. Same words as portal utils/reading.ts. */
 
 /** Past this, a report is late: shown on the card, not only on hover. */
 export const LATE_MS = 120_000;

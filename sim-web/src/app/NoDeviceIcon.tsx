@@ -1,7 +1,6 @@
 /**
- * No device on the cable end now (its device was taken off): a device outline with a slash, in
- * grey, beside the end's name; `title` says so on hover ("No device now · result kept"). The same
- * in the app, the simulator and the portal (keep the copies alike).
+ * No device on the cable end now: a device outline with a slash. The same in the app, the simulator
+ * and the portal (keep the copies alike).
  */
 export function NoDeviceIcon({ title, size = 16, className = '' }: { title: string; size?: number; className?: string }) {
   return (

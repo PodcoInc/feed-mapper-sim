@@ -7,9 +7,8 @@ export type TailKey = 'uninstalled' | 'gone' | Status;
 
 /**
  * Where a tail stands in a site's summary, the same on the site's map and its card in the Sites list.
- * `device`: a device is on it now; `kept`: none, but it is known with its result kept (cable-end-persist).
- * No device and no result of its own (none, or not tested): not installed. Its result no longer counts
- * (Not right, replaced, cleared): gone. Else its status (replaced but its suggestion still standing: that status).
+ * `device`: a device is on it now; `kept`: none, but it is known with its result kept.
+ * No device and no result of its own: not installed.
  */
 export function tailKey(r: ResultRow | undefined, where: { device: boolean; kept: boolean }): TailKey {
   if (!where.device && !(where.kept && r && r.status !== 'untested')) return 'uninstalled';

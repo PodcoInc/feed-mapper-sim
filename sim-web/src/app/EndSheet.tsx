@@ -20,9 +20,8 @@ export function tailsOfHead(rows: ResultRow[], headId: string | null): ResultRow
 const settledBy = (r: ResultRow) => (r.how && r.decided_by ? `${r.how === 'decided' ? 'decided' : 'confirmed'} by ${who(r.decided_by)}` : null);
 
 /**
- * The sheet of a card that has no tail sheet (D, the same skeleton, no settle buttons): a head (its tails,
- * each opening its own sheet), or a tail the app has no record of yet (never installed). Its device
- * is a header line with its ▶ Watch (EndHeadLine, EndWatch); it is changed only from the site page's + Install (one way in).
+ * The sheet of a card that has no tail sheet (the same skeleton, no settle buttons): a head, or a
+ * tail the app has no record of yet. Its device is changed only from the site page's + Install.
  */
 export function EndSheet({
   name,
@@ -54,10 +53,8 @@ export function EndSheet({
 }) {
   const head = side === 'head';
   const tails = head ? tailsOfHead(rows, id) : [];
-  // A result to keep when its device is gone: a tail on it (a head is settled by its tails; its own
-  // No tail row is not one: QA-50 H-27). A tail never installed has none.
+  // A head is settled by its tails; its own No tail row is not a result to keep.
   const hasResult = tails.length > 0;
-  // A head: what its tails say (no device and no result: put one on). A tail never installed: as a tail sheet's Not tested.
   const words = head
     ? !end && !hasResult
       ? { title: headWords(name, []).title, next: noDeviceNext(name, 'head'), lead: null }
@@ -69,13 +66,11 @@ export function EndSheet({
         const c = { k: 'not_tested' as const, notRecorded: false, tail: name, noDevice: !end };
         return { title: explainSheet(c).title, next: sheetNextFor(c, null, true, end ? null : name), lead: null };
       })();
-  // A head with tails on it: as they stand (a conflict first, then one to confirm; all settled: matched);
-  // its own row may be an older run's (QA-50B H-45: No tail with a tail to confirm). Without: its row.
+  // A head with tails on it: as they stand; its own row may be an older run's. Without: its row.
   const status: Status = !head ? 'not_tested' : (headStatusOfTails(tails.map((t) => t.status)) ?? (row ? statusOfEnd(row.status, row.how, row.reason, 'head') : 'not_tested'));
 
   return (
     <div className={SHEET_BOX}>
-      {/* Fixed at the top, as every sheet: the grip, the end and its state, ×. */}
       <div className="shrink-0 border-b border-gray-100 px-4 pt-2 pb-2 dark:border-gray-800">
         <div className={GRIP_CLASS} aria-hidden />
         <div className="flex items-center gap-2">
@@ -87,18 +82,14 @@ export function EndSheet({
             ×
           </button>
         </div>
-        {/* Whose it is and its device now, ▶ Watch at its end (my-tails §5). */}
         <EndHeadLine side={side} end={end} owner={row?.cable_end.user ?? end?.user ?? null} />
       </div>
       <ScrollBody className="px-4 pt-2 pb-3">
         <div className="space-y-2.5 pt-1.5 text-sm">
-          {/* Its watch first (the live current, or why not): now, before what the runs found. */}
           {end && <EndWatch end={end} owner={row?.cable_end.user ?? end.user ?? null} />}
           <p className="text-[16px] leading-snug font-semibold text-gray-900 dark:text-white">{words.title}</p>
-          {/* Next only when the reader has something to do. */}
           {words.next && <Next text={words.next} />}
           {words.lead && <p className="text-[13px] text-gray-600 dark:text-gray-300">{words.lead}</p>}
-          {/* Its tails, each with its status and who settled it: a tap opens that tail's sheet. */}
           {tails.length > 0 && (
             <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-gray-800 dark:border-gray-700">
               {tails.map((t) => (

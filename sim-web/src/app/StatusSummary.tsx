@@ -5,9 +5,7 @@ import { STATUS, StatusChip, type Status } from './StatusChip';
  * Kept the same as the portal's StatusSummary (feed-mapper-portal src/components/ui/StatusSummary.tsx).
  *
  * What a site's tails stand at, said once: a big "N / M mapped", a bar with a segment per state as
- * wide as its count, and a chip per state (mark, word, count). Every state the app shows, in this
- * order: the statuses, then a result that no longer counts (grey ring, as its grey line badge), not
- * tested, not installed (solid neutral grey).
+ * wide as its count, and a chip per state.
  */
 export type SummaryKey = Status | 'gone' | 'not_installed';
 
@@ -26,7 +24,7 @@ export const SUMMARY_ORDER: SummaryKey[] = [
 
 export const SUMMARY_LABEL: Record<SummaryKey, string> = {
   ...(Object.fromEntries(Object.entries(STATUS).map(([k, s]) => [k, s.label])) as Record<Status, string>),
-  // A result that no longer stands (newer run, replaced, cleared, not right): the cable needs measuring again (renamed 2026-12-11).
+  // A result that no longer stands (newer run, replaced, cleared, not right): the cable needs measuring again.
   gone: 'Needs a new run',
   not_installed: 'Not installed',
 };
@@ -34,7 +32,6 @@ export const SUMMARY_LABEL: Record<SummaryKey, string> = {
 /** The rule under the summary, word for word in the app and the portal. */
 export const MAPPED_RULE = "Mapped: tails with a decided result (matched, or confirmed not connected), of all the site's tails, everyone's.";
 
-/** Mapped: matched, or confirmed not connected. */
 export const mappedOf = (c: Partial<Record<SummaryKey, number>>) => (c.matched ?? 0) + (c.not_connected ?? 0);
 
 /** A bar segment's look: a status's colour; no longer counts a grey ring; not installed solid grey. */

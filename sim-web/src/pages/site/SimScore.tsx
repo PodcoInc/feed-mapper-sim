@@ -2,13 +2,10 @@ import type { VerdictKind } from '../../api/types';
 import { VERDICT, VERDICTS } from './Verdicts';
 
 /**
- * The simulator's own score on a run (rule 8, docs/design/app/ui-rules): Correct, Not decided, Wrong
- * answer… are the simulator's judgement, not a tail's status, so they never take the status
- * colours. A violet pill with a small SIM tag; only "Wrong answer" (and "Missed") has red words, as
- * a warning.
+ * The simulator's own score on a run: its judgement, not a tail's status, so it never takes the
+ * status colours. A violet SIM pill; only "Wrong answer" and "Missed" have red words.
  */
 
-/** Each score's mark, in front of its word. */
 const MARK: Record<VerdictKind, string> = {
   correct: '✓',
   undecided: '≈',
@@ -18,7 +15,6 @@ const MARK: Record<VerdictKind, string> = {
   unknown: '?',
 };
 
-/** The scores that are a warning (red words). */
 export const SIM_WARN: VerdictKind[] = ['wrong', 'missed'];
 
 /** The violet of the simulator's own things, for bars and numbers that go with the pills. */

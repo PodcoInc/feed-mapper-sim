@@ -1,10 +1,6 @@
 import { chColor } from './channels';
 
-/**
- * Which head channel goes with which tail channel: a dot in each channel's colour beside its number,
- * the numbers in plain text so they read on any card ("● ch2 → ● ch2" for one channel, "● 1 → ● 1"
- * a pair for more).
- */
+/** Which head channel goes with which tail channel; the numbers in plain text so they read on any card. */
 export function ChannelPairs({ pairs, className = '' }: { pairs: number[][]; className?: string }) {
   const one = pairs.length === 1;
   const ch = (n: number) => (

@@ -13,10 +13,8 @@ import { useConfirm } from '../components/ui/Confirm';
 import { sourcePhase } from '../app/explain';
 
 /**
- * Signal sources (design §10): templates of a line's current. A list on the left, each with its
- * current moving; the chosen one on the right, its parameters in three groups that say what each
- * does, beside a live scope that follows the edits before they are saved. New sources start from
- * an example.
+ * Signal sources: templates of a line's current. The chosen one's parameters beside a live scope
+ * that follows the edits before they are saved. New sources start from an example.
  */
 
 type Draft = Pick<SignalSource, 'name' | 'phases' | 'imbalance_pct' | 'freq_hz' | 'rms_a' | 'phase_deg' | 'harmonics' | 'phase_harmonics' | 'load' | 'phase_loads'>;
@@ -199,7 +197,6 @@ function maxLoadOf(d: Pick<Draft, 'load'> & Partial<Pick<Draft, 'phases' | 'phas
 }
 /** The highest instantaneous current, roughly: the scopes' scale. */
 function peakOf(d: Pick<Draft, 'rms_a' | 'harmonics' | 'load'> & Partial<Pick<Draft, 'phases' | 'phase_harmonics' | 'imbalance_pct' | 'phase_loads'>>): number {
-  // The phase most pointed at its highest load.
   const crest = (hs: Harmonic[]) => hs.reduce((a, h) => a + h.pct / 100, 1) / Math.sqrt(hs.reduce((a, h) => a + (h.pct / 100) ** 2, 1));
   const n = d.phases === 3 ? 3 : 1;
   const x = { phases: d.phases ?? 1, harmonics: d.harmonics, phase_harmonics: d.phase_harmonics, load: d.load, phase_loads: d.phase_loads };
@@ -217,7 +214,6 @@ const SERVER_MIN_AMPS = 0.5;
 
 const amps = (v: number) => `${v >= 10 ? Math.round(v) : Math.round(v * 10) / 10} A`;
 
-/** The lowest the current gets with its load. */
 function actualLow(rmsA: number, l: SourceLoad): number {
   if (l.kind === 'random') return (rmsA * (l.min_pct ?? 30)) / 100;
   if (l.kind === 'steps') return (rmsA * Math.min(100, ...(l.steps ?? []).map((s) => s.pct))) / 100;
@@ -257,7 +253,6 @@ function peakEffect(h: Harmonic): string {
   return 'tilts the wave';
 }
 
-/** The phase angle that makes a harmonic of this order point or flatten the peak. */
 function angleFor(order: number, want: 'pointed' | 'flat'): number {
   const a = ((want === 'pointed' ? 90 : 270) - order * 90) % 360;
   return a < 0 ? a + 360 : a;
@@ -275,10 +270,7 @@ function thdText(s: Pick<SignalSource, 'phases' | 'harmonics' | 'phase_harmonics
 /** √(sum of %²): the harmonics together against the fundamental. */
 const thdOf = (hs: Harmonic[]) => Math.sqrt(hs.reduce((a, h) => a + h.pct * h.pct, 0));
 
-/**
- * Two cycles of a source's shape (the fundamental and its harmonics; L1–L3 on a three-phase one),
- * worked out here from its parameters: it does not move, it only shows the shape.
- */
+/** Two cycles of a source's shape, worked out here from its parameters (static). */
 function Shape({ src, height = 26 }: { src: Pick<SignalSource, 'phases' | 'phase_deg' | 'harmonics' | 'phase_harmonics'>; height?: number }) {
   const N = 80;
   const w = 100;
@@ -402,7 +394,7 @@ function Editor({
   const [show, setShow] = useState<'one' | 'three' | 'beside'>('one');
   const [beside, setBeside] = useState('');
   const [steady, setSteady] = useState(true);
-  // Scroll's speed: 1/60 (a 60 Hz cycle a second) unless chosen otherwise (remembered in this browser; user 2026-12-11).
+  // Scroll's speed: 1/60 (a 60 Hz cycle a second) unless chosen otherwise (remembered in this browser).
   const [speed, setSpeed] = useState<number>(() => {
     const v = Number(localStorage.getItem(SCROLL_SPEED_KEY));
     return SCROLL_SPEEDS.includes(v) ? v : 1 / 60;
@@ -424,7 +416,6 @@ function Editor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saved]);
 
-  // The scopes start again a moment after an edit, not on every keystroke.
   const [key, setKey] = useState('');
   const want = JSON.stringify([draft, show, beside]);
   useEffect(() => {
@@ -460,7 +451,6 @@ function Editor({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, seedOf]);
-  // How far back the Load (RMS) chart reaches: fixed ones, and two periods of a steps load.
   const ranges = useMemo(() => {
     const list = [
       { s: 1, label: 'last 1 s' },
@@ -505,7 +495,6 @@ function Editor({
       setBusy(null);
     }
   };
-  // The load being edited: the shared one, or the chosen phase's own.
   const L = perPhaseLoad ? draft.phase_loads![phaseTab] : draft.load;
   const putLoad = (l: SourceLoad) =>
     setDraft(perPhaseLoad ? { ...draft, phase_loads: draft.phase_loads!.map((x, k) => (k === phaseTab ? l : x)) } : { ...draft, load: l });
@@ -602,7 +591,6 @@ function Editor({
         </div>
         {show === 'three' && loadOf(draft, 0).kind !== 'random' && <p className="text-xs text-warning-700 dark:text-warning-400">Not a varying load: the three instances lie on top of each other.</p>}
       </div>
-      {/* Each group of parameters, then the chart it shows in, full width. */}
       <div className="space-y-3">
         <div className="grid items-start gap-3 lg:grid-cols-[2fr_3fr]">
           <Section n={1} title="Waveform: sine">
@@ -740,7 +728,6 @@ function Editor({
                 {perPhaseLoad && <PhaseTabs tab={phaseTab} onTab={setPhaseTab} />}
               </div>
             )}
-            {/* One row: the kind of load, its settings, what the current then is. */}
             <div
               className={['flex flex-wrap items-start gap-x-6 gap-y-3', perPhaseLoad ? 'rounded-lg border-2 p-2.5' : ''].join(' ')}
               style={perPhaseLoad ? { borderColor: SERIES_COLORS[phaseTab] } : undefined}
@@ -879,7 +866,6 @@ function Gallery({ taken, onCancel, onCreated }: { taken: string[]; onCancel: ()
         <form
           className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
-            // Enter in Name creates.
             e.preventDefault();
             if (ex && name.trim() && !busy) void create();
           }}
@@ -976,10 +962,7 @@ function Thumb({ src }: { src: Omit<Draft, 'name'> }) {
   );
 }
 
-/**
- * A steps load: its period, and from which second of it the load is at which %; each step holds
- * until the next, the last until the period comes round again. Beside it, one period drawn.
- */
+/** A steps load: its period and the % from each second; each step holds until the next, wrapping round. */
 function StepsEditor({ load, onChange }: { load: SourceLoad; onChange: (p: Partial<SourceLoad>) => void }) {
   const period = load.period_s ?? 10;
   const steps = load.steps ?? [];
@@ -1050,7 +1033,6 @@ function StepsEditor({ load, onChange }: { load: SourceLoad; onChange: (p: Parti
   );
 }
 
-/** One group of parameters, titled as the chart it shows in. */
 /** L1–L3, in the phases' colours: which phase the per-phase settings show (one choice for all of them). */
 function PhaseTabs({ tab, onTab }: { tab: number; onTab: (k: number) => void }) {
   return (
@@ -1158,7 +1140,6 @@ function SourceName({ name, dirty, onRename }: { name: string; dirty: boolean; o
   );
 }
 
-/** A list of harmonics: its THD, a row each (colour, order, frequency, size, angle, effect on the peak), and quick sets. */
 function HarmonicsEditor({ list, freq, phase, onChange }: { list: Harmonic[]; freq: number; phase?: number; onChange: (l: Harmonic[]) => void }) {
   // Per phase: framed in the phase's colour and named, so it is plain which phase is being edited.
   const framed = phase !== undefined;
@@ -1256,7 +1237,6 @@ function HarmonicsEditor({ list, freq, phase, onChange }: { list: Harmonic[]; fr
   );
 }
 
-/** Sets a harmonic's angle so the peak comes out pointed or flat; lit when it already is. */
 function PeakButton({ kind, on, title, onClick }: { kind: 'pointed' | 'flat'; on: boolean; title: string; onClick: () => void }) {
   return (
     <button
@@ -1293,7 +1273,6 @@ function Chip({ onClick, children }: { onClick: () => void; children: React.Reac
 function Num({ label, value, step, min, max, onChange }: { label: string; value: number; step: number; min?: number; max?: number; onChange: (v: number) => void }) {
   const [text, setText] = useState(String(value));
   const n = Number(text);
-  // Out of range (when it has one): marked, the range said, and not taken.
   const bad = text.trim() !== '' && Number.isFinite(n) && ((min !== undefined && n < min) || (max !== undefined && n > max));
   useEffect(() => {
     if (Number(text) !== value) setText(String(value));
@@ -1356,7 +1335,6 @@ function SmallNum({ value, min, max, step = 1, onChange }: { value: number; min:
 function UsedBy({ list }: { list: string[] }) {
   if (list.length === 0) return <span className="text-xs text-gray-500 dark:text-gray-400">no instance yet</span>;
   const bySite = new Map<string, number>();
-  // Each is "SITE: Source #n".
   for (const u of list) {
     const site = u.split(': ')[0];
     bySite.set(site, (bySite.get(site) ?? 0) + 1);
