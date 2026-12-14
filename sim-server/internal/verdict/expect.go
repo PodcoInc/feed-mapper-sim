@@ -234,7 +234,7 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 	}
 }
 
-// expectEnd puts a tail end's channels together (design §10): one channel
+// expectEnd puts a tail end's channels together: one channel
 // unknown or inconclusive makes the end so; all no_match is no_match; all on
 // one head is a match with every pair.
 func expectEnd(chs []chRef, rc runChannels, recs map[string]Record) Expected {

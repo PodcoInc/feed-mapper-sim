@@ -123,7 +123,7 @@ func TestVerdicts(t *testing.T) {
 		{"undecided", rec(t1, on("F1")), "inconclusive", "", nil, Undecided, ExpectMatch},
 		{"no head reads it", rec(t1, on("F9")), "no_match", "", nil, Correct, ExpectNoMatch},
 		{"matched what it should not", rec(t1, on("F9")), "matched", "CB-1", [][2]int{{1, 1}}, Wrong, ExpectNoMatch},
-		// No current: not judged, whatever the server says (Q-61).
+		// No current: not judged, whatever the server says.
 		{"on nothing", rec(t1, ChannelRecord{}), "inconclusive", "", nil, Unknown, ExpectInconclusive},
 		{"on nothing, matched", rec(t1, ChannelRecord{}), "matched", "CB-1", [][2]int{{1, 1}}, Unknown, ExpectInconclusive},
 		{"twin on a head, matched", rec(t1, twin("F3", "F1")), "matched", "CB-1", [][2]int{{1, 1}}, Wrong, ExpectInconclusive},

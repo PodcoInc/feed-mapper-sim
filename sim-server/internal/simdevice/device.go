@@ -110,7 +110,6 @@ type Errors struct {
 type Env struct {
 	// WSURL is ws(s)://host/device/v1/ws.
 	WSURL string
-	// Trace gets every message in and out, and connection events.
 	Trace func(TraceEvent)
 	// Line looks up what a clamp reads (nil: no current: no such slot, nothing
 	// on it, or the line is off).
@@ -120,7 +119,6 @@ type Env struct {
 	// OnConfig is called when the config changes on its own (a token
 	// received or forgotten), so the host can save it.
 	OnConfig func(Config)
-	// OnChange is called whenever the snapshot may have changed.
 	OnChange func()
 	// OnCapture is called when a capture starts, with the config the device
 	// records under (what the line looks like at that moment) and how long
@@ -472,7 +470,6 @@ func (d *Device) ClearFaults() {
 	d.env.OnChange()
 }
 
-// takeFault takes the first queued fault of stage s, with its delay.
 func (d *Device) takeFault(s stage) (Fault, time.Duration) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -664,7 +661,6 @@ func (d *Device) sleep(wait time.Duration) bool {
 	return true
 }
 
-// reader feeds a connection's messages to the loop until it fails.
 type inFrame struct {
 	typ  int
 	data []byte

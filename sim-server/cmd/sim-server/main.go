@@ -1,5 +1,5 @@
 // sim-server: the Feed Mapper simulator's backend. It runs simulated devices
-// against a mapper-server over the real device protocol and, later, plays the
+// against a mapper-server over the real device protocol and plays the
 // app's backend. See docs/design/design.html.
 package main
 

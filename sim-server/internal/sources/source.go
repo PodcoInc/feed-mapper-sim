@@ -1,5 +1,5 @@
 // Package sources is the simulator's signal sources: templates of the current
-// on a kind of line, as a function of absolute time (design §10). A line is an
+// on a kind of line, as a function of absolute time. A line is an
 // instance of a source on a site: the source's parameters with the instance's
 // own seed. Two channels on the same instance read the same line (each through
 // its device's own measurement error), so they should match.

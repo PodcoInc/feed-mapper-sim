@@ -1,4 +1,4 @@
-// Package verdict is the simulator's answer key and verdicts (design §10):
+// Package verdict is the simulator's answer key and verdicts:
 // what each simulated channel read when a capture started (runs.jsonl), what
 // the server should therefore conclude for each tail end, and whether it did.
 package verdict

@@ -56,9 +56,7 @@ func (f *fixture) run() error {
 	return f.check()
 }
 
-// ---------------------------------------------------------------------------
 // Reset
-// ---------------------------------------------------------------------------
 
 // reset takes the fixture's devices off the site, deletes its domain on mapper-server (one SQL
 // transaction) and the site on sim-server.
@@ -120,9 +118,7 @@ func (f *fixture) reset() error {
 	return nil
 }
 
-// ---------------------------------------------------------------------------
 // Build
-// ---------------------------------------------------------------------------
 
 // users signs the eight people in (sim-server makes the app user with its first token).
 func (f *fixture) users() error {
@@ -367,9 +363,7 @@ func (f *fixture) replace(label string, s step) error {
 	return nil
 }
 
-// ---------------------------------------------------------------------------
 // Check
-// ---------------------------------------------------------------------------
 
 type resultRow struct {
 	CableEnd struct {
@@ -431,9 +425,7 @@ func (f *fixture) check() error {
 	return nil
 }
 
-// ---------------------------------------------------------------------------
 // HTTP
-// ---------------------------------------------------------------------------
 
 // app is an app API URL as a fixture person, through sim-server's proxy.
 func (f *fixture) app(who, path string) string {

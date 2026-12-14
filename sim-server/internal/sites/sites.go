@@ -1,6 +1,6 @@
 // Package sites is the app backend's sites: external id, name, which app
 // users may enter; and the simulator's workspace: the terminals really on the
-// site and the lines on them (design §6, §10).
+// site and the lines on them.
 // mapper-server knows a site only as a domain, made when the first device is
 // assigned to it; creating a site here does not call mapper-server.
 package sites
@@ -207,7 +207,6 @@ func (s *Store) Get(id string) (Site, error) {
 	return s.withPhases(clone(site)), nil
 }
 
-// withPhases fills each terminal's derived Phases (see Terminal.Phases).
 func (s *Store) withPhases(site Site) Site {
 	srcOf := map[string]string{}
 	for _, in := range site.Instances {

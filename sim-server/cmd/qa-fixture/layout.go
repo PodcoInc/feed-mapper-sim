@@ -52,7 +52,6 @@ var lines = []line{
 	{"i12", "S4-LONE", 1, 10212, 1, nil, []string{"DB-12"}, nil},                          // a tail with no head
 }
 
-// The CT every fixture device uses.
 const ctModel = "FR050"
 
 // end is one cable end with its own device.
@@ -157,7 +156,6 @@ var story = []step{
 	{who: "qa-fx-6", tail: "DB-12", do: "run"},
 }
 
-// The installer of every head.
 const headInstaller = "qa-fx-1"
 
 // The tail's installer: whoever runs it first.

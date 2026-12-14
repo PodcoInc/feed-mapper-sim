@@ -1,4 +1,4 @@
-// Package auth is the testers' sign-in to the simulator (design §5, first
+// Package auth is the testers' sign-in to the simulator (first
 // layer): SIM_USERS name:bcrypt pairs, a session cookie kept in memory. With
 // SIM_AUTH=off (only on a loopback address) everyone is "local".
 package auth

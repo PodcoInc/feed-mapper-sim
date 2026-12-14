@@ -110,7 +110,6 @@ func TestThreePhaseTemplate(t *testing.T) {
 	if p := MakePreview(f, 7, int64(t0), 100, 100); len(p.Lines) != 3 {
 		t.Fatalf("preview lines %d", len(p.Lines))
 	}
-	// Saved and read back.
 	again, err := Open(dir)
 	if err != nil || again.Get("F9") == nil {
 		t.Fatalf("not saved: %v", err)
@@ -287,7 +286,7 @@ func TestPhasesAlike(t *testing.T) {
 	}
 }
 
-// An LED-like source (DEMO-50): one waveform, a random load that changes every slotMs.
+// An LED-like source: one waveform, a random load that changes every slotMs.
 func led(slotMs int, minPct, maxPct float64) *Source {
 	return mk(Source{Name: "LED", RmsA: 6, Harmonics: []Harmonic{{Order: 3, Pct: 70, PhaseDeg: 180}, {Order: 5, Pct: 40}}, Load: Load{Kind: "random", SlotMs: slotMs, MinPct: minPct, MaxPct: maxPct}})
 }

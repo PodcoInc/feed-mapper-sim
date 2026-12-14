@@ -1,5 +1,5 @@
 // Package appusers is the app users the simulator acts as, and their user
-// tokens (design §5). The sim-server plays the app's backend: it gets each
+// tokens. The sim-server plays the app's backend: it gets each
 // user a token with the mapping key, keeps it in memory and never hands it to
 // the browser. users.json keeps who was used, never a token.
 package appusers

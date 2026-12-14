@@ -34,7 +34,7 @@ type EndVerdict struct {
 	Verdict   string   `json:"verdict"`
 	ChannelOK *bool    `json:"channel_ok,omitempty"`
 	Note      string   `json:"note"`
-	// ReasonDetail: the server's, as it is (a no head's size_mismatch, S-1).
+	// ReasonDetail: the server's, as it is (a no head's size_mismatch).
 	ReasonDetail json.RawMessage `json:"reason_detail,omitempty"`
 	// Settings: for a missed tail, the simulator settings on its channels and
 	// its head's that change the current's size (a slot's scale, a gain error):
@@ -170,7 +170,7 @@ func judge(v *EndVerdict) {
 	ex := v.Expected
 	matched := v.Outcome == "matched" && v.MatchedEnd != nil
 	if ex.NoCurrent {
-		// No current on the line: not judged, whatever the server says (user, Q-61).
+		// No current on the line: not judged, whatever the server says.
 		v.Verdict, v.Note = Unknown, strings.TrimSpace("not judged: "+ex.Why+"; the server: "+v.Outcome+" "+reason)
 		return
 	}

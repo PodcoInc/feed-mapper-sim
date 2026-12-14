@@ -1,7 +1,7 @@
 package simdevice
 
 // Amps to ADC counts. The real conversion is for the hardware and firmware to
-// define (P2); until then this is mapper-server's provisional formula
+// define; until then this is mapper-server's provisional formula
 // (device/scale.rs), so that what a simulated device means to send comes back
 // as the same amps on the server. Change it here and in scale.rs together.
 

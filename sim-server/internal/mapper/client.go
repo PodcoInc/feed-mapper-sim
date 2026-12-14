@@ -262,7 +262,6 @@ func (c *Client) Domain(ctx context.Context, externalID string) (DomainInfo, err
 	return DomainInfo{Exists: true, Name: d.Domain.Name, ConfigVersion: d.ConfigVersion, Devices: len(d.Devices), Tails: tails, Names: names}, nil
 }
 
-// IsNotFound: mapper-server answered 404.
 // RenameDomain gives mapper-server the site's new name (PUT /domains/{id}).
 // A site with no domain yet (no device ever assigned) answers not found: the
 // first assignment brings the name anyway.
@@ -361,7 +360,7 @@ type Run struct {
 			Outcome    string   `json:"outcome"`
 			MatchedEnd *EndInfo `json:"matched_end"`
 			Reason     *string  `json:"reason"`
-			// ReasonDetail: passed on as it is (a no head's size_mismatch, S-1).
+			// ReasonDetail: passed on as it is (a no head's size_mismatch).
 			ReasonDetail json.RawMessage `json:"reason_detail"`
 		} `json:"ends"`
 		Pairs []struct {

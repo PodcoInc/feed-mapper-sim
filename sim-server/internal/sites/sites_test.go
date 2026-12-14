@@ -213,7 +213,7 @@ func TestTerminalPhases(t *testing.T) {
 		Instances: []Instance{{ID: "L1", Source: "F"}, {ID: "L3", Source: "P"}},
 		Terminals: []Terminal{
 			{ID: "T-1", Side: "tail", Channels: 1, Slots: []Slot{{Instance: "L1"}}},
-			// A 3-phase line clamped with 1 CT (E2E-30 T-19): still 3-phase.
+			// A 3-phase line clamped with 1 CT: still 3-phase.
 			{ID: "T-19", Side: "tail", Channels: 1, Slots: []Slot{{Instance: "L3", Conductor: 1}}, Phases: 1},
 			{ID: "TAP", Side: "tail", Channels: 1, Slots: []Slot{{Instance: "L3", Conductor: 2}}, PhasesOverride: 1},
 			{ID: "SPLIT", Side: "tail", Channels: 2, Slots: []Slot{{Instance: "L1"}, {Instance: "L1"}}, PhasesOverride: 2},

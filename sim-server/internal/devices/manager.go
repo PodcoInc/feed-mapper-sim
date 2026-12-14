@@ -219,7 +219,7 @@ func (m *Manager) NamesChanged(macs []string) {
 	}
 }
 
-// warnings: what is likely not meant (design §10).
+// warnings: what is likely not meant.
 func (m *Manager) warnings(cfg simdevice.Config) []string {
 	out := []string{}
 	for i, c := range cfg.Clamps {

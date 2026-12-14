@@ -19,8 +19,7 @@ import (
 	"feed-mapper-sim/internal/version"
 )
 
-// The tester's sign-in, the app users and their tokens, and the sites
-// (design §5, §6).
+// The tester's sign-in, the app users and their tokens, and the sites.
 
 func (s *Server) login(c *gin.Context) {
 	var body struct {

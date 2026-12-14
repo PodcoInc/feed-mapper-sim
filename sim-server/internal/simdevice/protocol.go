@@ -1,6 +1,6 @@
 // Package simdevice is one simulated feed mapper device. It speaks the device
 // protocol as written in feed-mapper/docs/design/websocket/device-protocol
-// (the version mapper-server implements: v0.12 of 2026-11-19), and nothing
+// (the version mapper-server implements: v0.12), and nothing
 // else: no code is shared with mapper-server.
 package simdevice
 

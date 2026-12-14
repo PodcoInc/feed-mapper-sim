@@ -1,5 +1,5 @@
 // Package proxy forwards the app's requests of sim-web to mapper-server as
-// one app user (design §7): ANY /app/u/{user}/api/v1/{path} goes to
+// one app user: ANY /app/u/{user}/api/v1/{path} goes to
 // {target}/api/v1/{path} with that user's token. It only adds the token and
 // records the messages: path, query, body, status and answer pass as they
 // are. Only the app API's endpoints pass.
