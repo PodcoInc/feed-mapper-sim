@@ -19,11 +19,9 @@ export const boxHeight = (size: 'sm' | 'md' | 'lg', ports = 0) => Math.max(size 
 export const wrapName = (name: string) => name.split('-').map((part, i, all) => (i < all.length - 1 && all[i + 1].length < 2 ? `${part}\u2011` : i < all.length - 1 ? `${part}-` : part)).join('');
 
 /**
- * A cable end as a box, in the map's looks: a head square with a blue bar on the left, a tail round
- * with an orange bar on the right, each with its icon. `ports`: its channels in the order their
- * strands leave it, each a dot in its channel's colour on the edge the strands come from (head:
- * right, tail: left), PORT_GAP apart around the middle, so each strand is seen going into its own
- * port. `dashed`: a candidate, not a result (a grey edge, the side's stripe kept: no dashes, rule 7). `grey`: an answer that no longer counts.
+ * A cable end as a box, in the map's looks. `ports`: its channels in the order their strands leave it,
+ * PORT_GAP apart, so each strand is seen going into its own port. `dashed`: a candidate (a grey edge,
+ * no dashes); `grey`: an answer that no longer counts.
  */
 export function EndBox({
   side,
@@ -53,7 +51,6 @@ export function EndBox({
         grey || dashed ? idleBox(side) : endBox(side),
       ].join(' ')}
     >
-      {/* The icon, larger on a large box. */}
       <span className={['inline-flex shrink-0', size === 'lg' ? '[&>svg]:h-[22px] [&>svg]:w-5' : ''].join(' ')}>{side === 'head' ? <HeadIcon /> : <TailIcon />}</span>
       <b
         className={[
@@ -100,11 +97,7 @@ export interface WireLabel {
   anchor?: 'start' | 'middle' | 'end';
 }
 
-/**
- * Heads on the left, tails on the right (HTML boxes, so the theme follows), and between them the
- * lines in an SVG that stretches to the width left, with the state's badges and labels over it. A
- * thing on a side sits centred on its `y`.
- */
+/** Heads left, tails right (HTML boxes, so the theme follows), the lines between in a stretching SVG. */
 export function Wires({
   height,
   left,
@@ -194,7 +187,6 @@ export type WireRow = { w: number | null; ch: number };
 /** Above the wire rows: the name, then the phase chip under it; `inline`, both on the name's row. */
 const wbTop = (inline = false) => (inline ? 26 : 42);
 const WB_ROW = 17;
-/** A wire box's height for `n` rows. */
 export const wireBoxHeight = (n: number, inline = false) => wbTop(inline) + Math.max(1, n) * WB_ROW + 6;
 /** Row `i`'s middle, from the box's top: where its port and line are. */
 export const wireRowY = (i: number, inline = false) => wbTop(inline) + i * WB_ROW + WB_ROW / 2;
@@ -212,11 +204,7 @@ function textWidth(text: string, size: number, weight: number): number {
   return text.length * size * 0.62;
 }
 
-/**
- * Whether a wire box `width` px wide has room for its name and phase chip ("3P") on one row (WireBox
- * `inline`): the box's padding, the icon, the name as WireBox sets it, the chip and its padding, a few
- * px to spare. A name is never cut: with no room, the chip goes under it.
- */
+/** Whether a wire box `width` px wide has room for its name and phase chip on one row; else the chip goes under. */
 export function nameChipFits(width: number, name: string, phases: number | null | undefined): boolean {
   const w = phasesShort(phases);
   if (!w) return true;
@@ -224,7 +212,7 @@ export function nameChipFits(width: number, name: string, phases: number | null 
 }
 
 /**
- * An end as the map and the portal run page draw it (C): its name and phase chip, then one row per
+ * An end as the map and the portal run page draw it: its name and phase chip, then one row per
  * wire ("L1 ch1", "L ch1" on one phase; "ch2" when the run recorded no wire), a port at each row's edge.
  */
 export function WireBox({

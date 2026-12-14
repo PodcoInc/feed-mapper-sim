@@ -35,14 +35,9 @@ function foundOf(e: EndResult): Found {
 }
 
 /**
- * One run's results (a run is a record, 2026-12-11): named by its time, a summary of what the run
- * found, then its tails grouped the same way: Found a head, Phases unclear, Cannot tell, No head.
- * Its groups and counts are the run's own; what people did with its answers since (confirm, Not right,
- * decide, replace, clear) shows under each tail as fixed history, tagged "After the run". Where a tail
- * stands now (a newer run, say) is the site's.
- * The one exception is the run's owner: their answers still waiting come first, "To settle" (✓ / ✕
- * on a head found; the others in the sheet), and are not listed again below. Opened after a run,
- * and from the run list; a tail opens its sheet in record mode.
+ * One run's results (a run is a record): its groups and counts are the run's own; what people did with
+ * its answers since shows under each tail as history ("After the run"); where a tail stands now is the
+ * site's. The run's owner sees their answers still waiting first, "To settle", not listed again below.
  */
 export default function RunResultsPage() {
   const { user = '', site = '', runId = '' } = useParams();
@@ -51,7 +46,6 @@ export default function RunResultsPage() {
   const base = appBase(user, site);
   const [run, setRun] = useState<RunView | null>(null);
   const [rows, setRows] = useState<ResultRow[]>([]);
-  // What people did with this run's answers since (history; shown under each tail, "After the run").
   // Null: they could not be read (the summary's After the run line is left out, not said as none).
   const [actions, setActions] = useState<RunAction[] | null>(null);
   const [error, setError] = useState<ReactNode>(null);
@@ -81,11 +75,9 @@ export default function RunResultsPage() {
   const owner = run?.user.id === user;
   const tails = useMemo(() => (run?.result?.ends ?? []).filter((e) => e.cable_end.side === 'tail'), [run]);
   const items = tails.map((e) => ({ e, row: rows.find((r) => r.cable_end.id === e.cable_end.id), found: foundOf(e) }));
-  // The summary: what the run found, every tail (to settle ones too).
   const counts = new Map<Found, number>();
   for (const x of items) counts.set(x.found, (counts.get(x.found) ?? 0) + 1);
-  // The owner's answers still waiting: to settle, first; not listed again below. One that only agrees
-  // with what is already confirmed (newer_agrees) is no news: listed by what it found (full-4 #2).
+  // One that only agrees with what is already confirmed (newer_agrees) is no news: listed by what it found.
   const toSettle = owner ? items.filter((x) => x.e.standing === 'waiting' && !newerAgrees(x.row, runId)) : [];
   const rest = items.filter((x) => !toSettle.includes(x));
   // After the run: the tails anyone acted on from this run, and the heads found that no one has.
@@ -93,7 +85,6 @@ export default function RunResultsPage() {
   const untouched = items.filter((x) => x.found === 'found' && !acted.has(x.e.cable_end.id)).length;
   // Found a head folds while something waits for the owner; open when it is all there is.
   const foundShown = foundOpen ?? toSettle.length === 0;
-  // The sheet's Next: the next one to settle, in the order listed.
   const order = toSettle.map((x) => x.e.cable_end.id);
   const sheetTail = params.get('tail');
   const open = (id: string) => setParams({ tail: id });
@@ -140,9 +131,7 @@ export default function RunResultsPage() {
         sameCount={run?.result?.pairs ? run.result.pairs.some((p) => p.tail.id === x.e.cable_end.id) : undefined}
         phases={run?.result?.pairs?.find((p) => p.tail.id === x.e.cable_end.id)?.channel_map.length}
         actions={settling && x.found === 'found' && x.row.status !== 'conflict' ? { busy: busy === x.e.cable_end.id, onConfirm: () => void confirm(x.e), onReject: () => void reject(x.e) } : undefined}
-        // What people did with this run's answer since, inside the card (history; the record stays above).
-        // A head found that no one has acted on: said, so its ✓ (what the run found) is not read as a
-        // confirm. Not on the owner's rows to settle (their buttons say it), nor when actions are unknown.
+        // A head found that no one has acted on is said, so its ✓ (what the run found) is not read as a confirm.
         after={
           mine.length ? (
             <RunActionLines actions={mine} user={user} />
@@ -156,7 +145,6 @@ export default function RunResultsPage() {
 
   return (
     <div className="mx-auto max-w-xl space-y-3 pb-6">
-      {/* Which run: its time in the title; who ran it, its tails and its id under it. */}
       <SiteHeader user={user} site={site} title={runName(run)} back={{ to: base, label: 'Map' }} />
       {run && (
         <p className="-mt-2 text-sm text-gray-500 dark:text-gray-400">
@@ -180,8 +168,7 @@ export default function RunResultsPage() {
                 </span>
               ))}
             </div>
-            {/* After the run: how many tails people acted on, and the heads found that no one has yet
-                (a ✓ on the line is what the run found, not a confirm). */}
+            {/* After the run: how many tails people acted on, and the heads found that no one has yet. */}
             {run.state === 'done' && actions !== null && tails.length > 0 && (
               <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-gray-100 pt-2 text-xs text-gray-700 dark:border-gray-700/70 dark:text-gray-200">
                 <span className={AFTER_THE_RUN_CLASS}>After the run</span>

@@ -14,12 +14,7 @@ import { useNow } from './UserBar';
 import { issueSentence } from './startCheck';
 import { ampsText } from './current';
 
-/**
- * A cable end as a card, the same on the app's Map and Results: its icon and name, a status chip and
- * a tag when the tail is yours on the first line; then its device (online or not), whose tail it is
- * when not yours, and its CT model; then each channel's current. One without a device shows only its
- * name and `action` (e.g. "+ Install").
- */
+/** A cable end as a card, the same on the app's Map and Results; one without a device shows its name and `action`. */
 export function CableEndCard({
   side,
   name,
@@ -52,7 +47,6 @@ export function CableEndCard({
   id: string;
   /** Its configuration (device, channels and CTs, owner); none when no device is on it. */
   end?: CableEnd;
-  /** The device's live state: online, name, each channel's current. */
   device?: DeviceView;
   /** Who is looking: their own tail gets the tag. */
   user: string;
@@ -61,7 +55,7 @@ export function CableEndCard({
   gone?: LineKey | null;
   /** Its result was replaced but its run's suggestion still stands: a grey tag ("⇄ Replaced later") beside the status. */
   later?: LineKey | null;
-  /** After the status, why (P3): "Cannot tell · no current". */
+  /** After the status, why: "Cannot tell · no current". */
   statusDetail?: string;
   /** The device's warnings: a ⚠ with them on hover. */
   issues?: Issue[];
@@ -100,8 +94,7 @@ export function CableEndCard({
     // Not tested: grey fill and edge over its colours (the chip says so too), not faded.
     faded ? '!border-gray-300 !bg-gray-100 dark:!border-gray-600 dark:!bg-gray-800' : '',
   ].join(' ');
-  // Its device was taken off, its result stays: its own box and status, the no-device icon by its
-  // name (its words on hover; the sheet explains). A device goes on with + Install on the site page.
+  // Its device was taken off, its result stays: its own box and status, the no-device icon by its name.
   if (!end && kept)
     return (
       <Tag type={onClick ? 'button' : undefined} data-end={id} onClick={onClick} className={`${look} ${endBox(side)}`}>
@@ -115,7 +108,6 @@ export function CableEndCard({
           {gone ? <GoneChip k={gone} className="shrink-0 !px-1.5 !py-0 text-[10px]" /> : status && <StatusChip status={status} className="shrink-0 !px-1.5 !py-0 text-[10px]" />}
           {action && <span className="shrink-0">{action}</span>}
         </div>
-        {/* Whose tail, with no device on it too (by its result). */}
         {side === 'tail' && owner && (
           <div className="-mt-1 flex px-2.5 pb-1.5">
             <OwnerTag owner={owner} user={user} />
@@ -150,8 +142,7 @@ export function CableEndCard({
       title={issues.map((w) => issueSentence(w, () => name)).join('\n') || undefined}
       className={`${look} ${endBox(side)}`}
     >
-      {/* First row: its mark, its name and its state (the chip goes under the name when the card
-          is too narrow for both). Nothing on a card is cut to a few letters (M5). */}
+      {/* The chip goes under the name when the card is too narrow; nothing on a card is cut to a few letters. */}
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-2.5 pt-1.5">
         {side === 'head' ? <HeadIcon /> : <TailIcon />}
         <b className="shrink-0 text-sm">{name}</b>
@@ -166,7 +157,6 @@ export function CableEndCard({
         {!gone && later && <GoneChip k={later} className="shrink-0 !px-1.5 !py-0 text-[10px]" />}
       </div>
       <div className="px-2.5 pt-0.5 pb-1.5">
-        {/* Second row: whose tail, then its device and CT, on as many lines as they need. */}
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <OwnerTag end={end} owner={owner} user={user} />
           <EndInfoLine end={end} device={device} wrap ct={false} />
@@ -204,11 +194,7 @@ export function CableEndCard({
   );
 }
 
-/**
- * A cable end's second line, wherever it is drawn as a card: its device (a dot, green when online)
- * and the CT model of its channels (whose tail it is: the OwnerTag in the corner).
- */
-/** `ct`: the CT model after the device (a map's card leaves it to the sheet: it would wrap). */
+/** A cable end's device line; `ct`: the CT model after it (a map's card leaves it to the sheet: it would wrap). */
 export function EndInfoLine({ end, device, wrap = false, ct = true }: { end: CableEnd; device?: DeviceView; wrap?: boolean; ct?: boolean }) {
   const model = ct ? [...new Set(end.channels.map((c) => c.ct).filter(Boolean))].join(', ') : '';
   return (
@@ -226,7 +212,6 @@ export function EndInfoLine({ end, device, wrap = false, ct = true }: { end: Cab
             <span className="font-medium text-error-600 dark:text-error-400">Offline</span>
           </>
         )}
-        {/* The CT model chosen for its channels (one, as a rule). */}
         {model && (
           <>
             {' · '}
@@ -239,10 +224,8 @@ export function EndInfoLine({ end, device, wrap = false, ct = true }: { end: Cab
 }
 
 /**
- * Each of its cable's wires on a row of its own (L1…, "L" on one phase) in its colour: the device's
- * channel on it and its current when a device is on it ("—" when none), and its port on the card's
- * edge facing the other side (a head's right, a tail's left), a ring in the wire's colour; filled
- * when a line is drawn to it.
+ * Each of its cable's wires on a row of its own, in its colour: the device's channel and current ("—"
+ * when none), and its port on the edge facing the other side, filled when a line is drawn to it.
  */
 function Amps({
   title,
@@ -289,10 +272,7 @@ function Amps({
   );
 }
 
-/**
- * A line's wire pairs; when the result has none and each end has one wire (1-phase), the one pair
- * there can be, so the line still joins the two ports.
- */
+/** A line's wire pairs; with none and one wire on each end, the one pair there can be, so the ports still join. */
 export function fillPairs(pairs: number[][] | null, headWires: number, tailWires: number): number[][] | null {
   if (pairs?.length) return pairs;
   return headWires === 1 && tailWires === 1 ? [[1, 1]] : null;
@@ -311,9 +291,8 @@ export function linkedChannels(lines: { head: string; tail: string; pairs: numbe
 }
 
 /**
- * A tail's owner on its card (and its sheet): your own tail solid in the brand colour, "● Yours"; someone
- * else's their name on grey. Heads have no owner. `owner`, when given (null too), wins over `end.user`:
- * the results' owner, kept after its device is taken off.
+ * A tail's owner on its card: "● Yours" in the brand colour, else their name on grey; heads have none.
+ * `owner`, when given (null too), wins over `end.user`: the results' owner, kept after its device leaves.
  */
 export function OwnerTag({ end, owner, user }: { end?: Pick<CableEnd, 'side' | 'user'>; owner?: UserRef | null; user: string }) {
   const who = owner !== undefined ? owner : end?.user;
@@ -351,11 +330,7 @@ export function ColumnTitle({ children, right }: { children: string; right?: Rea
   );
 }
 
-/**
- * A cable end in a line of text (a run's card): its name in a small tag shaped as its card is, a head
- * square with a blue stripe on the left, a tail round with an orange stripe on the right. `unsure`:
- * a grey edge (the heads a run could not choose between; no dashes, rule 7).
- */
+/** A cable end in a line of text: its name in a small tag shaped as its card; `unsure`: a grey edge, no dashes. */
 export function EndPill({ side, name, unsure = false }: { side: 'head' | 'tail'; name: string; unsure?: boolean }) {
   return (
     <span
@@ -388,13 +363,6 @@ export function measureBoard(b: HTMLElement): Map<string, DOMRect> {
   return at;
 }
 
-/**
- * The lines of one cable between a head card and a tail card: one a channel pair, from the head's
- * channel row to the tail's, in the head channel's colour (phases unclear orange; a conflict keeps the
- * channel colours, its badge says it), dashed when the run could not tell, with
- * the state's badge in their middle. Without its channel pairs (several channels, which goes where
- * unknown), one line card to card: orange dashed when the run could not tell, else neutral grey.
- */
 /**
  * A line from one card's port to the other's: an S whose bends take 30 px on a phone and grow with the
  * gap between the columns on a wider screen (a wide gap with 30 px bends read as one straight ribbon).
@@ -436,13 +404,10 @@ export function CableLines({
   const tap = onTap ? { onClick: onTap, className: 'pointer-events-auto cursor-pointer' } : {};
   const path = (y1: number, y2: number, x1 = h.right, x2 = t.left) => curve(x1, y1, x2, y2);
   const rows = (pairs ?? []).map(([hc, tc]) => ({ hc, a: at.get(`${head}|${hc}`), b: at.get(`${tail}|${tc}`) }));
-  // A conflict of several channels (lines audit P4): one grey line between brackets, not a line a
-  // channel; what matters is that the head is taken, not which phase goes where.
+  // A conflict of several channels: one grey line between brackets; what matters is that the head is taken.
   const conflictBracket = k === 'conflict' && rows.length > 1;
-  // The tail has no device now (no ports; cable-end-persist), the head has: one line, as the portal's
-  // Map draws it, from the head's middle channel's port (its colour) all the way to the tail card's
-  // left edge at its middle, the badge at its middle. (Not the short grey stub between the cards: it
-  // read as a broken line.)
+  // The tail has no device now (no ports), the head has: one line, as the portal's Map draws it, from the
+  // head's middle port to the tail card's edge (a short stub between the cards read as a broken line).
   const tailHasPorts = [...at.keys()].some((key) => key.startsWith(`${tail}|`));
   if (rows.length && !conflictBracket && !tailHasPorts && rows.every((r) => r.a && !r.b)) {
     const mid = [...rows].sort((x, y) => x.hc - y.hc)[Math.floor((rows.length - 1) / 2)];
@@ -469,8 +434,7 @@ export function CableLines({
     };
     const y1 = mid(head, h);
     const y2 = mid(tail, t);
-    // Phases unclear on cards of several channels (H3, as the portal draws it): a bracket over each
-    // card's ports and one dashed line between the brackets; no channel's pair is guessed.
+    // Phases unclear on several channels (as the portal draws it): brackets and one dashed line; no pair guessed.
     const portsOf = (id: string) =>
       [...at.entries()].filter(([key]) => key.startsWith(`${id}|`)).map(([, v]) => ({ x: v.left + v.width / 2, y: v.top + v.height / 2 }));
     const hp = portsOf(head);
@@ -513,8 +477,7 @@ export function CableLines({
   const ends = rows.map(({ a, b }) => ({ x1: a!.left + a!.width / 2, y1: a!.top + a!.height / 2, x2: b!.left + b!.width / 2, y2: b!.top + b!.height / 2 }));
   let cx = ends.reduce((n, e) => n + (e.x1 + e.x2) / 2, 0) / ends.length;
   let cy = ends.reduce((n, e) => n + (e.y1 + e.y2) / 2, 0) / ends.length;
-  // A conflict's badge near its own tail, on its line: in the middle it sits where the lines of a
-  // narrow column cross, and reads as another cable's (lines audit P4).
+  // A conflict's badge near its own tail: in the middle it sits where lines cross and reads as another cable's.
   if (k === 'conflict' && ends.length === 1) {
     const e = ends[0];
     const u = 0.8;
@@ -538,19 +501,15 @@ export function CableLines({
 }
 
 /**
- * A tail the run could not choose a head for (Cannot tell): a dashed line from each head it could be
- * on, meeting at the tail's port (H3, as the portal draws it); port to port in the channel's colour
- * when both have one channel; several channels, a bracket over each candidate's ports and the tail's,
- * one line a candidate meeting at the badge. Drawn only while that tail is selected, so
- * the board stays readable; its badge (EdgeBadge) sits just before the meeting point.
+ * Cannot tell: a dashed line from each head the tail could be on, meeting at the tail's port (as the
+ * portal draws it). Drawn only while that tail is selected, so the board stays readable.
  */
 export function CandidateLines({ at, heads, tail }: { at: Map<string, DOMRect>; heads: string[]; tail: string }) {
   const t = at.get(tail);
   if (!t) return null;
   const portsOf = (id: string) => [...at.entries()].filter(([key]) => key.startsWith(`${id}|`));
   const tp = portsOf(tail);
-  // Several channels (H3, as the portal draws it): a bracket over each candidate's ports and the
-  // tail's, one dashed line from each candidate, all meeting where the tail's badge is (EdgeBadge).
+  // Several channels: a bracket over each candidate's ports and the tail's, lines meeting at the badge.
   if (tp.length > 1) {
     const B = 9;
     const pts = (es: [string, DOMRect][]) => es.map(([, v]) => ({ x: v.left + v.width / 2, y: v.top + v.height / 2 }));
@@ -607,10 +566,7 @@ export function CandidateLines({ at, heads, tail }: { at: Map<string, DOMRect>; 
   );
 }
 
-/**
- * A tail with no line to draw (no head; cannot tell, the heads not drawn): its badge just left of
- * its card, with a short stub to it when the run could not tell (none for no head).
- */
+/** A tail with no line to draw: its badge just left of its card, with a short stub when the run could not tell. */
 export function EdgeBadge({ at, tail, k, stub = false, onTap }: { at: Map<string, DOMRect>; tail: string; k: LineKey; stub?: boolean; onTap?: () => void }) {
   const t = at.get(tail);
   if (!t) return null;

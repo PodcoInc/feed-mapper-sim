@@ -30,10 +30,8 @@ import { BackLink, dayTime } from '../../components/ui/rules';
 import { tailKey, type TailKey } from '../../app/tailKey';
 
 /**
- * A site in the app, as one app user (steps 2, 6 and 8): the site is a picture, heads on the left
- * and tails on the right, each with its device and current; lines for what runs found. A tap on any
- * card opens its sheet (a tail's result, a head's tails); a device is put on or changed only from
- * + Install (one way in). Run mapping at the bottom runs every tail of this user.
+ * A site in the app, as one app user: heads left, tails right, lines for what runs found. A tap on a card
+ * opens its sheet; a device is put on or changed only from + Install (one way in).
  */
 export default function SitePage() {
   const { user = '', site = '' } = useParams();
@@ -42,17 +40,15 @@ export default function SitePage() {
   // The site is not there (deleted, or a wrong address): nothing but that, and the way back.
   const [gone, setGone] = useState(false);
   const [results, setResults] = useState<ResultRow[]>([]);
-  // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
   const [error, setError] = useState<ReactNode>(null);
-  // What the board shows (a filter: a status chip) and the tail whose sheet is open: in the
-  // address, so Back closes the sheet and a link can open either.
+  // The filter and the open sheet live in the address, so Back closes the sheet and a link can open either.
   const [params, setParams] = useSearchParams();
   const show = (params.get('show') ?? 'all') as Show;
   const sheetTail = params.get('tail');
   // A card with no tail sheet (a head, or a tail never installed): its own sheet, by its external id.
   const sheetCard = sheetTail ? null : params.get('card');
   const sheetRun = params.get('run') ?? undefined;
-  // Over the map: Measure (B) and a cable end's install steps, in the address too.
+  // Over the map: Measure and a cable end's install steps, in the address too.
   const measuring = params.get('measure') === '1';
   const installing = !!(params.get('end') || params.get('mac'));
   const setOver = (k: string, v: string | null) =>
@@ -79,8 +75,7 @@ export default function SitePage() {
       return n;
     });
   const base = appBase(user, site);
-  // The cable end just installed (the install page's Done): ringed for a few seconds and scrolled to.
-  // Taken out of the address at once, so a reload or Back does not ring it again.
+  // The cable end just installed: ringed and scrolled to; out of the address at once, so Back does not ring it again.
   const [flash, setFlash] = useState<string | null>(null);
   useEffect(() => {
     const id = params.get('installed');
@@ -151,11 +146,9 @@ export default function SitePage() {
       ? { text: 'This site has no cable ends yet: lay them out in the site\'s workspace.', links: [{ label: 'Simulator → this site\'s workspace ↗', href: `/sites/${encodeURIComponent(site)}` }] }
       : null,
   );
-  // Each tail's look on the board (its status, what is drawn, a note), and each head's reading.
   const rowOf = useMemo(() => new Map(results.map((r) => [r.cable_end.external_id, r])), [results]);
   const looks = useMemo(() => new Map(ends.filter((e) => e.side === 'tail').map((e) => [e.id, lookOf(e, rowOf.get(e.id))])), [ends, rowOf]);
   const settle = useMemo(() => settleRows(results, user), [results, user]);
-  // The site at a glance: every tail (everyone's) by where it stands; a row filters the board.
   const tailEnds = ends.filter((e) => e.side === 'tail');
   // As the Sites list counts it (tailKey): no device now but a result kept is counted by its result.
   const kindOf = (e: BoardEnd): Show => tailKey(rowOf.get(e.id), { device: !!e.end, kept: !!e.kept });
@@ -173,8 +166,7 @@ export default function SitePage() {
       else n.delete('mine');
       return n;
     });
-  // Which tails show (Mine, a status chip); a head shows with the tails drawn to it, or all of them
-  // when nothing is filtered (the rows put each tail beside its head).
+  // A head shows with the tails drawn to it, or always when nothing is filtered.
   const tailShows = (e: BoardEnd): boolean => (!mineOn || ownerOf(e)?.id === user) && (show === 'all' || kindOf(e) === show);
   const filtered = mineOn || show !== 'all';
   const linkedHeads = new Set(
@@ -184,8 +176,7 @@ export default function SitePage() {
     }),
   );
   const shows = (e: BoardEnd): boolean => (e.side === 'tail' ? tailShows(e) : !filtered || linkedHeads.has(e.id));
-  // Find a cable end by its name or id (any case): its row scrolled to and its card ringed (as one just
-  // installed); one hidden by Mine or a status chip shows everything again first.
+  // Find a cable end: its card scrolled to and ringed; one hidden by a filter shows everything again first.
   const [find, setFind] = useState('');
   const [findMiss, setFindMiss] = useState<string | null>(null);
   const doFind = () => {
@@ -245,7 +236,6 @@ export default function SitePage() {
     );
 
   return (
-    // A phone's column; on a wider frame (the layout's container) the whole width, with side room.
     // A desktop's open sheet is a panel on the right (by the frame, as SheetDock): the map makes room for it on that side.
     <div className={`mx-auto max-w-xl pb-40 @2xl:max-w-none @2xl:pl-2 @7xl:pl-6 ${sheetTail || cardEnd ? '@2xl:pr-2 @6xl/frame:pr-[496px]' : '@2xl:pr-2 @7xl:pr-6'}`}>
       <SiteHeader user={user} site={site} tab="map" badge={<ConnBadge conn={d.conn} blocked={d.blocked} />} refresh={results} banner={!boxed} mine={myTails.length} />
@@ -352,7 +342,7 @@ export default function SitePage() {
       )}
       <GeneralWarnings warnings={state?.warnings ?? []} />
 
-      {/* No sheet over the Signed out / cannot reach box: nothing to show in it (full-3 #7). */}
+      {/* No sheet over the Signed out / cannot reach box: nothing to show in it. */}
       {sheetTail && !boxed && (
         // The tail's sheet over the map's bottom: the map stays as it is behind it, no dim backdrop.
         // `app-bar`: the page's bottom bar while it is open, so floating buttons sit above it, not on its buttons.
@@ -425,8 +415,7 @@ export default function SitePage() {
             : {
                 label: `▶ Measure${mine.length ? ` · ${mine.length}` : ''}${ahead > 0 ? ` · queue ${ordinal(ahead + 1)}` : ''}`,
                 onClick: () => setOver('measure', '1'),
-                // No tail of theirs here: nothing to measure (its sheet could only say so), so it
-                // looks and is disabled, with the reason under it (Q-07).
+                // No tail of theirs here: nothing to measure, so it is disabled with the reason under it.
                 disabled: !!state && mine.length === 0,
               }
         }
@@ -443,7 +432,6 @@ export default function SitePage() {
   );
 }
 
-/** A cable end on the board: a terminal of the site, and the app's cable end there (if installed). */
 /** An end's number of wires: its cable's phases, else its terminal's channels. */
 const phasesOf = (e: BoardEnd) => e.end?.phases ?? e.kept?.phases ?? e.channels;
 
@@ -457,11 +445,7 @@ interface BoardEnd {
   kept?: EndWithoutDevice | null;
 }
 
-/**
- * The site's terminals, each with its cable end if a device is on it, or the known end whose device
- * was taken off (`kept`: it and its result stay, cable-end-persist); cable ends typed in the app (no
- * terminal) too.
- */
+/** The site's terminals with their cable ends (or `kept`: the end whose device was taken off), and ends with no terminal. */
 function board(site: Site | null, cableEnds: CableEnd[], withoutDevice: EndWithoutDevice[]): BoardEnd[] {
   const byExt = new Map(cableEnds.map((c) => [c.external_id, c]));
   const keptByExt = new Map(withoutDevice.map((c) => [c.external_id, c]));
@@ -492,7 +476,7 @@ interface Look {
   gone: LineKey | null;
   /** Replaced, but drawn by its status (its suggestion still stands): the "Replaced later" tag beside the chip. */
   later?: LineKey | null;
-  /** After the status, why (P3): "no current", "recording missing", "2 heads look the same". */
+  /** After the status, why: "no current", "recording missing", "2 heads look the same". */
   detail?: string;
   draw: Draw | null;
   note?: ReactNode;
@@ -501,16 +485,9 @@ interface Look {
   noDevice?: boolean;
 }
 
-/**
- * A tail's look, from its row of the results (what stands for it now), with the shared line rule:
- * a head found is a solid line in the channels' colours (green ✓ matched, blue ? to confirm, red !
- * conflict); phases unclear on one head an orange dashed line card to card; cannot tell a stub, the
- * heads named on the card (their dashed lines only while the tail is selected); no head a grey ✕ by
- * the card; not connected and not tested grey cards.
- */
+/** A tail's look, from its row of the results (what stands for it now), by the shared line rule. */
 function lookOf(e: BoardEnd, r: ResultRow | undefined): Look {
-  // No device on it now: a known end with a result is drawn by it (line and chip), the dashed slot
-  // saying so; with none, as an end never installed.
+  // No device on it now: drawn by its result, the dashed slot saying so; with none, as never installed.
   if (!e.end && !(e.kept && r && r.status !== 'untested')) return { status: null, gone: null, draw: null, grey: false };
   if (!e.end) return { ...lookOfRow(e, r), noDevice: true, grey: false };
   return lookOfRow(e, r);
@@ -520,15 +497,14 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
   if (!r || r.status === 'untested') return { status: 'not_tested', gone: null, draw: null, grey: true };
   const gone = goneKeyOfRow(r);
   if (gone) return { status: null, gone, draw: null, grey: false };
-  // Replaced, its suggestion still standing (P2): as its status, with the tag.
+  // Replaced, its suggestion still standing: as its status, with the tag.
   if (replacedLive(r)) return { ...lookOf(e, { ...r, replaced: false }), later: 'replaced' };
   const status = statusOfEnd(r.status, r.how, r.reason);
-  // Settled, and its owner's newer run recorded it since (still to settle): said on the card (full-3 #3).
-  // The server's newer_agrees: false, a newer run with another answer; true, the same (no news); absent
-  // (an older server): any newer run not settled yet.
+  // Settled, and a newer run to settle since. newer_agrees: false, another answer; true, the same (no
+  // news); absent (an older server): any newer run not settled yet.
   const na = (r as ResultRow & { newer_agrees?: boolean | null }).newer_agrees;
   const newer = (na === undefined ? !!r.how && !!r.run_id && !!r.from_run_id && r.run_id !== r.from_run_id : na === false) ? '↻ Newer run to settle' : undefined;
-  // Settled by a person's choice (decided), not by confirming a run's answer: said on the chip, marked on the line (A2).
+  // Settled by a person's choice (decided), not by confirming a run's answer: said on the chip, marked on the line.
   const decided = r.how === 'decided' && (status === 'matched' || status === 'not_connected') ? 'decided' : undefined;
   const cands = r.candidates.map((c) => c.external_id);
   const names = r.candidates.map((c) => c.name).join(' / ');
@@ -545,14 +521,12 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
         ? { status, gone: null, draw: { kind: 'cable', head: cands[0], status, pairs: null }, grey: false }
         : { status, gone: null, draw: { kind: 'cands', heads: cands, k: 'phases_unclear' }, note: cands.length ? `${names} ?` : undefined, grey: false };
     case 'cannot_tell':
-      // With no head to draw (no usable reading): no stub, as if a line were still to come. The chip says
-      // only the status; the card's note line says why (the candidates, or the reading's reason), and the
-      // sheet's chip says it in full.
+      // With no head to draw (no usable reading): no stub, as if a line were still to come; the note says why.
       return cands.length
         ? { status, gone: null, draw: { kind: 'cands', heads: cands, k: 'cannot_tell' }, note: `${names} ?`, grey: false }
         : { status, gone: null, draw: null, note: readingReason(r.reason)?.short, grey: false };
     case 'no_head': {
-      // S-1: a head with its shape was off only on size: named on the chip; still no line.
+      // A head with its shape was off only on size: named on the chip; still no line.
       const sm = sizeMismatchOf(r.size_mismatch);
       const size = sm ? sizeWords(r.cable_end.name, e.channels || 1, sm, { score: false }) : null;
       return { status, detail: size?.short, gone: null, draw: { kind: 'edge', k: 'no_head', stub: false }, grey: false };
@@ -560,7 +534,6 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
     case 'not_connected':
       return { status, detail: decided, gone: null, draw: null, note: newer, grey: true };
     default:
-      // Not tested: the chip says only the status, the note line why (the sheet's chip says it in full).
       return { status, gone: null, draw: null, note: readingReason(r.reason)?.short, grey: status === 'not_tested' };
   }
 }
@@ -604,12 +577,8 @@ function SiteSummary({ show, setShow, counts }: { show: Show; setShow: (k: Show)
 const ROW_ORDER: Partial<Record<Status, number>> = { matched: 0, to_confirm: 1, conflict: 2, phases_unclear: 3, cannot_tell: 4 };
 
 /**
- * The board's rows (2026-12-11): heads in name order, each with its tails beside it. A tail sits by the
- * head its line goes to (matched, to confirm, conflict, phases unclear on one head), else by the first
- * head it could be on (cannot tell, phases unclear between several); a second tail on one head takes the
- * next row, the head's side left empty. A head with no tail of its own that a tail could be on sits
- * right under that tail's row. Other heads with no tail and tails with no head go after them, each side
- * in name order ("Not on a line").
+ * The board's rows: heads in name order, each tail beside the head its line goes to, else the first it
+ * could be on; a second tail on one head takes the next row. The rest go after ("Not on a line").
  */
 export function rowsOf(heads: BoardEnd[], tails: BoardEnd[], looks: Map<string, Look>): { rows: { head: BoardEnd | null; tail: BoardEnd | null }[]; restHeads: BoardEnd[]; restTails: BoardEnd[] } {
   const byHead = new Map<string, { t: BoardEnd; k: number }[]>(heads.map((h) => [h.id, []]));
@@ -623,8 +592,7 @@ export function rowsOf(heads: BoardEnd[], tails: BoardEnd[], looks: Map<string, 
   }
   const rows: { head: BoardEnd | null; tail: BoardEnd | null }[] = [];
   const alone = new Map(heads.filter((h) => !byHead.get(h.id)!.length).map((h) => [h.id, h]));
-  // A head with no tail of its own that a tail could be on (its other candidates): right under that
-  // tail's row, so the dashed lines to it stay short (QA-50 T-11 → H-12).
+  // A head with no tail of its own that a tail could be on: right under that tail's row, so the dashed lines stay short.
   const under = (t: BoardEnd) => {
     const d = looks.get(t.id)?.draw;
     for (const id of d?.kind === 'cands' ? d.heads : []) {
@@ -731,8 +699,6 @@ function SiteBoard({
   const block = (e: BoardEnd) => {
     const l = e.side === 'tail' ? looks.get(e.id) : undefined;
     const hr = e.side === 'head' ? rowOf.get(e.id) : undefined;
-    // Every card opens its sheet: a tail the app knows its tail sheet; a head, or a tail never installed, its
-    // own (EndSheet). A device is changed only from the site page's + Install (one way in).
     const endId = e.end?.id ?? e.kept?.id ?? null;
     return (
       <CableEndCard
@@ -749,7 +715,6 @@ function SiteBoard({
         statusDetail={l?.detail}
         note={l?.note}
         faded={!!l?.grey}
-        // Its sheet is open: by its cable end, with a device on it or kept with none (QA-50 T-41).
         selected={(!!endId && endId === selected) || e.id === selectedCard || e.id === flash}
         ringed={ringed.has(e.id)}
         noReading={hr && hr.status === 'inconclusive' ? (NO_READING[hr.reason ?? ''] ?? null) : null}
@@ -758,8 +723,7 @@ function SiteBoard({
         linked={linked.get(e.id)}
         wires={wiresOf(e)}
         phases={e.end?.phases ?? e.kept?.phases ?? null}
-        // No "+ Install" on the cards: a device goes on with the site page's + Install (the one way in).
-        // Its device was taken off, it stays (a head too: its wires keep their lines; QA-50 #8).
+        // No "+ Install" on the cards (one way in). A head with its device taken off stays too: its wires keep their lines.
         kept={(e.side === 'head' ? !!e.kept : l?.noDevice) ? { at: e.kept?.device_left_at ? dayTime(e.kept.device_left_at) : null } : undefined}
         owner={e.side === 'tail' ? (rowOf.get(e.id)?.cable_end.user ?? e.end?.user ?? null) : undefined}
         onClick={e.side === 'tail' && endId ? () => onTail(endId) : () => onCard(e.id)}
@@ -769,9 +733,7 @@ function SiteBoard({
 
   return (
     <div>
-      {/* A phone: two columns and a 48 px gap. Wider: cards up to 420 px, the gap for the lines grows
-          with the screen (so they spread out), the whole centred. With the desktop's side panel open: a
-          smaller gap, so both columns keep their cards (≥ 240 px) left of the panel. */}
+      {/* The gap for the lines grows with the screen; with the side panel open it shrinks, so both columns keep their cards. */}
       <div
         ref={boardRef}
         className={[
@@ -814,8 +776,6 @@ function SiteBoard({
         <ColumnTitle>Heads</ColumnTitle>
         <div />
         <ColumnTitle right={tailsRight}>Tails</ColumnTitle>
-        {/* One row a cable: the head left, its tail right; a second tail on one head (a conflict, a
-            candidate) under it, nothing where the head would be. */}
         {boardRows.map((r, i) => (
           <Fragment key={`${r.head?.id ?? ''}:${r.tail?.id ?? ''}:${i}`}>
             {/* A second tail on one head: plain space here (its line from the head above says where it belongs). */}

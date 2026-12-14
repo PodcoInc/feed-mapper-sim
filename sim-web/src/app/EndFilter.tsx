@@ -7,16 +7,12 @@ export interface EndFilterValue {
   phases: number | null;
 }
 
-/** Whether a cable end passes the filter (by its name and id, and its phases). */
 export function passesEndFilter(f: EndFilterValue, e: { name: string; id: string; phases?: number | null }): boolean {
   const q = f.q.trim().toLowerCase();
   return (!q || `${e.name} ${e.id}`.toLowerCase().includes(q)) && (f.phases === null || e.phases === f.phases);
 }
 
-/**
- * Find a cable end in a long list (Install): a search box with a clear ✕, and a chip per kind of
- * cable when the site has more than one (1-phase, 3-phase…). `shown` of `total` under it.
- */
+/** Find a cable end in a long list: a search box, and a chip per kind of cable when the site has more than one. */
 export function EndFilter({
   value,
   onChange,

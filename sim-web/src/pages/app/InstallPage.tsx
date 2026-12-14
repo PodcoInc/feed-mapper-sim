@@ -33,8 +33,7 @@ const CT_KEY = 'feed_mapper_sim_last_ct';
 /** A box on this page (as Card, without its header and wide padding: room is short on a phone). */
 const BOX = 'rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900';
 
-/** One step of installing: its number and title, a hint beside them, then its content. */
-/** `status`: a word at the right of its title, e.g. "Saved". */
+/** One step of installing; `status`: a word at the right of its title, e.g. "Saved". */
 function Step({ n, title, hint, status, children }: { n: number; title: string; hint?: string; status?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className={`${BOX} p-3.5`}>
@@ -51,39 +50,26 @@ function Step({ n, title, hint, status, children }: { n: number; title: string; 
   );
 }
 
-/**
- * A wire from a port's socket (x1, y1) to a phase (x2, y2): an S-curve whose control points stay
- * between the two ends, so it never bends back on itself however short the gap.
- */
+/** A wire from a port to a phase: control points between the ends, so it never bends back however short the gap. */
 function wire(x1: number, y1: number, x2: number, y2: number): string {
   const d = (x2 - x1) / 2;
   return `M${x1},${y1} C${x1 + d},${y1} ${x2 - d},${y2} ${x2},${y2}`;
 }
 
-/** A device drawn on this page, in the page's theme: white casing in light, grey in dark. */
 const DEVICE_BODY =
   'border border-gray-300 bg-gradient-to-b from-white to-gray-50 text-gray-900 shadow-md dark:border-gray-600 dark:from-gray-800 dark:to-gray-800 dark:text-white';
 
 /**
- * Steps 3–5 of the app, installing a device on a cable end (?end=, a terminal of the site) or
- * checking one already on (?mac=). Choose the device from the simulator's devices (the app would
- * scan a QR code), then its CT model, then tap the CT ports that have a CT on the cable: the first
- * tap assigns it, each later change updates the assignment. Watching its current shows whether each
- * CT reads a current; the watch is the device's (app-api.html "Live current"): whoever started it,
- * it shows here and anyone may stop it. Leaving the page by any way (✕, Back, another page) stops a
- * watch this page started, never one that was already on. Done keeps the device (and stops the
- * watch); Take off removes it again.
- */
-/**
- * The install page, afresh for each cable end or device in its address: "install next" opens the
- * next cable end without a device on a clean page.
+ * Installing a device on a cable end (?end=) or checking one already on (?mac=). The watch is the
+ * device's (app-api.html "Live current"): leaving the page stops a watch this page started, never one
+ * that was already on.
  */
 export default function InstallRoute() {
-  // The list of the site's cable ends (F); a cable end's steps open over it (?end=, ?mac=).
+  // The list of the site's cable ends; a cable end's steps open over it (?end=, ?mac=).
   return <InstallList />;
 }
 
-/** The install steps of the cable end or device in the address (?end=, ?mac=), as a sheet over the page that opened it; none without either. */
+/** The install steps of the cable end or device in the address, as a sheet over the page that opened it. */
 export function InstallOverlay() {
   const [p] = useSearchParams();
   if (!p.get('end') && !p.get('mac')) return null;
@@ -112,13 +98,10 @@ function InstallSteps() {
   const [assigned, setAssigned] = useState<Assignment | null>(null);
   /** Assigned during this visit, not one being checked. */
   const [fresh, setFresh] = useState(false);
-  // A plain sentence, the code under Details (appErrorNode), or a sentence of the page's own.
   const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
-  // Each tap saves at once: "Saved" says so until the next change.
   const [saved, setSaved] = useState(false);
-  // What is saved on the server for this device (ports, CT, phases): the page's draft differs from it
-  // until Save. Nothing is saved on a tap any more: a cable end is saved whole, a CT on each phase.
+  // What is saved on the server for this device: the draft differs from it until Save (a cable end is saved whole).
   const [savedAs, setSavedAs] = useState<InstallDraft | null>(null);
   // Phases chosen by the user when neither the site nor the server knows them.
   const [picked, setPicked] = useState<Phases | null>(null);
@@ -128,8 +111,7 @@ function InstallSteps() {
   const [savedWiring, setSavedWiring] = useState<Slots | null>(null);
   const [wiringRead, setWiringRead] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  // A CT model of a port's own (null: it follows step 1), the model step 1 is being changed to while
-  // ports differ (the all / only-old question), the port whose chip list is open, and what is saved.
+  // A port's own CT model (null: follows step 1), and step 1's new model while ports differ (all / only-old).
   const [own, setOwn] = useState<Own>(NO_OWN);
   const [ask, setAsk] = useState<string | null>(null);
   const [chipsFor, setChipsFor] = useState<number | null>(null);
@@ -149,7 +131,6 @@ function InstallSteps() {
         } catch {
           // none remembered
         }
-        // The one used last, if it is still in use; else the user chooses.
         setCt((c) => c || (list.some((x) => x.model === last && x.state === 'active') ? last : ''));
       })
       .catch((e) => setError(appErrorNode(e)));
@@ -159,7 +140,6 @@ function InstallSteps() {
     return () => window.clearInterval(t);
   }, [site, d.api, d.blocked]);
 
-  // Checking a device already on: start from its assignment.
   useEffect(() => {
     const m = params.get('mac');
     if (!m) return;
@@ -183,10 +163,8 @@ function InstallSteps() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const term: Terminal | undefined = siteRec?.terminals.find((t) => t.id === endId);
-  // The cable end's phases. The partner's record wins: the sim terminal's (its override, else the
-  // phases of the source it is wired to) over the server's, which may be a backfill by channel count
-  // (E2E-30 T-19: the server says 1, the line it is on is 3-phase, so 3, 1 of 3, Save grey). Neither
-  // known: the user picks.
+  // The cable end's phases: the partner's record (the sim terminal's) wins over the server's, which
+  // may be a backfill by channel count; neither known: the user picks.
   const serverPhases = assigned?.assignment?.cable_ends.find((c) => c.external_id === term?.id)?.phases;
   const fromSite = isPhases(term?.phases);
   const phases: Phases | null = fromSite ? term!.phases! : isPhases(serverPhases) ? serverPhases : picked;
@@ -198,29 +176,22 @@ function InstallSteps() {
   const inOrder = sameSlots(slots, defaultSlots(used, phases ?? 3));
   const wanted = inOrder ? null : slots;
   const wiringChanged = wanted === null ? savedWiring !== null : !savedWiring || !sameSlots(wanted, savedWiring);
-  // Each port's model (its own, else step 1); the ports whose model is not step 1's.
   const models = portModels(used, ct, own);
   const odd = differing(used, ct, own);
   const modelsChanged = !!savedModels && savedModels.join('|') !== models.join('|');
   const dirty = !savedAs || !sameDraft(savedAs, draft) || wiringChanged || modelsChanged;
-  // The site's other cable ends without a device: how many are left, and the next to install (one
-  // on the same side first, in the board's order).
+  // The site's other cable ends without a device; the next to install is one on the same side first.
   const free = (siteRec?.terminals ?? [])
     .filter((t) => t.id !== endId && !d.state?.cable_ends.some((c) => c.external_id === t.id))
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
   const nextEnd = free.find((t) => t.side === term?.side) ?? free[0];
 
-  /**
-   * Saves the device on its one cable end (PUT): a CT on each phase, and the phases (always sent, also
-   * when saving again). Only when the draft can be saved; a refusal keeps the draft.
-   */
+  /** Saves the device on its one cable end (PUT), phases always sent; a refusal keeps the draft. */
   const save = async () => {
     if (!term || !phases || !view.canSave) return;
     const m = mac;
     const model = ct;
-    // Each port its own CT model (step 1's unless it has another).
-    // Each channel its CT model and its phase (L1…): the ports→L map the drawing shows (in order
-    // unless dragged), so the server knows which phase each channel reads (cable-end-persist 2).
+    // Each channel its CT model and its phase as the drawing shows it, so the server knows which phase each reads.
     const channels = draft.ports.map((n, i) => ({ channel: n, ct: models[n - 1] || model, phase: slots[n - 1] || i + 1 }));
     setBusy(true);
     setError(null);
@@ -246,7 +217,6 @@ function InstallSteps() {
       setSavedModels(models);
       setSavedWiring(wanted);
       setSaved(true);
-      // The site as it is now: the device is on it (Step 3 sees it online, Map shows it).
       void d.reload();
       try {
         localStorage.setItem(CT_KEY, model);
@@ -282,13 +252,11 @@ function InstallSteps() {
     }
   };
 
-  /** The device chosen: a port ticked for each phase (ch1 on L1…), saved only with Save. */
   const pick = (m: string) => {
     setMac(m);
     setPorts([0, 1, 2].map((i) => i < (phases ?? 0)));
   };
-  // A port on or off, in the draft. The CTs on go onto the phases in channel order (the first on
-  // L1…), no more than it has; with one phase, another port moves the CT there.
+  // A port on or off in the draft; with one phase, another port moves the CT there.
   const toggle = (i: number) => {
     let next = tapPort(draft, i + 1);
     if (next === draft && phases === 1 && !draft.ports.includes(i + 1)) next = { ...draft, ports: [i + 1] };
@@ -311,7 +279,6 @@ function InstallSteps() {
         await d.api.unassign(mac);
         // Its watch stopped with it (released): nothing left to stop on leaving.
         startedHere.current = '';
-        // Off the site: Map and the device list show it free again at once.
         void d.reload();
       }
       andThen();
@@ -323,10 +290,7 @@ function InstallSteps() {
       setBusy(false);
     }
   };
-  /**
-   * Finished: the sheet closes, the cable end just installed ringed on the page under it for a
-   * moment. On the install list the next cable end without a device opens at once.
-   */
+  /** Finished: the sheet closes, the end just installed ringed; on the install list the next end opens. */
   const done = () => {
     if (watching) d.watch(mac, false);
     startedHere.current = '';
@@ -337,9 +301,7 @@ function InstallSteps() {
 
   // Its watch, whoever started it: on (also while a run pauses it) as the device says.
   const watching = !!d.state?.devices.find((x) => x.device_id === mac)?.watched;
-  // The device whose watch this page started (none: not started here). Leaving the page, or going
-  // to another device in it, stops that watch if it is still on; a watch already on when the page
-  // opened (someone else's) is left on: a watch is the device's.
+  // The device whose watch this page started: leaving stops it; a watch already on is left on (it is the device's).
   const startedHere = useRef('');
   const stateRef = useRef(d.state);
   stateRef.current = d.state;
@@ -442,7 +404,6 @@ function InstallSteps() {
       {chosen && <BlockedBanner user={user} />}
 
       {d.blocked && !chosen ? (
-        // Signed out or no server: no list of cable ends or devices that would look free.
         <BlockedBox user={user} />
       ) : !term ? (
         <EndChooser
@@ -496,7 +457,6 @@ function InstallSteps() {
           </section>
 
           {notYours ? (
-            // Not yours: what it is, nothing to change, take off or watch.
             <>
               <p className={`${BOX} p-3.5 text-sm text-gray-700 dark:text-gray-200`}>{notYours}</p>
               <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
@@ -596,13 +556,11 @@ function InstallSteps() {
                         <div key={i} className="rounded-xl border border-gray-200 px-2.5 py-1.5 text-sm dark:border-gray-700">
                           <div className="flex items-center gap-2">
                             <b className="w-8" style={{ color: chColor(i + 1) }}>ch{i + 1}</b>
-                            {/* Its wire in its colour (as the map's L tags), bold. */}
                             <span className="text-xs text-gray-500 dark:text-gray-400">→</span>
                             <b className="w-6" style={{ color: chColor(slots[i]) }}>
                               {wireName(slots[i], phases)}
                             </b>
                             <span className="ml-auto text-xs text-gray-600 dark:text-gray-300">CT</span>
-                            {/* Looks like a select (opens the same CT chips as before). */}
                             <button
                               type="button"
                               disabled={busy || watching}
@@ -682,12 +640,9 @@ function InstallSteps() {
               <div className="app-bar fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95">
                 {/* The main action on the right, as on every bar; closing is the sheet's ×. */}
                 <div className="mx-auto flex max-w-xl flex-row-reverse gap-2">
-                  {/* Not installed yet: Install; installed and changed since: Save changes (grey until a CT is on each phase); else Done. */}
                   {!assigned || dirty ? (
                     <Button className="min-h-11 flex-1 py-2 text-center text-base !whitespace-normal" disabled={busy || !view.canSave} loading={busy} onClick={() => void save()}>
-                      {/* What it does: a new device is installed ("Install ChongD5 on T-03", wrapping, never cut);
-                          one already on is saved with its changes. Grey, it says why: the phases, the CT model,
-                          or how many CTs are on. */}
+                      {/* Grey, it says why: the phases, the CT model, or how many CTs are on. */}
                       {view.canSave
                         ? assigned
                           ? 'Save changes'
@@ -766,7 +721,6 @@ function EndChooser({
 }) {
   const phasesOf = (t: { id: string; phases?: number | null }) => keptPhases?.get(t.id) ?? t.phases ?? null;
   const all = (site?.terminals ?? []).filter((t) => !taken.has(t.id)).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-  // Found by name (contains, any case) and, when the site has more than one kind, by phases.
   const [f, setF] = useState<EndFilterValue>({ q: '', phases: null });
   const kinds = [...new Set(all.map(phasesOf).filter((n): n is number => !!n))].sort();
   const free = all.filter((t) => passesEndFilter(f, { name: t.name, id: t.id, phases: phasesOf(t) }));
@@ -786,8 +740,7 @@ function EndChooser({
               key={t.id}
               type="button"
               onClick={() => onPick(t.id)}
-              // Shaped as its card everywhere (head: blue bar on the left, tail: orange on the right, on a
-              // fill of its colour); dashed: no device on it yet.
+              // Shaped as its card everywhere; dashed: no device on it yet.
               className={`cursor-pointer px-3 py-2 text-left hover:shadow-md ${endBox(t.side)} ${notInstalledEdge(t.side)}`}
             >
               <span className="flex items-center gap-1.5">
@@ -811,11 +764,7 @@ function EndChooser({
 
 type Avail = { sim: SimDevice; name: string; why: string | null; group: 'free' | 'waiting' | 'here' | 'other' | 'offline' };
 
-/**
- * The simulator's devices as cards (the app would scan a QR code): free ones first; those on a cable
- * here or on another site, offline or not approved yet cannot be chosen and say why, in groups folded
- * up until a search. Three rings are its CT ports, filled in the channel's colour when in use.
- */
+/** The simulator's devices as cards (the app would scan a QR code): free ones first; the others say why not. */
 function DevicePicker({
   site,
   term,
@@ -836,7 +785,6 @@ function DevicePicker({
   const [q, setQ] = useState('');
   // Online: as mapper-server says (the device list), else the simulator's own state.
   const onlineOf = (c: Avail) => list.find((x) => x.device_id === c.sim.mac)?.online ?? (c.sim.power && c.sim.state === 'online');
-  // Online devices only (the ones that can go on now), or all of them.
   const [show, setShow] = useState<'online' | 'all'>('online');
   const cards: Avail[] = useMemo(
     () =>
@@ -864,8 +812,7 @@ function DevicePicker({
     const off = c.group !== 'free' || busy;
     const on = onlineOf(c);
     const low = c.sim.battery < 20;
-    // One compact row (as the Install list's cards): name and its whole MAC on the left (the MAC under the
-    // name when the row is narrow, never cut); online and its channels on the right.
+    // One compact row: the whole MAC goes under the name when the row is narrow, never cut.
     return (
       <button
         key={c.sim.mac}
@@ -1001,10 +948,7 @@ function Group({ title, extra, folded, children }: { title: string; extra?: Reac
   );
 }
 
-/**
- * Watching the device's current: a button to start it, then, while its watch is on (whoever started
- * it), whether every CT reads a current (a CT on nothing reads none) and a button to stop it.
- */
+/** Watching the device's current (whoever started it): whether every CT reads a current. */
 function CurrentCheck({
   assigned,
   online,
@@ -1128,10 +1072,8 @@ function CheckLine({ ports, amps, state, models, cts }: { ports: boolean[]; amps
 }
 
 /**
- * The device's CT ports on the left, the cable end on the right drawn as on the site's workspace,
- * a wire from each port with a CT on the cable to its conductor, in the channel's colour, and the
- * CT as a ring there. A port without a CT is just not used. Tap a port to put a CT on (onto the
- * next conductor) or take it off.
+ * The device's CT ports on the left, the cable end on the right, a wire from each port with a CT to its
+ * conductor. Tap a port to put a CT on (onto the next conductor) or take it off.
  */
 function CtBinding({
   term,
@@ -1200,9 +1142,8 @@ function CtBinding({
   const last = ports.filter(Boolean).length === 1;
   const head = term.side === 'head';
 
-  // Dragging a line (simulator only, 2 or 3 phases): from a port's socket or its line's end on a
-  // phase, onto another phase; a phase taken swaps; anywhere else cancels. Pointer events: mouse
-  // and touch alike, the page held still while dragging (touch-action none on what is grabbed).
+  // Dragging a line onto another phase (simulator only): a phase taken swaps; anywhere else cancels.
+  // Pointer events: mouse and touch alike, the page held still (touch-action none on what is grabbed).
   const [drag, setDrag] = useState<{ i: number; x: number; y: number; over: number | null } | null>(null);
   const canDrag = n > 1 && !busy;
   const slotUnder = (e: React.PointerEvent): number | null => {
@@ -1274,8 +1215,7 @@ function CtBinding({
                     <span className="block font-mono text-[11px] text-gray-600 dark:text-gray-300">{on ? (a === undefined ? 'in use' : `${ampsText(a)} A`) : 'not used'}</span>
                   </span>
                 </button>
-                {/* The socket on the device's edge the CT's lead comes out of: on 2 or 3 phases its line
-                    is dragged from here (a big hit area around the small circle). */}
+                {/* The socket a line is dragged from (a big hit area around the small circle). */}
                 <span
                   {...(grabbable ? dragHandlers : {})}
                   onPointerDown={grabbable ? grab(i) : undefined}
@@ -1323,7 +1263,6 @@ function CtBinding({
                       : 'border-gray-300 dark:border-gray-600',
                   ].join(' ')}
                 >
-                  {/* The wire, bold in its colour (as the rows below and the map L tags). */}
                   <b className="w-5 font-mono" style={{ color: chColor(k + 1) }}>
                     {label}
                   </b>
@@ -1342,7 +1281,6 @@ function CtBinding({
             const k = at(i);
             if (!p || k === null) return null;
             const s = k !== null ? geo.slots[k] : null;
-            // The CT: a ring on the conductor, at the slot's start.
             if (!s) return null;
             const col = chColor(i + 1);
             if (drag?.i === i)

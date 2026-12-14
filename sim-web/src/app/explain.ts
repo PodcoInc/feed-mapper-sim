@@ -4,11 +4,8 @@
  * (feed-mapper-portal src/utils/explain.ts).
  */
 export interface Explained {
-  /** What happened, short. */
   title: string;
-  /** Why, when it helps. */
   why?: string;
-  /** What to do next. */
   next: string;
 }
 
@@ -20,10 +17,7 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 const RUN_AGAIN = 'then run mapping again from the site.';
 const CHECK_DEVICE = `Check its power and Wi-Fi, ${RUN_AGAIN}`;
 
-/**
- * A failed run: `name` turns a device id into the words people know it by (e.g. "the device on
- * DB-1"); a title that starts with it is capitalised.
- */
+/** A failed run: `name` turns a device id into the words people know it by ("the device on DB-1"). */
 export function explainFailure(reason: string | null | undefined, detail: Detail, name: (id: string) => string = (x) => x): Explained {
   const x = failure(reason, detail, name);
   return { ...x, title: x.title.charAt(0).toUpperCase() + x.title.slice(1) };
@@ -94,10 +88,7 @@ function failure(reason: string | null | undefined, detail: Detail, name: (id: s
   }
 }
 
-/**
- * A failure's short name with no device in it, for lists and charts that group runs by why they
- * failed ("A device did not start recording"); the code stays for a title on hover.
- */
+/** A failure's short name with no device in it, for lists and charts that group runs by why they failed. */
 export function failureName(reason: string | null | undefined): string {
   switch (reason) {
     case 'device_offline':
@@ -125,10 +116,7 @@ export function failureName(reason: string | null | undefined): string {
   }
 }
 
-/**
- * A device's problem in a run's progress (`devices[].problem`), in a few words for its row: the
- * code stays for a title on hover.
- */
+/** A device's problem in a run's progress (`devices[].problem`), in a few words for its row. */
 export function runProblem(code: string | null | undefined): string {
   switch (code) {
     case 'prepare_timeout':
@@ -146,11 +134,7 @@ export function runProblem(code: string | null | undefined): string {
   }
 }
 
-/**
- * A run with no usable reading of an end (P3, 2026-12-07): no current, over the CT's range, or no
- * recording. The same words on every page: `short` under a status, `title` a sheet's heading, `why`,
- * and `next` (the step to take). `minAmps`: the run's own threshold (thresholds.min_amps).
- */
+/** No usable reading of an end, in the same words on every page. `minAmps`: the run's thresholds.min_amps. */
 export function readingReason(reason: string | null | undefined, minAmps?: number | null): { short: string; title: string; why: string; next: string } | null {
   switch (reason) {
     case 'no_current':
@@ -179,26 +163,17 @@ export function readingReason(reason: string | null | undefined, minAmps?: numbe
   }
 }
 
-/**
- * A cable's wire, as the maps name it: "L" on a 1-phase cable (its one live wire), else L1, L2, L3.
- * The cable's own wires, not the building's phases.
- */
+/** A cable's own wire (not the building's phase): "L" on a 1-phase cable, else L1, L2, L3. */
 export function wireName(wire: number, phases: number | null | undefined): string {
   return (phases ?? 1) > 1 ? `L${wire}` : 'L';
 }
 
-/**
- * A stored result's wire pairs, [head L, tail L], as the server keeps them (phase_pairs): from what
- * the run recorded, so they outlive the devices. Null when not given: never worked out by channel order.
- */
+/** A stored result's [head L, tail L] pairs (phase_pairs); null when not given, never worked out by channel order. */
 export function wirePairs(row: { phase_pairs?: number[][] | null }): [number, number][] | null {
   return row.phase_pairs?.length ? row.phase_pairs.map((p) => [p[0], p[1]] as [number, number]) : null;
 }
 
-/**
- * A run's own wire pairs, before any stored result: each channel pair by the phases that run recorded,
- * sorted by the head's. Null when one has no phase (never by channel order).
- */
+/** A run's own wire pairs from the phases it recorded, sorted by the head's; null when one has no phase. */
 export function runWirePairs(map: { head: { phase?: number | null }; tail: { phase?: number | null } }[] | null | undefined): [number, number][] | null {
   if (!map?.length || map.some((p) => !p.head.phase || !p.tail.phase)) return null;
   return map.map((p) => [p.head.phase!, p.tail.phase!] as [number, number]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -207,16 +182,13 @@ export function runWirePairs(map: { head: { phase?: number | null }; tail: { pha
 /** Wire pairs as a key: order does not matter. */
 const wireKey = (p: number[][]) => JSON.stringify(p.map((x) => `${x[0]}:${x[1]}`).sort());
 
-/** Whether two sets of [head L, tail L] are the same wires (in any order). */
 export function sameWirePairs(a: number[][], b: number[][]): boolean {
   return wireKey(a) === wireKey(b);
 }
 
 /**
- * Whether a run's pairing is the same as a stored result's, as the server judges it: by the wires
- * (L), so a device swap or other channels on the same wires are still the same. By channel only when
- * neither side has phases (results from before phases); one side without them: not the same (never
- * worked out by channel order).
+ * Whether a run's pairing is the same as a stored result's, as the server judges it: by the wires (L),
+ * so a device swap is still the same; by channel only when neither side has phases.
  */
 export function sameRunWires(
   map: { head: { channel: number; phase?: number | null }; tail: { channel: number; phase?: number | null } }[] | null | undefined,
@@ -230,10 +202,7 @@ export function sameRunWires(
   return wireKey((map ?? []).map((p) => [p.head.channel, p.tail.channel])) === wireKey(row.channel_pairs ?? []);
 }
 
-/**
- * Whether two runs paired a tail the same way: by the wires (L) both recorded, so other channels after
- * a device swap are still the same. By channel only when neither has phases; one side only: not the same.
- */
+/** Whether two runs paired a tail the same way, by the same rule as sameRunWires. */
 export function sameRunMaps(
   a: { head: { channel: number; phase?: number | null }; tail: { channel: number; phase?: number | null } }[] | null | undefined,
   b: { head: { channel: number; phase?: number | null }; tail: { channel: number; phase?: number | null } }[] | null | undefined,
@@ -247,11 +216,7 @@ export function sameRunMaps(
   return wireKey(chans(a)) === wireKey(chans(b));
 }
 
-/**
- * Each end's wire (L) by channel, as a run recorded it on its channel pairs: endId → channel → L.
- * Null when the run recorded no phase at all (an older run: its pictures stay by channel). A channel
- * with no recorded phase is left out: never worked out by channel order.
- */
+/** Each end's wire by channel as a run recorded it (endId → channel → L); null when it recorded no phase. */
 export function runWires(
   pairs: { head: { id: string }; tail: { id: string }; channel_map: { head: { channel: number; phase?: number | null }; tail: { channel: number; phase?: number | null } }[] }[],
 ): Map<string, Map<number, number>> | null {
@@ -272,33 +237,24 @@ export function runWires(
 }
 
 /**
- * A result cleared because the partner system removed its cable end: the rest of the note (null: none).
- * Null for any other clear. Told only by the note the server writes on a removal ("cable end removed",
- * or "cable end removed: <note>"); no field says it otherwise. Its "by" is the partner key's client
- * name (or X-Operator), not a person in Feed Portal.
+ * A result cleared because the partner system removed its cable end: the rest of the note; null for any
+ * other clear. Told only by the server's note ("cable end removed[: <note>]"); its "by" is the partner
+ * key's client name (or X-Operator), not a person in Feed Portal.
  */
 export function partnerRemoval(note: string | null | undefined): { note: string | null } | null {
   const m = note ? /^cable end removed(?::\s*([\s\S]*))?$/.exec(note) : null;
   return m ? { note: m[1]?.trim() || null } : null;
 }
 
-/** The words for a removal by the partner system. */
 export const PARTNER_REMOVED = 'Cable end removed in the partner system';
 
-/**
- * A signal source's (the building's) phase in the simulator: A, B, C. Not L: L1–L3 are a cable's own
- * wires, so "L1 ← #2 B" reads as cable wire L1 on the source's phase B, and a rotation shows.
- */
+/** A source's (the building's) phase in the simulator: A, B, C; not L, which names a cable's own wires. */
 export function sourcePhase(conductor: number | null | undefined): string {
   const n = conductor || 1;
   return 'ABC'[n - 1] ?? String(n);
 }
 
-/**
- * The device channel beside a wire tag ("L1 ch2"), and channel names where colours are the wires':
- * uncoloured, a light grey that still reads (at least 4.5:1 on the cards), below the L colours and the
- * numbers. One class for the app, the portal and the simulator.
- */
+/** Channel names beside wire tags ("L1 ch2"): a grey still 4.5:1 on the cards; one class for app, portal and sim. */
 export const WIRE_CH_CLASS = 'text-gray-600 dark:text-gray-300';
 
 /** "L1→L2 · L2→L3": wire pairs in words, by the head's wire ("L→L" on a 1-phase cable). */
@@ -310,10 +266,7 @@ export function wirePairText(pairs: number[][], phases?: number | null): string 
     .join(' · ');
 }
 
-/**
- * How many wires a card draws: its cable's phases, or more when a result names a higher wire (an end
- * set up again with fewer phases since). 0: not known.
- */
+/** How many wires a card draws: its phases, or more when a result names a higher wire; 0: not known. */
 export function wireRows(phases: number | null | undefined, wires: number[]): number {
   return Math.max(phases ?? 0, 0, ...wires);
 }
@@ -323,10 +276,7 @@ export function phaseCount(e: { phases?: number | null; channels?: unknown[] | n
   return e.phases ?? e.channels?.length ?? 0;
 }
 
-/**
- * Whether any end on the other side has this end's number of phases (the ends a run compares it
- * with). By the cable's phases, not its channels: an end whose device was taken off has none.
- */
+/** Whether any end on the other side has this end's number of phases (the cable's: a deviceless end has no channels). */
 export function hasSameCount(
   me: { side: string; phases?: number | null; channels?: unknown[] | null },
   ends: { side: string; phases?: number | null; channels?: unknown[] | null }[],
@@ -335,10 +285,7 @@ export function hasSameCount(
   return ends.some((o) => o.side !== me.side && phaseCount(o) === k);
 }
 
-/**
- * No head (or tail) with the same number of phases: the run compares only ends of the same count,
- * so none was compared (the engine's "no end with the same channel count", lines audit P7).
- */
+/** No end on the other side with the same number of phases, so none was compared. */
 export function noSameCount(other: 'head' | 'tail', phases?: number): Explained {
   const w = phasesWord(phases);
   return {
@@ -348,10 +295,7 @@ export function noSameCount(other: 'head' | 'tail', phases?: number): Explained 
   };
 }
 
-/**
- * Why a run left an end without a head (cannot tell, phases unclear, no head), seen from the end:
- * `candidates` are the names of the ends it could not choose between, `head` the one it is on.
- */
+/** Why a run left an end without a head: `candidates` the ends it could not choose between, `head` the one it is on. */
 export function explainReason(
   reason: string | null | undefined,
   o: {
@@ -403,11 +347,8 @@ export function explainReason(
 }
 
 /**
- * S-1 (2026-12-08): no head, but a head whose every phase has the tail's shape failed only on size
- * (head ÷ tail current past the run's `rms_ratio_max`). Up to `soft_above` times apart the words say
- * so firmly and point at the CT model (the common mistake); above it they only say it may be a
- * different cable or a wrong CT setting. Shown only for a no head; a run without the field reads as
- * before.
+ * No head, but a head with the tail's shape on every phase failed only on size (past `rms_ratio_max`).
+ * Up to `soft_above` times apart the words point at the CT model; above it, maybe a different cable.
  */
 export interface SizeChannel {
   head_ch: number;
@@ -457,10 +398,7 @@ export function timesApart(ratio: number): string {
 const amp = (a: number) => `${a < 10 ? a.toFixed(2) : a.toFixed(1)} A`;
 const apart = (r: number) => (r >= 1 ? r : 1 / r);
 
-/**
- * `score`: the engine's r in brackets after "rises and falls just like" (the portal's). The app says it
- * without engine numbers (QA-50 #4).
- */
+/** `score`: the engine's r after "rises and falls just like" (the portal's); the app shows no engine numbers. */
 export function sizeWords(tail: string, phases: number, m: SizeMismatch, { score = true }: { score?: boolean } = {}): SizeWords | null {
   const heads = m.heads.filter((h) => h.channels.length);
   if (!heads.length) return null;
@@ -514,11 +452,7 @@ export function sizePairLine(ratio: number, ratioMax: number, softAbove: number)
   };
 }
 
-/**
- * A no head's size mismatch as the server sends it (S-1): the run's end
- * `reason_detail.size_mismatch`, or a /results row's `size_mismatch`; null when there is none (older
- * results, or no head off only on size), so the page reads as before.
- */
+/** A no head's size mismatch from the run end's `reason_detail.size_mismatch` or a /results row's; null: none. */
 export function sizeMismatchOf(v: unknown): SizeMismatch | null {
   const d = v as { heads?: unknown; more?: unknown; ratio_max?: unknown; soft_above?: unknown } | null | undefined;
   if (!d || typeof d !== 'object' || !Array.isArray(d.heads)) return null;
@@ -536,20 +470,15 @@ export function sizeMismatchOf(v: unknown): SizeMismatch | null {
   return { heads, more: Math.max(0, Math.round(num(d.more) ?? 0)), ratioMax: num(d.ratio_max) ?? 1.5, softAbove: num(d.soft_above) ?? 4 };
 }
 
-/**
- * Cable-end phases (2026-12-08): every cable end has 1, 2 (North American split-phase) or 3 phases,
- * and a CT on each. Unknown (null: an old end never bound nor run) shows nothing.
- */
+/** Every cable end has 1, 2 (North American split-phase) or 3 phases, a CT on each; unknown shows nothing. */
 export type Phases = 1 | 2 | 3;
 
 export const isPhases = (n: unknown): n is Phases => n === 1 || n === 2 || n === 3;
 
-/** "1-phase", "Split-phase", "3-phase"; null when not known. */
 export function phasesWord(n: number | null | undefined): string | null {
   return n === 1 ? '1-phase' : n === 2 ? 'Split-phase' : n === 3 ? '3-phase' : null;
 }
 
-/** The slots a cable end's CTs go on: L1, L1–L2 (split-phase), L1–L3. */
 export function phaseSlots(n: Phases): string[] {
   // A 1-phase cable's one wire is "L" (wireName), not L1.
   return n === 1 ? ['L'] : ['L1', 'L2', 'L3'].slice(0, n);
@@ -599,17 +528,12 @@ export function tapPort(d: InstallDraft, port: number): InstallDraft {
   return { ...d, ports: [...d.ports, port] };
 }
 
-/** Whether two drafts would save the same (phases, ports, CT model). */
 export function sameDraft(a: InstallDraft, b: InstallDraft): boolean {
   const key = (d: InstallDraft) => JSON.stringify([d.phases, [...d.ports].sort(), d.ct]);
   return key(a) === key(b);
 }
 
-/**
- * A cable end with no device on it now (its device was taken off), whose result stays: the map
- * records the cable, not the device (cable-end-persist, 2026-12-08). `at`: when the device left,
- * already in the page's words (e.g. "12-08 14:27"); null when not known.
- */
+/** A cable end whose device was taken off; its result stays (the map records the cable). `at`: when, or null. */
 export function noDeviceWords(name: string, at: string | null): { short: string; why: string; next: string } {
   return {
     short: 'no device now · result kept',
@@ -618,18 +542,12 @@ export function noDeviceWords(name: string, at: string | null): { short: string;
   };
 }
 
-/**
- * The no-device box's line under a sheet that has its own Next: only how to measure again (not
- * "Nothing to do", which the Next below would contradict; QA-50 #10).
- */
+/** The no-device line under a sheet with its own Next: only how to measure again, no "Nothing to do". */
 export function noDeviceMeasure(name: string, first = false): string {
   return `To measure it${first ? '' : ' again'}, install a device on ${name} with + Install on the site page.`;
 }
 
-/**
- * A sheet's one grey line for a cable end with no device (D): when its device was taken off, and,
- * only when it has a result, that the result stays with the cable. `untested`: no result.
- */
+/** A sheet's grey line for a cable end with no device; `untested`: no result to keep. */
 export function noDeviceLine(name: string, at: string | null, untested = false): string {
   return `No device on ${name} now${at ? ` (taken off ${at})` : ''}${untested ? '.' : '; the result stays with the cable.'}`;
 }
@@ -646,21 +564,17 @@ export interface HeadTail {
   settled: boolean;
   /** Whose tail it is (who settles it), as the page says them; null: not known. */
   owner: string | null;
-  /** The reader's own tail. */
   mine: boolean;
 }
 
 /**
- * A head's sheet (D, as a tail's): the headline, Next only when the reader has something to do (their
- * own tails not settled yet; null: no Next box), and a lead when more than one tail is on it (a cable
- * connects to one cable only).
- * A head is never settled on its own: its tails are, so its sheet has no buttons.
+ * A head's sheet: the headline, Next only for the reader's own unsettled tails (null: no Next box), and
+ * a lead when more than one tail is on it. A head is never settled on its own, so its sheet has no buttons.
  */
 export function headWords(head: string, tails: HeadTail[]): { title: string; next: string | null; lead: string | null } {
   const n = tails.length;
-  // "Now": true also when a run did find one that was cleared or removed since (full-3 #5, H-42).
+  // "Now": also when a run found one that was cleared or removed since.
   if (!n) return { title: `No tail on ${head} now`, next: null, lead: null };
-  // Next only for the reader's own tails not settled yet: another's tail is its owner's (their sheet says so).
   const mine = tails.filter((t) => !t.settled && t.mine).map((t) => t.name);
   return {
     title: `${head} has ${n} tail${n > 1 ? 's' : ''}`,
@@ -669,22 +583,15 @@ export function headWords(head: string, tails: HeadTail[]): { title: string; nex
   };
 }
 
-/**
- * A head's status chip from the tails on it (their rows' status: matched, suggested, conflict), the app's
- * head sheet and the portal's head panel alike: a conflict first, then one to confirm; all settled,
- * matched. Null: no tail on it (its own row says, e.g. No tail): its row may be an older run's (QA-50B H-45).
- */
+/** A head's status chip from its tails' statuses (app and portal alike): conflict first, then to confirm; null: no tail. */
 export function headStatusOfTails(statuses: string[]): 'conflict' | 'to_confirm' | 'matched' | null {
   if (!statuses.length) return null;
   return statuses.includes('conflict') ? 'conflict' : statuses.includes('suggested') ? 'to_confirm' : 'matched';
 }
 
 /**
- * A settled result's line in the site views (a tail's sheet, the portal's cable end panel): who chose
- * it and how they know, when (decided-mark A2, user 2026-12-11), e.g. "Chong chose CB-2 · “Phase
- * marks” · 12-11 13:11", "Chong decided not connected · …". A confirmed one has its own footer, so a
- * line only when it replaced another result ("FX Dan confirmed H-15 · replaced T-15A's result · …").
- * `head`: the head it is on (null: not connected); `replaced`: the tails whose results it replaced.
+ * A settled result's line in the site views: who chose it, how they know, when ("Chong chose CB-2 ·
+ * “Phase marks” · 12-11 13:11"). A confirmed one has its own footer, so a line only when it replaced another.
  */
 export function settledLine(o: { how: 'confirmed' | 'decided'; who: string; head: string | null; note?: string | null; at: string; replaced?: string[] }): string | null {
   const rep = o.replaced?.length ? ` · replaced ${list(o.replaced.map((t) => `${t}'s`))} result${o.replaced.length > 1 ? 's' : ''}` : '';
@@ -701,12 +608,7 @@ export function replacedByLine(o: { who: string; tail: string; at: string }): st
 /** A sheet's one grey hint for a cable end's device: it is changed only from the site page's + Install (one way in). */
 export const DEVICE_HINT = 'To change its device, use + Install on the site page.';
 
-/**
- * A run whose answer is what already stands (no head against a confirmed Not connected, or the same
- * head on the same wires against a confirmed match): nothing to settle. `found`: the head it found
- * (null: none); `by` and `at`: who settled what stands and when, as the page says them; `how`:
- * confirmed or decided.
- */
+/** A run whose answer is what already stands: nothing to settle. `found`: its head (null: none); `by`/`at`: who settled it, when. */
 export function agreesWords(a: { found: string | null; by: string; at: string; how?: 'confirmed' | 'decided' }): {
   detail: string;
   line: string;
@@ -723,12 +625,7 @@ export function agreesWords(a: { found: string | null; by: string; at: string; h
   };
 }
 
-/**
- * The button that settles a run's answer over what stands: what it sets and what it replaces (QA-50
- * #10), e.g. "✓ Not connected · replaces H-05", "✓ Confirm H-07 · replaces H-12". `head`: the head it
- * sets (null: not connected); `replaced`: what each replaced result says (a head, or null: not
- * connected), several counted.
- */
+/** The button that settles a run's answer over what stands, e.g. "✓ Confirm H-07 · replaces H-12"; null head: not connected. */
 export function replaceLabel(head: string | null, replaced: (string | null)[]): string {
   const set = head ? `Confirm ${head}` : 'Not connected';
   if (!replaced.length) return `✓ ${set}`;
@@ -746,11 +643,7 @@ export function takenOffText(at: string | null): string {
   return at ? `— (taken off ${at})` : '— (taken off)';
 }
 
-/**
- * One channel pair in words, with the phases when they help: "L1 ch1 → L1 ch2" on an end of more
- * than one phase whose pair the server gives in `phase_pairs` ([head L, tail L], beside
- * channel_pairs); else "ch1 → ch2" as before. The phases are the server's, never worked out here.
- */
+/** One channel pair in words: "L1 ch1 → L1 ch2" when the server gives its phase pair (multi-phase), else "ch1 → ch2". */
 export function pairLabel(pair: number[], phasePair: number[] | null | undefined, phases: number | null | undefined): string {
   const [h, t] = pair;
   if (!phasePair || phasePair.length < 2 || !phases || phases < 2) return `ch${h} → ch${t}`;
@@ -774,10 +667,7 @@ export function noDeviceTip(hasResult: boolean): string {
 }
 export const NO_DEVICE_LEGEND = 'No device on this cable end now: its result is kept; + Install puts a device back.';
 
-/**
- * Phases unclear, why in plain words (the app and the portal): by cause, or for several candidates
- * (`others`: how many; `kind`: what they are, heads for a tail, tails for a head).
- */
+/** Phases unclear, why (app and portal): by cause, or for several candidates (`others` of `kind`). */
 export function phasesUnclearWhy(cause: 'lag' | 'alike' | null | undefined, others: number, kind: 'heads' | 'tails' = 'heads'): string {
   if (others === 2) return `Both ${kind} fit on every phase, but on neither is it sure which phase goes with which, and the run ranks the two too close to choose.`;
   if (others > 2) return `The ${kind} fit on every phase, but on none is it sure which phase goes with which, and the run ranks them too close to choose.`;
@@ -786,11 +676,7 @@ export function phasesUnclearWhy(cause: 'lag' | 'alike' | null | undefined, othe
   return 'Each phase fits, but the run could not tell which phase goes with which: the phases carry currents too alike, or they did not line up at the same time.';
 }
 
-/**
- * A candidate head's plain line for a tail the run could not settle (the portal's Why drawer), from
- * the run's own figures: `failing` of `phases` channel pairs not the same line, its channel margin
- * (`lead`), whether its lags agree.
- */
+/** A candidate head's plain line for an unsettled tail (the portal's Why drawer), from the run's own figures. */
 export function candidateLine(c: {
   failing: number;
   phases: number;
@@ -825,10 +711,7 @@ export function phasesUnclearTitle(heads: string[]): string {
   return `Maybe on ${or}; the phases are not clear either`;
 }
 
-/**
- * Why a cable end matched, in plain words (the app and the portal): `others`, what the candidates are;
- * `rival`, whether another one fits on every phase (then the run's lead over it says how far ahead).
- */
+/** Why a cable end matched (app and portal); `rival`: another one fits on every phase too. */
 export function matchedWhy(name: string, others: 'heads' | 'tails', phases: number, rival: boolean): string {
   const clear = phases > 1 ? ', which phase goes with which is clear,' : '';
   return rival
@@ -852,16 +735,12 @@ export function nextCandidateLine(c: {
   if (c.next) return `It leads the next ${one} that fits on every phase, ${c.next.name}, by ${c.next.lead.toFixed(3)}.`;
   if (!c.closest) return `No other ${one} was compared.`;
   const k = c.closest;
-  // QA-50 #10: the reason in words, the run's figure after it.
   const shape = k.phases <= 1 ? SHAPE_MISS : k.failing === k.phases ? `${SHAPE_MISS} on any phase` : `${k.failing} of ${k.phases} phases don't move together`;
   const sd = k.shapeDiff === null ? '' : ` (${k.shapeDiff < 0.001 ? k.shapeDiff.toFixed(4) : k.shapeDiff.toFixed(3)})`;
   return `${c.bare ? '' : `No other ${one} fits on every phase. `}The closest by score, ${k.name}, doesn't match: ${shape}${sd}.`;
 }
 
-/**
- * Cannot tell, why in plain words (the app and the portal): several candidates that fit just as well
- * (each matched elsewhere said so), or one that is matched to another end, or fits another as well.
- */
+/** Cannot tell, why (app and portal): several fit just as well, or the one that fits is matched to, or fits, another end. */
 export function cannotTellWhy(cands: { name: string; matchedTo?: string | null }[], rival?: string | null): string {
   const and = (n: string[]) => (n.length <= 1 ? (n[0] ?? '') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`);
   if (cands.length > 1)
@@ -873,9 +752,8 @@ export function cannotTellWhy(cands: { name: string; matchedTo?: string | null }
 }
 
 /**
- * No match found, why in plain words (the app and the portal): no candidate fits on every phase, and the
- * closest by score with the run's own figure against its limit: facts only, no judgement of how near.
- * (A miss on size only is S-1: sizeWords, not this.)
+ * No match found, why (app and portal): the closest by score with the run's own figure against its
+ * limit, facts only, no judgement of how near. A miss on size only goes through sizeWords.
  */
 export function noMatchWhy(others: 'heads' | 'tails', closest: { name: string; shapeDiff: number | null; limit: number | null } | null): string {
   const one = others.slice(0, -1);
@@ -888,10 +766,8 @@ export function noMatchWhy(others: 'heads' | 'tails', closest: { name: string; s
 }
 
 /**
- * Why one channel of the closest head did not fit (QA-50 #3), never guessed: no current on it (under
- * min_amps: not compared), its shape off (nrmse over nrmse_max, whatever its size), or only its size
- * (the shape passed, the RMS ratio past rms_ratio_max). `other`: a limit not known, or the shape and
- * the size both passed (the lag, or a rival): it does not fit, with no reason claimed. `same`: it fits.
+ * Why one channel of the closest head did not fit, never guessed: no current (under min_amps), shape off
+ * (nrmse over nrmse_max), or only size (RMS ratio past rms_ratio_max). `other`: no reason claimed; `same`: fits.
  */
 export function channelMiss(
   ch: { same_line: boolean; rms_head: number; rms_tail: number; nrmse: number; rms_ratio?: number },
@@ -931,10 +807,8 @@ export function closestNoFit(c: { tail: string; head: string; phases: number; sh
 }
 
 /**
- * The RMS chart's plain line for the pair shown (a head and a tail, by the run's own figures): the same
- * words as the app's closest-head sheet (closestNoFit / channelMiss), with the head named, and no
- * engine words. `miss`: how many of its phases fit (same), or missed on shape, on size, for no current,
- * or otherwise; `unclear`: the run left this pair's phases unclear. The figures go after it, muted, by the caller.
+ * The RMS chart's plain line for the pair shown: the same words as the app's closest-head sheet
+ * (closestNoFit / channelMiss), with the head named and no engine words; the caller adds the figures.
  */
 export function curveWords(c: { head: string; tail: string; phases: number; same: number; shape: number; size: number; noCurrent: number; other?: number; unclear?: boolean }): string {
   // Phases unclear: every wire fits, but which goes with which is the question; no pairing is claimed.
@@ -981,12 +855,8 @@ export function cannotTellCase(
 }
 
 /**
- * A run's match against a confirmed result (the app and the portal): `other` is the tail the head is
- * confirmed on (`on: 'head'`), or the head the tail is confirmed on (`on: 'tail'`); null: not known.
- */
-/**
- * `review`: the same Next for the portal (review only: the tail's owner settles it in the app).
- * `on: 'nomatch'`: `other` (the head, or the tail) is confirmed as no match.
+ * A run's match against a confirmed result (app and portal): `other` is what the head or tail is confirmed
+ * on (null: not known), or with `on: 'nomatch'` what is confirmed as no match. `review`: the portal's Next.
  */
 export function conflictWords(tail: string, head: string, other: string | null, on: 'head' | 'tail' | 'nomatch' = 'head'): { title: string; sub: string; next: string; review: string } {
   if (on === 'nomatch' && other)
@@ -1019,10 +889,8 @@ export function conflictWords(tail: string, head: string, other: string | null, 
 }
 
 /**
- * Why one channel pair of a run is not the same line (✕ in the tail sheet), in a word or two: no
- * current or over range on either side (the run's own reading of the channel), else the size (head
- * RMS ÷ tail RMS past the run's `rms_ratio_max`), else the shape. Not a score: a pair's agreement
- * figure ignores size, so it is never shown as how well they match.
+ * Why one channel pair is not the same line (✕ in the tail sheet): no reading, else size, else shape.
+ * Not a score: a pair's agreement figure ignores size, so it is never shown as how well they match.
  */
 export function phaseWhy(
   p: { same_line: boolean; rms_head: number; rms_tail: number; rms_ratio?: number },
@@ -1039,10 +907,8 @@ export function phaseWhy(
   return 'Different shape';
 }
 
-/** "A, B and C". */
 const andList = (names: string[]) => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-/** "A, B or C": the heads a run could not choose between. */
 const orList = (names: string[]) => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
 
 /** What the tail sheet says, by case; names are the cable ends' names. */
@@ -1062,7 +928,7 @@ export type SheetCase =
       sameCount: boolean;
       notCompared: { name: string; why: string }[];
       deadPhases: { name: string; channel: number; why: string }[];
-      /** S-1: a head failed on size only. */
+      /** A head failed on size only. */
       size?: SizeWords | null;
     }
   | { k: 'not_right'; tail: string; head: string | null; by: string }
@@ -1076,10 +942,8 @@ export function readingWhy(r: { active: boolean; clipped: boolean } | undefined 
 }
 
 /**
- * The tail sheet's words: `title` the one-line answer, `why` the reason when it helps, `next` what
- * to do. Only what the run knows: e.g. "most likely" only for one candidate head that nobody else
- * has, and no closest head for a tail with none (the engine's pairing of unrelated ends means
- * nothing).
+ * The tail sheet's words, only what the run knows: "most likely" only for one candidate nobody else
+ * has, and no closest head for a tail with none (the engine's pairing of unrelated ends means nothing).
  */
 export function explainSheet(c: SheetCase): Explained & { sub?: string; foot?: string; note?: string | null } {
   switch (c.k) {
@@ -1107,7 +971,7 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string; foot?: s
       // Shared with the portal (conflictWords).
       return conflictWords(c.tail, c.head, c.other ?? null);
     case 'phases_unclear': {
-      // Only the cause that applies, when the run says which (one lag per cable, kxk-7); several heads: both questions.
+      // Only the cause that applies, when the run says which; several heads: both questions.
       const why = phasesUnclearWhy(c.cause, c.heads.length);
       const next =
         'Check the phase marks (L1 / L2 / L3 or colours) on both sets of CTs, then set which phase goes where (say how you know). Or run again when the phases carry different loads; that often settles it.';
@@ -1140,7 +1004,6 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string; foot?: s
       return { title: `Maybe on ${h.name}`, why: cannotTellWhy([h], c.rival ?? 'another tail'), next };
     }
     case 'no_reading': {
-      // The same words as everywhere (readingReason, P3).
       // The sheet: a plain headline, and no engine thresholds (the app shows none).
       const x = readingReason(c.reason, null);
       const plain =
@@ -1183,10 +1046,7 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string; foot?: s
   }
 }
 
-/**
- * One short line under a list row, so why a tail stands as it does shows without opening it. Only
- * what the row and its run's end say: e.g. "CB-16 and CB-2 fit just as well". None for a match.
- */
+/** One short line under a list row, so why a tail stands as it does shows without opening it; none for a match. */
 export function shortReason(o: {
   status: string;
   /** no_current / clipped / capture_missing, when the run had no reading of the tail. */
@@ -1199,7 +1059,7 @@ export function shortReason(o: {
   sameCount?: boolean;
   /** The run's thresholds.min_amps, for no current. */
   minAmps?: number | null;
-  /** No head, a head failed on size only (S-1). */
+  /** No head, a head failed on size only. */
   size?: SizeWords | null;
 }): string | null {
   const c = o.candidates ?? [];
@@ -1209,12 +1069,11 @@ export function shortReason(o: {
     case 'replaced':
       return 'Replaced by another result';
     case 'cleared':
-      // Not "in Feed Portal": the portal and the admin API clear alike (full-3 #10).
+      // Not "in Feed Portal": the portal and the admin API clear alike.
       return 'Cleared by an admin';
     case 'not_right':
       return 'Marked not right: check the clamps, run again';
   }
-  // No usable reading: what happened, and the step to take (P3).
   const rd = readingReason(o.reading, o.minAmps);
   if (rd) return `${rd.short}: ${rd.next}`;
   switch (o.status) {
@@ -1232,7 +1091,7 @@ export function shortReason(o: {
       return "Its head is in someone else's confirmed result";
     case 'no_head':
       if (o.rejected) return 'Marked not right: check the clamps, run again';
-      // The chip names the head and the times (S-1); the line, the step.
+      // The chip names the head and the times; the line, the step.
       if (o.size) return o.size.soft ? 'May be a different cable: check the CT first, then measure again' : 'Check the CT model and clamp, then measure again';
       return o.sameCount === false ? 'No head with the same number of phases' : 'No head carries the same current';
     default:
@@ -1240,7 +1099,7 @@ export function shortReason(o: {
   }
 }
 
-/** The shape reason in a word (QA-50 #10): the portal's label and the app's short ✕. */
+/** The shape reason in a word: the portal's label and the app's short ✕. */
 export const SHAPE_MISS = "doesn't move together";
 
 /** One wire's miss against a tail (tail sheet ③): its wire (L1, L for one phase) and why. */
@@ -1252,10 +1111,8 @@ export function wireMissShort(kind: WireMiss['kind']): string {
 }
 
 /**
- * Why a head does not fit a tail, wire by wire, grouped (③ folded, QA-50 #10), the tail's wires in
- * L1 · L2 · L3 order (not a pairing): "L1 · L3 don't move together with T-45's; L2 follows T-45's but
- * is not the same size". `total`: the tail's wires; every one missing for one reason: "all 3 wires
- * don't move together with T-45's", or on one wire just "doesn't move together with T-19's".
+ * Why a head does not fit a tail, wire by wire, grouped, in L1 · L2 · L3 order (not a pairing): "L1 · L3
+ * don't move together with T-45's; L2 follows T-45's but is not the same size". `total`: the tail's wires.
  */
 export function wireMissWords(tail: string, misses: WireMiss[], total = misses.length): string {
   const order: WireMiss['kind'][] = ['shape', 'size', 'noCurrent', 'other'];
@@ -1288,10 +1145,7 @@ export function doNotFitWords(names: string[], more: number): string {
   return `${names.join(' · ')}${more > 0 ? ` and ${more} more` : ''} ${n === 1 ? 'does' : 'do'} not fit`;
 }
 
-/**
- * Measuring has one way in, the site page's ▶ Measure (like + Install): a step that says to measure or
- * run again says where (the first mention). "Run mapping from the site" (not tested) the same.
- */
+/** A step that says to measure or run again says where: the site page's ▶ Measure, the one way in. */
 export function measureWhere(next: string, noDevice?: string | null): string {
   // No device on it: the step is to put one on first (+ Install, the one way in), then measure.
   const install = noDevice ? `install a device on ${noDevice} with + Install on the site page, then measure` : null;
@@ -1301,10 +1155,8 @@ export function measureWhere(next: string, noDevice?: string | null): string {
 }
 
 /**
- * The tail sheet's Next for whoever reads it (D), only when they have something to do: the owner's
- * step (explainSheet's); null (no Next box) when there is nothing to do, or when the step is
- * `runner`'s and the reader is someone else (`mine` false). `noDevice`: the end's name when it has no device now (the step
- * then puts one on first; the footer does not repeat it); no device and never measured: put one on.
+ * The tail sheet's Next for whoever reads it: null when there is nothing to do, or the step is `runner`'s
+ * and the reader is someone else. `noDevice`: the end's name when it has no device (put one on first).
  */
 export function sheetNextFor(c: SheetCase, runner: string | null, mine: boolean, noDevice?: string | null): string | null {
   if (runner && !mine) return null;

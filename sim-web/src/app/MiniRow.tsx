@@ -19,15 +19,10 @@ const NO_READING: Record<string, string> = {
 const MAX_FORK = 3;
 
 /**
- * One tail in a list, drawn small: head box ─ strands ─ tail box (the map's looks), from the run's data when `end`
- * is given (else from the results row). A cable: one strand per channel pair, crossing as the
- * channel map says (one strand for one phase). Cannot tell: a dashed fork to each candidate (up to
- * three, then "+n"), with whom a candidate is matched to. Phases unclear with one head: one orange
- * dashed line. The state's round badge sits in the middle (the map's LineBadge). No head: its ✕
- * badge by the tail, no line. No reading: a short line with ≈ and its word. An answer that no longer
- * counts is still drawn as the run found it, on a grey card with its tag (newer run, replaced…). `actions`: inline ✓ / ✕ (Not right asks once more).
- * `record`: a run's own page (a run is a record): only what the run found, never what stands now (no
- * grey card or tag, no settled result drawn instead); a head found is green ✓ with no chip (its group says it).
+ * One tail in a list, drawn small: head box ─ strands ─ tail box (the map's looks), from the run's data
+ * when `end` is given, else from the results row. An answer that no longer counts is still drawn as the
+ * run found it, on a grey card with its tag. `record`: a run's own page: only what the run found, never
+ * what stands now.
  */
 export function MiniRow({
   row,
@@ -51,11 +46,10 @@ export function MiniRow({
   actions?: { busy: boolean; onConfirm: () => void; onReject: () => void };
   /** No head: false when the run compared it with no head (none had its number of channels). */
   sameCount?: boolean;
-  /** The tail's number of phases: a head off on size on some of them names those (S-1). */
+  /** The tail's number of phases: a head off on size on some of them names those. */
   phases?: number;
   /** A line of its own beside the chip, inside the card (e.g. "confirmed from the newer run of …"). */
   note?: ReactNode;
-  /** A run's own page: what the run found only (needs `end`). */
   record?: boolean;
   /** Inside the card, under its reason, behind a thin rule: what happened after (a run's "After the run" lines). */
   after?: ReactNode;
@@ -77,10 +71,8 @@ export function MiniRow({
         : statusOfEnd(row.status, row.how, row.reason));
   const reading = end?.reason && NO_READING[end.reason] ? NO_READING[end.reason] : !end && row.reason && NO_READING[row.reason] ? NO_READING[row.reason] : null;
 
-  // What to draw: a cable (head + channel pairs), candidate heads, or nothing.
   const head = end && !settledHere ? (end.outcome === 'matched' ? end.matched_end : null) : row.matched_end;
-  // Each wire pair as the run recorded it (L and channel per side), else as the result keeps them
-  // (channel_pairs with phase_pairs); a side with no wire recorded keeps its channel only (C).
+  // Each wire pair as the run recorded it, else as the result keeps them; a side with no wire keeps its channel only.
   const fromMap = (m: ChannelPair[]): Strand[] => m.map((c) => ({ h: { w: c.head.phase ?? null, ch: c.head.channel }, t: { w: c.tail.phase ?? null, ch: c.tail.channel } }));
   const strands: Strand[] =
     end && !settledHere && end.channel_map?.length
@@ -89,7 +81,6 @@ export function MiniRow({
   const cands: { name: string; to?: string }[] = end
     ? (end.reason_detail?.candidates ?? []).map((c) => ({ name: c.cable_end.name, to: c.matched_to?.name }))
     : row.candidates.map((c) => ({ name: c.name }));
-  // S-1: no head, but a head with its shape was off only on size.
   const sm = sizeMismatchOf(end && !settledHere ? end.reason_detail?.size_mismatch : row.size_mismatch);
   const size = sm ? sizeWords(row.cable_end.name, phases ?? 1, sm, { score: false }) : null;
   // An answer that no longer counts says only that (its tag): the group's title says why.
@@ -106,7 +97,6 @@ export function MiniRow({
           minAmps: null,
           size: status === 'no_head' ? size : null,
         });
-  // After the status, why (P3): "no current", "recording missing", "2 heads look the same".
   const reasonCode = end ? end.reason : row.reason;
   const detail =
     status === 'cannot_tell' || status === 'not_tested' ? reasonDetail(reasonCode, cands.length) : status === 'no_head' && !gone && size ? size.short : undefined;
@@ -137,15 +127,12 @@ export function MiniRow({
         fork={fork && !unclear ? cands : []}
         status={status}
         reading={reading}
-        // A run's answer is its own: drawn as the run found it, in its colours, even when a newer run
-        // counts now (a grey card and its ↻ tag say so; no dashes, rule 7). This is for a run's own page only (`end`
-        // given: RunResultsPage). The map and the portal keep the shared rule, a line that no longer
-        // counts is grey with its grey badge (lineStates): do not make one match the other.
+        // A run's answer is drawn in its colours even when a newer run counts now (the card and tag say so).
+        // The map and the portal keep a grey line for that (lineStates): do not make one match the other.
         grey={false}
         badge={badgeOf(status, !!reading)}
       />
-      {/* One line under it: the state (small) and why, the run's time, and the two answers as icons.
-          None when it would be empty (a run's head found with nothing more to say): no blank gap. */}
+      {/* None when it would be empty (a run's head found with nothing more to say): no blank gap. */}
       {(!(rec && status === 'matched') || gone || note || why || runAt || actions) && (
       <div className="mt-1 flex min-h-8 flex-wrap items-center gap-1.5">
         {/* A run's record: a head found needs no chip (its group says it, its ✓ is on the line). */}
@@ -156,7 +143,7 @@ export function MiniRow({
             {note}
           </span>
         )}
-        {/* Wraps: a step to take is read in full (P3); never squeezed to a sliver beside a long chip (to its own line). */}
+        {/* Wraps: a step to take is read in full, never squeezed to a sliver beside a long chip. */}
         <span className="min-w-[10rem] flex-1 text-[12px] leading-snug text-gray-600 dark:text-gray-300">{why}</span>
         {runAt && <span className="shrink-0 text-[11px] text-gray-500 dark:text-gray-400">{runAt}</span>}
         {actions && !gone && (
@@ -307,7 +294,7 @@ function Drawing({
       lines.push({ x1: 9, x2: 91, y1: (y0 + y1) / 2, y2: (y0 + y1) / 2, color: ink ?? c, dash: '6 4', width: 3 });
     }
   } else if (head) {
-    // Its wires not known: one grey line box to box, not a made-up L1 → L1 (lines audit P10).
+    // Its wires not known: one grey line box to box, not a made-up L1 → L1.
     lines.push({ y1: tailY, y2: tailY, color: 'var(--color-gray-400)', width: 2.6 });
     left.push({ key: 'head', y: tailY, node: <EndBox side="head" size="lg" name={head} grey={grey} /> });
   }

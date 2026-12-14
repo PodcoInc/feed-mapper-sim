@@ -8,12 +8,9 @@ import { FRAME_SIZE_KEY, SimPanel, type FrameSize } from './SimPanel';
 import { ThemeButton } from './ThemeButton';
 
 /**
- * The app's area. On a wide screen (lg up) the app is in a phone frame, centred in the room left of
- * the violet SIMULATOR panel: what is inside the frame is what a real partner app shows, everything
- * of the simulator (who the app acts as, the token, the portal, the messages) is in the panel. The
- * frame's `transform` makes the app's fixed sheets and bottom bars sit on the frame's bottom, and
- * `--app-h` gives them its height for theirs. On a phone there is no frame: a violet SIMULATOR bar
- * on top opens the same panel as a sheet.
+ * The app's area. On a wide screen the app is in a phone frame showing only what a real partner app
+ * shows; everything of the simulator is in the SIMULATOR panel (on a phone, a bar opening it as a sheet).
+ * The frame's `transform` makes the app's fixed sheets and bottom bars sit on the frame's bottom.
  */
 export function AppLayout() {
   const { me, reloadMe } = useSim();
@@ -90,8 +87,7 @@ export function AppLayout() {
                   <ThemeButton />
                 </div>
               </header>
-              {/* A site's map uses the frame's whole width (its board grows by container queries, a phone
-                  as before); every other page keeps its column. */}
+              {/* A site's map uses the frame's whole width (its board grows by container queries); others keep a column. */}
               <main
                 className={[
                   'mx-auto p-4 pb-24',
