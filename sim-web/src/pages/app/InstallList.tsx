@@ -130,12 +130,14 @@ export default function InstallList() {
         <span className="flex items-center gap-1">
           {e.side === 'head' ? <HeadIcon /> : <TailIcon />}
           <b className="min-w-0 flex-1 text-sm break-words text-gray-900 dark:text-white">{e.name}</b>
-          <Amps dev={dev} say />
         </span>
         <span className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300">
           <PhaseChip phases={e.phases} />
           <span className={['h-1.5 w-1.5 shrink-0 rounded-full', dev?.online ? 'bg-success-500' : 'bg-gray-300 dark:bg-gray-600'].join(' ')} />
-          <span className="truncate">{dev?.online ? (dev.name ?? dev.device_id) : 'Offline'}</span>
+          <span className="min-w-0 flex-1 truncate">{dev?.online ? (dev.name ?? dev.device_id) : 'Offline'}</span>
+        </span>
+        <span className="flex justify-end">
+          <Amps dev={dev} say />
         </span>
       </Link>
     );

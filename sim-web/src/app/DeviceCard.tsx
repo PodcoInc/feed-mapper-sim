@@ -142,10 +142,12 @@ export function CardColumns({
 export function Amps({ dev, say = false }: { dev?: DeviceView; say?: boolean }) {
   const used = (dev?.channels ?? []).filter((c) => c.binding);
   if (!dev?.online || used.length === 0) return null;
-  const none = used.some((c) => c.current === false);
+  const dead = used.filter((c) => c.current === false).map((c) => c.channel);
+  const none = dead.length > 0;
   const a = used.map((c) => c.rms_a).filter((x): x is number => x != null);
   const text = a.length ? `${ampsText(Math.max(...a))} A` : '—';
-  return <span className={['shrink-0 font-mono text-[11px] tabular-nums', none ? 'font-semibold text-warning-600 dark:text-warning-400' : 'text-gray-600 dark:text-gray-300'].join(' ')}>{none && say ? `${text} no current` : text}</span>;
+  // Said: which channels carry none, not the biggest current beside "no current".
+  return <span className={['shrink-0 font-mono text-[11px] tabular-nums', none ? 'font-semibold text-warning-600 dark:text-warning-400' : 'text-gray-600 dark:text-gray-300'].join(' ')}>{none && say ? `ch${dead.join(', ch')} no current` : text}</span>;
 }
 
 /** Runs whose results this browser has opened, so the map stops saying "Results ready". */
