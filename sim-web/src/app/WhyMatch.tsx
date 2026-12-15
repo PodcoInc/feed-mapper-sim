@@ -269,13 +269,17 @@ export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: stri
     .sort((a, b) => b.score - a.score);
   const m = end?.margin ?? null;
   const tailName = end?.cable_end.name ?? 'this tail';
+  // One head alike, but too loosely to be sure (weak_fit): not a rival case.
+  const loose = end?.reason === 'weak_fit';
   // In words only (the figures are the portal's).
   const names = fit.map((p) => p.head.name);
   const marginLine =
     fit.length === 0
       ? null
-      : fit.length === 1
-        ? `Only ${fit[0].head.name} fits on every phase, but it fits another tail as well.`
+      : loose
+        ? `${fit[0].head.name} fits on every phase, but not closely enough to be sure it is the same cable.`
+        : fit.length === 1
+          ? `Only ${fit[0].head.name} fits on every phase, but it fits another tail as well.`
         : m === null || m < marginMin
           ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} look the same as ${tailName}: their currents move together with it.`
           : `${fit[0].head.name} fits best, but it could not be paired with ${tailName}.`;
@@ -298,7 +302,15 @@ export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: stri
           })}
         </div>
       </Block>
-      <Block n="②" title="This tail on each candidate" note="Blue = head, orange = tail, lined up as the run did. They fit as well on each: that is why it cannot tell.">
+      <Block
+        n="②"
+        title="This tail on each candidate"
+        note={
+          loose
+            ? 'Blue = head, orange = tail, lined up as the run did. Alike in shape, but not one line on top of the other: that is why it cannot tell.'
+            : 'Blue = head, orange = tail, lined up as the run did. They fit as well on each: that is why it cannot tell.'
+        }
+      >
         <div className="space-y-3">
           {shown.map((c) => (
             <div key={c.cable_end.id} className={ring(c.cable_end.id)}>
