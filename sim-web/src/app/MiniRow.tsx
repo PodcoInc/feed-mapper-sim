@@ -91,6 +91,7 @@ export function MiniRow({
           status,
           reading: end?.reason && NO_READING[end.reason] ? end.reason : !end && row.reason && NO_READING[row.reason] ? row.reason : null,
           candidates: cands.map((c) => ({ name: c.name, matchedTo: c.to })),
+          loose: (end ? end.reason : row.reason) === 'weak_fit',
           gone,
           rejected: !rec && row.rejected && !row.how,
           sameCount,

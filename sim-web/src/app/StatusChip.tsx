@@ -127,6 +127,8 @@ export function reasonDetail(reason: string | null | undefined, heads = 0): stri
       return 'recording missing';
     case 'ambiguous':
       return heads > 1 ? `${heads} heads look the same` : undefined;
+    case 'weak_fit':
+      return 'not a close fit';
     default:
       return undefined;
   }

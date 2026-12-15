@@ -85,7 +85,7 @@ export function TailCard({
 }) {
   const id = e.cable_end.id;
   const cands = e.reason_detail?.candidates ?? [];
-  const decidable = e.outcome === 'inconclusive' && (e.reason === 'ambiguous' || e.reason === 'channel_ambiguous');
+  const decidable = e.outcome === 'inconclusive' && (e.reason === 'ambiguous' || e.reason === 'channel_ambiguous' || e.reason === 'weak_fit');
   const channelsUnclear = e.reason === 'channel_ambiguous';
   // A single candidate is the likely one: picked already, to confirm or not.
   const [pick, setPick] = useState<string | null>(decidable && cands.length === 1 ? cands[0].cable_end.id : null);

@@ -552,8 +552,9 @@ function sheetView(
     }
     // Cannot tell between heads: whom each is matched to, and for one head, the tail it fits as well.
     const heads = cands.length ? cands.map((c) => ({ name: c.cable_end.name, matchedTo: c.matched_to?.name ?? null })) : names.map((n) => ({ name: n }));
+    const loose = reason === 'weak_fit';
     let rival: string | null = null;
-    if (cands.length === 1 && !cands[0].matched_to) {
+    if (cands.length === 1 && !cands[0].matched_to && !loose) {
       const h = cands[0].cable_end.id;
       const other = (run?.result?.pairs ?? [])
         .filter((p) => p.head.id === h && p.tail.id !== d.cable_end.id && p.passed)
@@ -561,7 +562,7 @@ function sheetView(
       rival = other?.tail.name ?? null;
     }
     return {
-      c: { k: 'cannot_tell', heads, rival },
+      c: { k: 'cannot_tell', heads, rival, loose },
       status: 'cannot_tell',
       table: run && cands.length ? <WhyCannotTell site={site} run={run} tailId={d.cable_end.id} cands={cands} picked={settling ? picked : null} /> : null,
     };

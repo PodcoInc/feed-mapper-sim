@@ -185,7 +185,14 @@ function foundText(e: EndVerdict): string {
   const pairs = (p?: [number, number][]) => (p ?? []).map(([a, b]) => `${a}→${b}`).join(', ');
   if (e.outcome === 'matched') return `found ${e.matched_end?.name ?? '?'}${e.pairs && e.pairs.length > 1 ? ` (ch ${pairs(e.pairs)})` : ''}`;
   if (e.outcome === 'no_match') return 'found no head';
-  if (e.outcome === 'inconclusive') return e.reason === 'channel_ambiguous' ? 'could not tell the phases apart' : e.reason ? `could not tell (${e.reason.replace(/_/g, ' ')})` : 'could not tell';
+  if (e.outcome === 'inconclusive')
+    return e.reason === 'channel_ambiguous'
+      ? 'could not tell the phases apart'
+      : e.reason === 'weak_fit'
+        ? 'could not tell (not a close fit)'
+        : e.reason
+          ? `could not tell (${e.reason.replace(/_/g, ' ')})`
+          : 'could not tell';
   return e.outcome;
 }
 

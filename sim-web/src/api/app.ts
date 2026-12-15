@@ -178,6 +178,8 @@ export interface Candidate {
   channel_margin?: number | null;
   /** When the channels are unclear: the run's best guess of which channel goes with which. */
   channel_map?: ChannelPair[];
+  /** weak_fit: how loosely its worst wire fit (nrmse). */
+  nrmse?: number;
 }
 
 export type Standing = 'waiting' | 'confirmed' | 'decided' | 'rejected' | 'outdated' | 'replaced' | 'cleared';
@@ -185,6 +187,8 @@ export type Standing = 'waiting' | 'confirmed' | 'decided' | 'rejected' | 'outda
 /** Why a run left an end as it did, in more detail (the server's reason_detail). */
 export interface ReasonDetail {
   candidates?: Candidate[];
+  /** weak_fit: the run's close-fit limit its one candidate fit more loosely than. */
+  close_fit_nrmse?: number;
   /** A no head tail: heads with its shape on every phase, off only on size; read with sizeMismatchOf. */
   size_mismatch?: unknown;
 }
@@ -194,7 +198,7 @@ export interface EndResult {
   outcome: 'matched' | 'no_match' | 'inconclusive';
   matched_end: EndInfo | null;
   reason: string | null;
-  /** ambiguous / channel_ambiguous: the candidates; no head: a head off only on size. */
+  /** ambiguous / channel_ambiguous / weak_fit: the candidates; no head: a head off only on size. */
   reason_detail: ReasonDetail | null;
   margin: number | null;
   standing: Standing | null;
@@ -256,7 +260,7 @@ export interface Overlay {
 /** The app doc's fields plus optional thresholds, pairs and channels the tail sheet reads to say why. */
 export interface RunView extends RunSummary {
   result: { ends: EndResult[]; pairs?: RunPair[]; detail?: { channels?: RunChannelReading[] } | null } | null;
-  thresholds?: { rms_ratio_max?: number; min_amps?: number; margin_min?: number; nrmse_max?: number } | null;
+  thresholds?: { rms_ratio_max?: number; min_amps?: number; margin_min?: number; nrmse_max?: number; close_fit_nrmse?: number } | null;
 }
 
 export interface ChannelRef {

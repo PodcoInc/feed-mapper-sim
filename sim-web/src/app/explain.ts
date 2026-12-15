@@ -295,6 +295,18 @@ export function noSameCount(other: 'head' | 'tail', phases?: number): Explained 
   };
 }
 
+/**
+ * A best fit too loose to be sure (`weak_fit`): `other` the side it would be on (head for a tail),
+ * `name` the closest one.
+ */
+export function weakFitWords(other: 'head' | 'tail', name?: string | null): Explained {
+  return {
+    title: `Not a close fit${name ? ` to ${name}` : ''}`,
+    why: `One ${other} looks alike, but not closely enough to be sure it is the same cable. It may be another phase of the same feeder.`,
+    next: `Check on site which cable this is (phase marks, colours) and choose its ${other}, or switch on a load on this cable and run again.`,
+  };
+}
+
 /** Why a run left an end without a head: `candidates` the ends it could not choose between, `head` the one it is on. */
 export function explainReason(
   reason: string | null | undefined,
@@ -324,6 +336,8 @@ export function explainReason(
             why: `${c[0] ?? `Its best ${other}`} fits another end just as well.`,
             next: `On site, see which ${other} its cable comes from; confirm if it is ${c[0] ?? 'that one'}.`,
           };
+    case 'weak_fit':
+      return weakFitWords(other, c[0]);
     case 'channel_ambiguous':
       return {
         title: `On ${o.head ?? c[0] ?? `one ${other}`}, but the phases look alike`,
@@ -810,9 +824,22 @@ export function closestNoFit(c: { tail: string; head: string; phases: number; sh
  * The RMS chart's plain line for the pair shown: the same words as the app's closest-head sheet
  * (closestNoFit / channelMiss), with the head named and no engine words; the caller adds the figures.
  */
-export function curveWords(c: { head: string; tail: string; phases: number; same: number; shape: number; size: number; noCurrent: number; other?: number; unclear?: boolean }): string {
+export function curveWords(c: {
+  head: string;
+  tail: string;
+  phases: number;
+  same: number;
+  shape: number;
+  size: number;
+  noCurrent: number;
+  other?: number;
+  unclear?: boolean;
+  /** Wires that fit, but more loosely than the run's close-fit limit (none for runs without one). */
+  loose?: number;
+}): string {
   // Phases unclear: every wire fits, but which goes with which is the question; no pairing is claimed.
   if (c.unclear && c.same >= c.phases && c.phases > 1) return `${c.head}'s ${c.phases} wires all move together with ${c.tail}'s: the run can't tell which goes with which.`;
+  if (c.same >= c.phases && c.phases > 0 && c.loose) return 'Alike in shape, but not one line on top of the other: not close enough to be sure it is the same current.';
   if (c.same >= c.phases && c.phases > 0) return 'One line on top of the other: the same current.';
   if (c.phases <= 1) {
     if (c.noCurrent) return 'There was no current on one of them, so they could not be compared.';
@@ -919,7 +946,7 @@ export type SheetCase =
   | { k: 'conflict'; tail: string; head: string; other: string | null }
   /** `cause`: lag: no one lag fits every phase; alike: another phase order fits almost as well; null: either. */
   | { k: 'phases_unclear'; heads: string[]; takenBy?: string | null; cause?: 'lag' | 'alike' | null }
-  | { k: 'cannot_tell'; heads: { name: string; matchedTo?: string | null }[]; rival?: string | null }
+  | { k: 'cannot_tell'; heads: { name: string; matchedTo?: string | null }[]; rival?: string | null; loose?: boolean }
   | { k: 'no_reading'; reason: string; device?: string | null; minAmps?: number | null; tail?: string }
   | {
       k: 'no_head';
@@ -1000,6 +1027,7 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string; foot?: s
         return { title: `This run could not choose between ${andList(names)}`, why: taken.length ? taken.join(' ') : undefined, next };
       }
       const h = c.heads[0];
+      if (c.loose) return weakFitWords('head', h?.name);
       if (!h) return { title: 'Cannot tell which head', next };
       return { title: `Maybe on ${h.name}`, why: cannotTellWhy([h], c.rival ?? 'another tail'), next };
     }
@@ -1052,6 +1080,8 @@ export function shortReason(o: {
   /** no_current / clipped / capture_missing, when the run had no reading of the tail. */
   reading?: string | null;
   candidates?: { name: string; matchedTo?: string | null }[];
+  /** Cannot tell because the best fit was too loose (`weak_fit`). */
+  loose?: boolean;
   /** Where a run's answer went once it no longer counts (lineStates' grey keys). */
   gone?: string | null;
   rejected?: boolean;
@@ -1078,6 +1108,7 @@ export function shortReason(o: {
   if (rd) return `${rd.short}: ${rd.next}`;
   switch (o.status) {
     case 'cannot_tell': {
+      if (o.loose) return `${c[0]?.name ?? 'A head'} looks alike, but not closely enough to be sure`;
       if (c.length > 1) {
         const names = c.slice(0, 3).map((x) => x.name);
         return `${list(names)}${c.length > 3 ? ` and ${c.length - 3} more` : ''} fit just as well`;
