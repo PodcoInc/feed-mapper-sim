@@ -236,10 +236,11 @@ export interface RunPair {
   cable_lag_ms?: number | null;
 }
 
-/** One channel's waveform over a window: every sample, or min/max per bucket. */
+/** One channel's waveform over a window: every sample, or min/max per bucket; `view=cycle_rms`: one RMS per mains cycle (its middle at `t_ms`). */
 export type Wave =
   | { mode: 'raw'; t_ms: number[]; amps: number[] }
-  | { mode: 'min_max'; bucket_ms: number; t_ms: number[]; min: number[]; max: number[] };
+  | { mode: 'min_max'; bucket_ms: number; t_ms: number[]; min: number[]; max: number[] }
+  | { mode: 'cycle_rms'; t_ms: number[]; rms: number[] };
 
 /** GET …/runs/{run}/tails/{tail}/overlay?head=: a compared pair's channels, lined up as the run did. */
 export interface Overlay {
@@ -249,6 +250,9 @@ export interface Overlay {
   period_ms: number;
   from_ms: number;
   to_ms: number;
+  /** `view=cycle_rms` only: the mains frequency the cycles follow, and one cycle's length. */
+  mains_hz?: number;
+  cycle_ms?: number;
   channels: {
     head: { device_id: string; channel: number };
     tail: { device_id: string; channel: number };
@@ -256,6 +260,8 @@ export interface Overlay {
     /** Both on the head's time axis, in amps (not scaled to each other). */
     head_wave: Wave;
     tail_wave: Wave;
+    /** `view=cycle_rms` only: what the tail's RMS was multiplied by to be sized to the head. */
+    tail_gain?: number;
   }[];
 }
 
@@ -521,8 +527,9 @@ export function appApi(user: string) {
     run: (site: string, runId: string) => call<RunView>('GET', `${dom(site)}/runs/${encodeURIComponent(runId)}`),
     /** What people did with the run's answers, oldest first (any user on the site). */
     runActions: (site: string, runId: string) => call<{ run_id: string; actions: RunAction[] }>('GET', `${dom(site)}/runs/${encodeURIComponent(runId)}/actions`),
-    overlay: (site: string, runId: string, tail: string, head: string) =>
-      call<Overlay>('GET', `${dom(site)}/runs/${encodeURIComponent(runId)}/tails/${encodeURIComponent(tail)}/overlay${query({ head })}`),
+    /** `view: 'cycle_rms'`: each channel's RMS per cycle over the whole run, the tail sized to the head (410: the run kept no curves). */
+    overlay: (site: string, runId: string, tail: string, head: string, view?: 'cycle_rms') =>
+      call<Overlay>('GET', `${dom(site)}/runs/${encodeURIComponent(runId)}/tails/${encodeURIComponent(tail)}/overlay${query({ head, view })}`),
     runs: (site: string, q: { user?: string; limit?: number; before?: string } = {}) =>
       call<RunSummary[]>('GET', `${dom(site)}/runs${query(q)}`),
     results: (site: string, q: { user?: string } = {}) => call<ResultList>('GET', `${dom(site)}/results${query(q)}`),

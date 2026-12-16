@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type Candidate, type ChannelPair, type Overlay, type RunView, type Wave } from '../api/app';
 import { channelMiss, phaseWhy, readingWhy, runWires, wireMissShort, wireMissWords, type WireMiss } from './explain';
 import { byRunFit, noneCloseOf, standOf } from './rank';
+import { RunCurves } from './RunCurve';
 import { WirePairLabel } from './WireLabel';
 
 const NO_READING = ['no_current', 'clipped', 'capture_missing'];
@@ -118,7 +119,7 @@ export function Waves({
 }
 
 const pts = (w: Wave): [number, number][] =>
-  w.mode === 'raw' ? w.t_ms.map((t, i) => [t, w.amps[i]]) : w.t_ms.flatMap((t, i) => [[t, w.min[i]], [t + w.bucket_ms / 2, w.max[i]]] as [number, number][]);
+  w.mode === 'raw' ? w.t_ms.map((t, i) => [t, w.amps[i]]) : w.mode === 'cycle_rms' ? w.t_ms.map((t, i) => [t, w.rms[i]]) : w.t_ms.flatMap((t, i) => [[t, w.min[i]], [t + w.bucket_ms / 2, w.max[i]]] as [number, number][]);
 
 function Chart({ from, to, waves, amp: at }: { from: number; to: number; waves: Wave[]; amp?: number }) {
   const W = 320;
@@ -340,7 +341,8 @@ export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: stri
           ))}
         </div>
       </Block>
-      <Block n="③" title="Compared with the other heads">
+      <RunCurves site={site} run={run} tailId={tailId} heads={shown.map((c) => ({ id: c.cable_end.id, name: c.cable_end.name }))} n="③" loose={loose || noneClose} />
+      <Block n="④" title="Compared with the other heads">
         <div className="space-y-1 text-[12.5px] text-gray-800 dark:text-gray-100">
           {marginLine && <p>{marginLine}</p>}
           {others > 0 && <p className="text-success-700 dark:text-success-400">✓ No other head comes near.</p>}
@@ -385,6 +387,7 @@ export function WhyPhases({ site, run, tailId, cand, first, waves = true }: { si
           <Waves site={site} run={run} runId={run.id} tailId={tailId} headId={cand.cable_end.id} />
         </Block>
       )}
+      {waves && <RunCurves site={site} run={run} tailId={tailId} heads={[{ id: cand.cable_end.id, name: cand.cable_end.name }]} n="③" />}
     </div>
   );
 }
@@ -420,6 +423,7 @@ export function WhyCandidates({ site, run, tailId, cands }: { site: string; run:
           </div>
         </SameScale>
       </Block>
+      <RunCurves site={site} run={run} tailId={tailId} heads={shown.map(({ c }) => ({ id: c.cable_end.id, name: c.cable_end.name }))} n="③" />
       {cands.length > shown.length && <p className="text-[12px] text-gray-500">And {cands.length - shown.length} more.</p>}
     </div>
   );
