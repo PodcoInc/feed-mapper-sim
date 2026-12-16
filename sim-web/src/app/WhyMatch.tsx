@@ -479,6 +479,7 @@ export function PickEvidence({
         <Block n="②" title="The run's best guess of which phase is which" note="Blue = head, orange = tail, in the run's order, which may not be yours.">
           <Waves site={site} run={run} runId={run.id} tailId={tailId} headId={headId} />
         </Block>
+        <RunCurves site={site} run={run} tailId={tailId} heads={[{ id: headId, name: pair.head.name }]} n="③" />
       </div>
     );
   }
