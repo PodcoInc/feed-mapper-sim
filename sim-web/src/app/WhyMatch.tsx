@@ -491,6 +491,7 @@ export function PickEvidence({
       <Block n="②" title={`This tail on ${pair.head.name}`} note="Blue = head, orange = tail, lined up as the run did.">
         <Waves site={site} run={run} runId={run.id} tailId={tailId} headId={headId} />
       </Block>
+      <RunCurves site={site} run={run} tailId={tailId} heads={[{ id: headId, name: pair.head.name }]} n="③" />
     </div>
   );
 }
