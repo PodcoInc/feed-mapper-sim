@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type Candidate, type ChannelPair, type Overlay, type RunView, type Wave } from '../api/app';
 import { channelMiss, phaseWhy, readingWhy, runWires, wireMissShort, wireMissWords, type WireMiss } from './explain';
+import { byRunFit, noneCloseOf, standOf } from './rank';
 import { WirePairLabel } from './WireLabel';
 
 const NO_READING = ['no_current', 'clipped', 'capture_missing'];
@@ -164,9 +165,10 @@ export function Others({ run, tailId, headId, cableEnds, margins = true }: { run
   const ends = run.result?.ends ?? [];
   const pairs = (run.result?.pairs ?? []).filter((p) => p.tail.id === tailId);
   const fits = pairs.filter((p) => p.channel_map.every((c) => c.same_line));
-  const misfits = pairs.filter((p) => !p.channel_map.every((c) => c.same_line)).sort((a, b) => b.score - a.score);
+  const misfits = pairs.filter((p) => !p.channel_map.every((c) => c.same_line)).sort(byRunFit(run));
   // Came near: some of its wires fit, or every miss is the size only (they move together).
-  const near = misfits.filter((p) => p.channel_map.some((c) => c.same_line) || missesOf(run, p.channel_map).every((m) => m.kind === 'size'));
+  const cameNear = (p: (typeof pairs)[number]) => p.channel_map.some((c) => c.same_line) || missesOf(run, p.channel_map).every((m) => m.kind === 'size');
+  const near = misfits.filter(cameNear);
   const far = misfits.length - near.length;
   const k = pairs[0]?.channel_map.length ?? 0;
   // Heads with as many phases that the run could not use at all (no reading on any phase).
@@ -177,17 +179,30 @@ export function Others({ run, tailId, headId, cableEnds, margins = true }: { run
   const headName = headEnd?.cable_end.name ?? pairs.find((p) => p.head.id === headId)?.head.name ?? 'The head';
   const tailName = ends.find((e) => e.cable_end.id === tailId)?.cable_end.name ?? 'this tail';
   const headM = headEnd?.margin ?? null;
-  // How near the next came, in words only (the figures are the portal's).
+  // The head's other tails, the same way: which fit on every phase, which came near.
+  const headPairs = headId ? (run.result?.pairs ?? []).filter((p) => p.head.id === headId) : [];
+  const headFits = headPairs.filter((p) => p.channel_map.every((c) => c.same_line)).length;
+  const headNear = headPairs.filter((p) => !p.channel_map.every((c) => c.same_line) && cameNear(p)).length;
+  // How near the next came, in words only (the figures are the portal's); "came near" from the
+  // candidates themselves, not from the margin's value (kxk-9: no rival is the nrmse limit minus the fit).
   const ok = (m: number | null) => m !== null && m >= marginMin;
+  const tailStand = standOf({ fits: fits.length, near: near.length }, tailMargin, marginMin);
+  const headStand = standOf({ fits: headFits, near: headNear }, headM, marginMin);
   if (margins && headId && fits.length === 1 && fits[0].head.id === headId && near.length === 0 && notCompared.length === 0 && ok(tailMargin) && ok(headM))
     return (
       <p className="text-[12.5px] text-success-700 dark:text-success-400">
-        ✓ Only {headName} fits; no other head or tail {tailMargin! >= 0.99 && headM! >= 0.99 ? 'came near' : 'fits as well'}.
+        ✓ Only {headName} fits; no other head or tail {tailStand === 'alone' && headStand === 'alone' ? 'came near' : 'fits as well'}.
       </p>
     );
-  const tailLine = tailMargin === null ? null : tailMargin >= 0.99 ? 'No other head came near.' : ok(tailMargin) ? 'No other head fits as well.' : 'Another head fits almost as well.';
+  const tailLine = tailStand === null ? null : tailStand === 'alone' ? 'No other head came near.' : tailStand === 'ahead' ? 'No other head fits as well.' : 'Another head fits almost as well.';
   const headLine =
-    headM === null ? null : headM >= 0.99 ? `${headName}: no other tail came near.` : ok(headM) ? `${headName} fits ${tailName} better than its other tails.` : `${headName} fits another tail almost as well.`;
+    headStand === null
+      ? null
+      : headStand === 'alone'
+        ? `${headName}: no other tail came near.`
+        : headStand === 'ahead'
+          ? `${headName} fits ${tailName} better than its other tails.`
+          : `${headName} fits another tail almost as well.`;
   return (
     <div className="space-y-1 text-[12.5px] text-gray-800 dark:text-gray-100">
       <p>
@@ -263,20 +278,22 @@ export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: stri
     id === picked ? <span className="ml-1.5 rounded-full bg-brand-500 px-1.5 py-px text-[10.5px] font-semibold text-white">picked</span> : null;
   const pairOf = (head: string) => (run.result?.pairs ?? []).find((p) => p.head.id === head && p.tail.id === tailId);
   const end = (run.result?.ends ?? []).find((e) => e.cable_end.id === tailId);
-  // The margin is between the best two heads that fit on every phase, by score (the run's own).
-  const fit = (run.result?.pairs ?? [])
-    .filter((p) => p.tail.id === tailId && p.channel_map.every((c) => c.same_line))
-    .sort((a, b) => b.score - a.score);
+  // The margin is between the best two heads that fit on every phase, as the run ranked them (score; kxk-9 nrmse).
+  const fit = (run.result?.pairs ?? []).filter((p) => p.tail.id === tailId && p.channel_map.every((c) => c.same_line)).sort(byRunFit(run));
   const m = end?.margin ?? null;
   const tailName = end?.cable_end.name ?? 'this tail';
   // One head alike, but too loosely to be sure (weak_fit): not a rival case.
   const loose = end?.reason === 'weak_fit';
+  // Several heads, none a close fit (kxk-8 on): said as loose, not as heads that fit as well.
+  const noneClose = end?.reason === 'ambiguous' && noneCloseOf(run, tailId, cands.map((c) => c.cable_end.id));
   // In words only (the figures are the portal's).
   const names = fit.map((p) => p.head.name);
   const marginLine =
     fit.length === 0
       ? null
-      : loose
+      : noneClose
+        ? `${fit.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} fit on every phase, but none` : `${fit[0].head.name} fits on every phase, but not`} closely enough to be sure it is the same cable: ${tailName}'s head may not be in this run.`
+        : loose
         ? `${fit[0].head.name} fits on every phase, but not closely enough to be sure it is the same cable.`
         : fit.length === 1
           ? `Only ${fit[0].head.name} fits on every phase, but it fits another tail as well.`
@@ -306,7 +323,7 @@ export function WhyCannotTell({ site, run, tailId, cands, picked }: { site: stri
         n="②"
         title="This tail on each candidate"
         note={
-          loose
+          loose || noneClose
             ? 'Blue = head, orange = tail, lined up as the run did. Alike in shape, but not one line on top of the other: that is why it cannot tell.'
             : 'Blue = head, orange = tail, lined up as the run did. They fit as well on each: that is why it cannot tell.'
         }
@@ -377,7 +394,7 @@ export function WhyCandidates({ site, run, tailId, cands }: { site: string; run:
   const pairs = (run.result?.pairs ?? []).filter((p) => p.tail.id === tailId);
   const shown = cands
     .map((c) => ({ c, p: pairs.find((p) => p.head.id === c.cable_end.id) }))
-    .sort((a, b) => (b.p?.score ?? 0) - (a.p?.score ?? 0))
+    .sort((a, b) => (a.p && b.p ? byRunFit(run)(a.p, b.p) : a.p ? -1 : b.p ? 1 : 0))
     .slice(0, 3);
   return (
     <div className="space-y-3">

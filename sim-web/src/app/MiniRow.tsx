@@ -3,7 +3,7 @@ import type { EndResult, ResultRow } from '../api/app';
 import { chColor } from './channels';
 import { GoneChip, goneKey, type LineKey } from './lineStates';
 import { boxHeight, EndBox, nameChipFits, Wires, WireBox, wireBoxHeight, wireRowY, type WireLabel, type WireLine, type WireRow } from './Wires';
-import { shortReason, sizeMismatchOf, sizeWords } from './explain';
+import { noneFitsClosely, shortReason, sizeMismatchOf, sizeWords } from './explain';
 import type { ChannelPair } from '../api/app';
 import { reasonDetail, STATUS, StatusChip, statusOfEnd, statusOfOutcome, type Status } from './StatusChip';
 
@@ -35,6 +35,7 @@ export function MiniRow({
   phases,
   note,
   record = false,
+  closeFit,
   after,
 }: {
   row: ResultRow;
@@ -51,6 +52,8 @@ export function MiniRow({
   /** A line of its own beside the chip, inside the card (e.g. "confirmed from the newer run of …"). */
   note?: ReactNode;
   record?: boolean;
+  /** The run's close-fit limit (thresholds.close_fit_nrmse): a Cannot tell with no close candidate says so. */
+  closeFit?: number | null;
   /** Inside the card, under its reason, behind a thin rule: what happened after (a run's "After the run" lines). */
   after?: ReactNode;
 }) {
@@ -83,6 +86,8 @@ export function MiniRow({
     : row.candidates.map((c) => ({ name: c.name }));
   const sm = sizeMismatchOf(end && !settledHere ? end.reason_detail?.size_mismatch : row.size_mismatch);
   const size = sm ? sizeWords(row.cable_end.name, phases ?? 1, sm, { score: false }) : null;
+  // Several heads, none a close fit (kxk-8 on, the run's limit given): said as loose, not as heads that look the same.
+  const noneClose = end?.reason === 'ambiguous' && cands.length > 1 && noneFitsClosely((end.reason_detail?.candidates ?? []).map((c) => c.nrmse), closeFit);
   // An answer that no longer counts says only that (its tag): the group's title says why.
   const why =
     (status === 'to_confirm' && !gone) || gone
@@ -92,6 +97,7 @@ export function MiniRow({
           reading: end?.reason && NO_READING[end.reason] ? end.reason : !end && row.reason && NO_READING[row.reason] ? row.reason : null,
           candidates: cands.map((c) => ({ name: c.name, matchedTo: c.to })),
           loose: (end ? end.reason : row.reason) === 'weak_fit',
+          noneClose,
           gone,
           rejected: !rec && row.rejected && !row.how,
           sameCount,
@@ -100,7 +106,7 @@ export function MiniRow({
         });
   const reasonCode = end ? end.reason : row.reason;
   const detail =
-    status === 'cannot_tell' || status === 'not_tested' ? reasonDetail(reasonCode, cands.length) : status === 'no_head' && !gone && size ? size.short : undefined;
+    status === 'cannot_tell' || status === 'not_tested' ? (noneClose ? 'none fits closely' : reasonDetail(reasonCode, cands.length)) : status === 'no_head' && !gone && size ? size.short : undefined;
   const fork = !head && (status === 'cannot_tell' || status === 'phases_unclear') && !reading && cands.length > 0;
   // Phases unclear on one head: both ends' wires, bracketed (which goes with which is the question).
   const oneCand = end && !settledHere && status === 'phases_unclear' ? end.reason_detail?.candidates : undefined;

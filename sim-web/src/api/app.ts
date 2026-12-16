@@ -222,8 +222,10 @@ export interface RunPair {
   head: EndInfo;
   tail: EndInfo;
   channel_map: ChannelPair[];
-  /** Mean r over the channel map: how a run ranks the heads of a tail. */
+  /** Mean r over the channel map: how a run ranked the heads of a tail before engine kxk-9. */
   score: number;
+  /** The channel map's worst nrmse (lower fits better): how a run ranks the heads of a tail since kxk-9. */
+  nrmse?: number | null;
   passed: boolean;
   matched: boolean;
   channel_margin?: number | null;
@@ -259,7 +261,8 @@ export interface Overlay {
 
 /** The app doc's fields plus optional thresholds, pairs and channels the tail sheet reads to say why. */
 export interface RunView extends RunSummary {
-  result: { ends: EndResult[]; pairs?: RunPair[]; detail?: { channels?: RunChannelReading[] } | null } | null;
+  /** `engine_version`: m3-direct-kxk-N; since kxk-9 an end ranks its candidates by `nrmse`, before by `score`. */
+  result: { ends: EndResult[]; pairs?: RunPair[]; detail?: { channels?: RunChannelReading[] } | null; engine_version?: string } | null;
   thresholds?: { rms_ratio_max?: number; min_amps?: number; margin_min?: number; nrmse_max?: number; close_fit_nrmse?: number } | null;
 }
 

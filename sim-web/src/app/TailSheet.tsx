@@ -17,6 +17,7 @@ import { ConflictView } from './ConflictView';
 import { CandidatePicture } from './CandidatePicture';
 import { ScrollBody } from './ScrollBody';
 import { Bar, Block, Others, PhaseBars, Waves, WhyCandidates, WhyCannotTell, WhyMatch, WhyPhases } from './WhyMatch';
+import { byRunFit, noneCloseOf } from './rank';
 import { ErrorBanner, Spinner } from '../components/ui';
 import { dayTime, shortWhen } from '../components/ui/rules';
 
@@ -517,7 +518,7 @@ function sheetView(
     );
   };
 
-  const unclear = (reason: string | null): { c: SheetCase; status: Status; table: ReactNode } => {
+  const unclear = (reason: string | null): { c: SheetCase; status: Status; table: ReactNode; detail?: string } => {
     const cands = useRun || end?.outcome === 'inconclusive' ? (end?.reason_detail?.candidates ?? []) : [];
     const names = cands.length ? cands.map((c) => c.cable_end.name) : d.candidates.map((c) => c.name);
     if (reason === 'channel_ambiguous') {
@@ -553,17 +554,21 @@ function sheetView(
     // Cannot tell between heads: whom each is matched to, and for one head, the tail it fits as well.
     const heads = cands.length ? cands.map((c) => ({ name: c.cable_end.name, matchedTo: c.matched_to?.name ?? null })) : names.map((n) => ({ name: n }));
     const loose = reason === 'weak_fit';
+    // Several heads, none a close fit: not two right answers; its head may not have been in the run.
+    const noneClose = reason === 'ambiguous' && cands.length > 0 && noneCloseOf(run, d.cable_end.id, cands.map((c) => c.cable_end.id));
     let rival: string | null = null;
     if (cands.length === 1 && !cands[0].matched_to && !loose) {
       const h = cands[0].cable_end.id;
       const other = (run?.result?.pairs ?? [])
         .filter((p) => p.head.id === h && p.tail.id !== d.cable_end.id && p.passed)
-        .sort((a, b) => b.score - a.score)[0];
+        .sort(byRunFit(run))[0];
       rival = other?.tail.name ?? null;
     }
     return {
-      c: { k: 'cannot_tell', heads, rival, loose },
+      c: { k: 'cannot_tell', heads, rival, loose, noneClose },
       status: 'cannot_tell',
+      // The chip: not "2 heads look the same".
+      detail: noneClose ? 'none fits closely' : undefined,
       table: run && cands.length ? <WhyCannotTell site={site} run={run} tailId={d.cable_end.id} cands={cands} picked={settling ? picked : null} /> : null,
     };
   };
@@ -615,10 +620,10 @@ function sheetView(
           )}
         </div>
       ) : null;
-    // The run's closest head by its own score (as the portal names it); a head off on size only wins.
+    // The run's closest head as it ranked them (score; kxk-9 nrmse), as the portal names it; a head off on size only wins.
     // None compared: the tail's own readings.
     const ours = (run?.result?.pairs ?? []).filter((p) => p.tail.id === d.cable_end.id);
-    const closest = (size && sm ? ours.find((p) => p.head.name === sm.heads[0].name) : undefined) ?? [...ours].sort((a, b) => b.score - a.score)[0];
+    const closest = (size && sm ? ours.find((p) => p.head.name === sm.heads[0].name) : undefined) ?? [...ours].sort(byRunFit(run))[0];
     const table: ReactNode =
       closest && run ? (
         <div className="space-y-3">

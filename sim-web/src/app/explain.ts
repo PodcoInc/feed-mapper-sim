@@ -307,6 +307,27 @@ export function weakFitWords(other: 'head' | 'tail', name?: string | null): Expl
   };
 }
 
+/**
+ * Whether no candidate fits closely: every one's worst wire (nrmse) above the run's close-fit limit
+ * (`close_fit_nrmse`, kxk-8 on; none before, so never). An unknown nrmse counts as not shown loose.
+ */
+export function noneFitsClosely(nrmses: (number | null | undefined)[], closeFit: number | null | undefined): boolean {
+  return closeFit != null && nrmses.length > 0 && nrmses.every((v) => v != null && v > closeFit);
+}
+
+/**
+ * Cannot tell (ambiguous), but none of `names` fits closely: not two right answers, more likely its own
+ * `other` was not in the run. Worded as weak_fit; `taken` adds which of them is matched elsewhere.
+ */
+export function noneCloseWords(other: 'head' | 'tail', names: string[], taken: string[] = []): Explained {
+  const many = names.length > 1;
+  return {
+    title: many ? `None of ${andList(names)} fits closely` : `Not a close fit${names[0] ? ` to ${names[0]}` : ''}`,
+    why: `${many ? `They look alike, but none fits` : `It looks alike, but does not fit`} closely enough to be sure it is the same cable: its ${other} may not be in this run.${taken.length ? ` ${taken.join(' ')}` : ''}`,
+    next: `Check on site which ${other} its cable comes from (phase marks, colours) and choose it, or check that its ${other} was recording during the run, and run again.`,
+  };
+}
+
 /** Why a run left an end without a head: `candidates` the ends it could not choose between, `head` the one it is on. */
 export function explainReason(
   reason: string | null | undefined,
@@ -744,14 +765,20 @@ export function nextCandidateLine(c: {
   closest?: { name: string; shapeDiff: number | null; failing: number; phases: number } | null;
   /** After a sentence that already says no other fits (matchedWhy without a rival): just the closest. */
   bare?: boolean;
+  /** How the run ranked them and took the lead: by score (mean r), or since kxk-9 by fit (nrmse, lower fits better). */
+  metric?: 'r' | 'nrmse';
 }): string {
   const one = c.others.slice(0, -1);
-  if (c.next) return `It leads the next ${one} that fits on every phase, ${c.next.name}, by ${c.next.lead.toFixed(3)}.`;
+  const nrmse = c.metric === 'nrmse';
+  if (c.next)
+    return nrmse
+      ? `It fits better (lower nrmse) than the next ${one} that fits on every phase, ${c.next.name}, by ${c.next.lead.toFixed(3)}.`
+      : `It leads the next ${one} that fits on every phase, ${c.next.name}, by ${c.next.lead.toFixed(3)}.`;
   if (!c.closest) return `No other ${one} was compared.`;
   const k = c.closest;
   const shape = k.phases <= 1 ? SHAPE_MISS : k.failing === k.phases ? `${SHAPE_MISS} on any phase` : `${k.failing} of ${k.phases} phases don't move together`;
   const sd = k.shapeDiff === null ? '' : ` (${k.shapeDiff < 0.001 ? k.shapeDiff.toFixed(4) : k.shapeDiff.toFixed(3)})`;
-  return `${c.bare ? '' : `No other ${one} fits on every phase. `}The closest by score, ${k.name}, doesn't match: ${shape}${sd}.`;
+  return `${c.bare ? '' : `No other ${one} fits on every phase. `}${nrmse ? 'The closest fit' : 'The closest by score'}, ${k.name}, doesn't match: ${shape}${sd}.`;
 }
 
 /** Cannot tell, why (app and portal): several fit just as well, or the one that fits is matched to, or fits, another end. */
@@ -769,14 +796,20 @@ export function cannotTellWhy(cands: { name: string; matchedTo?: string | null }
  * No match found, why (app and portal): the closest by score with the run's own figure against its
  * limit, facts only, no judgement of how near. A miss on size only goes through sizeWords.
  */
-export function noMatchWhy(others: 'heads' | 'tails', closest: { name: string; shapeDiff: number | null; limit: number | null } | null): string {
+export function noMatchWhy(
+  others: 'heads' | 'tails',
+  closest: { name: string; shapeDiff: number | null; limit: number | null } | null,
+  /** How the run ranked them: by score (mean r), or since kxk-9 by fit (nrmse). */
+  metric: 'r' | 'nrmse' = 'r',
+): string {
   const one = others.slice(0, -1);
+  const by = metric === 'nrmse' ? 'The closest fit' : 'The closest by score';
   if (!closest) return `No ${one} was compared with it.`;
   const { name, shapeDiff: d, limit } = closest;
   const f = (x: number) => (x < 0.001 ? x.toFixed(4) : x.toFixed(3));
-  if (d === null || limit === null) return `No ${one} fits on every phase. The closest by score is ${name}.`;
-  if (d <= limit) return `No ${one} fits on every phase. The closest by score, ${name}, moves together with it but misses another check.`;
-  return `No ${one} fits on every phase. The closest by score, ${name}, ${SHAPE_MISS}: ${f(d)} (the run allows up to ${f(limit)}).`;
+  if (d === null || limit === null) return `No ${one} fits on every phase. ${by} is ${name}.`;
+  if (d <= limit) return `No ${one} fits on every phase. ${by}, ${name}, moves together with it but misses another check.`;
+  return `No ${one} fits on every phase. ${by}, ${name}, ${SHAPE_MISS}: ${f(d)} (the run allows up to ${f(limit)}).`;
 }
 
 /**
@@ -866,7 +899,7 @@ export function cannotTellCase(
   c:
     | { k: 'taken'; best: string; other: string }
     | { k: 'unclear'; best: string }
-    | { k: 'close'; best: string; second: string; lead: number; marginMin: number }
+    | { k: 'close'; best: string; second: string; lead: number; marginMin: number; metric?: 'r' | 'nrmse' }
     | { k: 'elsewhere'; best: string; other: string; better: boolean },
 ): string {
   switch (c.k) {
@@ -875,7 +908,8 @@ export function cannotTellCase(
     case 'unclear':
       return `The best fit, ${c.best}, is not clear on which phase goes with which.`;
     case 'close':
-      return `${c.best} and ${c.second} fit about the same (lead ${c.lead < 0.001 ? 'under 0.001' : c.lead.toFixed(3)}, needs ${c.marginMin}).`;
+      // kxk-9: the lead is in nrmse (how much better the best fits); before, in score (mean r).
+      return `${c.best} and ${c.second} fit about the same (${c.metric === 'nrmse' ? `${c.best} fits better (lower nrmse) by` : 'lead'} ${c.lead < 0.001 ? 'under 0.001' : c.lead.toFixed(3)}, needs ${c.marginMin}).`;
     case 'elsewhere':
       return c.better ? `${c.best} fits ${c.other} better.` : `${c.best} fits ${c.other} just as well.`;
   }
@@ -946,7 +980,7 @@ export type SheetCase =
   | { k: 'conflict'; tail: string; head: string; other: string | null }
   /** `cause`: lag: no one lag fits every phase; alike: another phase order fits almost as well; null: either. */
   | { k: 'phases_unclear'; heads: string[]; takenBy?: string | null; cause?: 'lag' | 'alike' | null }
-  | { k: 'cannot_tell'; heads: { name: string; matchedTo?: string | null }[]; rival?: string | null; loose?: boolean }
+  | { k: 'cannot_tell'; heads: { name: string; matchedTo?: string | null }[]; rival?: string | null; loose?: boolean; /** Ambiguous, but none fits closely (noneFitsClosely). */ noneClose?: boolean }
   | { k: 'no_reading'; reason: string; device?: string | null; minAmps?: number | null; tail?: string }
   | {
       k: 'no_head';
@@ -1021,6 +1055,8 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string; foot?: s
       const names = c.heads.map((h) => h.name);
       const next = 'On site, see which head its cable comes from, then pick it (say how you know). Or run again while a load on one of them is switched on or off.';
       // The why: shared with the portal (cannotTellWhy).
+      if (c.noneClose)
+        return noneCloseWords('head', names, c.heads.filter((h) => h.matchedTo).map((h) => `${h.name} is matched to ${h.matchedTo}.`));
       // Several heads: the title says it; the why only adds which of them is matched elsewhere.
       if (c.heads.length > 1) {
         const taken = c.heads.filter((h) => h.matchedTo).map((h) => `${h.name} is matched to ${h.matchedTo}.`);
@@ -1082,6 +1118,8 @@ export function shortReason(o: {
   candidates?: { name: string; matchedTo?: string | null }[];
   /** Cannot tell because the best fit was too loose (`weak_fit`). */
   loose?: boolean;
+  /** Cannot tell between several, but none fits closely (noneFitsClosely). */
+  noneClose?: boolean;
   /** Where a run's answer went once it no longer counts (lineStates' grey keys). */
   gone?: string | null;
   rejected?: boolean;
@@ -1109,6 +1147,7 @@ export function shortReason(o: {
   switch (o.status) {
     case 'cannot_tell': {
       if (o.loose) return `${c[0]?.name ?? 'A head'} looks alike, but not closely enough to be sure`;
+      if (o.noneClose && c.length > 1) return `${list(c.slice(0, 3).map((x) => x.name))}${c.length > 3 ? ` and ${c.length - 3} more` : ''}: none fits closely`;
       if (c.length > 1) {
         const names = c.slice(0, 3).map((x) => x.name);
         return `${list(names)}${c.length > 3 ? ` and ${c.length - 3} more` : ''} fit just as well`;

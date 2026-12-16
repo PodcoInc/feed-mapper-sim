@@ -125,6 +125,7 @@ export default function RunResultsPage() {
         row={x.row}
         end={x.e}
         record
+        closeFit={run?.thresholds?.close_fit_nrmse}
         // The owner's head found and waiting: To confirm (a Conflict when its head is confirmed elsewhere: the sheet settles it).
         status={settling && x.found === 'found' ? (x.row.status === 'conflict' ? 'conflict' : 'to_confirm') : undefined}
         onOpen={() => open(x.e.cable_end.id)}
