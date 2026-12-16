@@ -187,7 +187,7 @@ const loadName = (k: SourceLoad['kind']) => LOADS.find((l) => l.kind === k)?.lab
 function maxLoad(l: SourceLoad): number {
   if (l.kind === 'random') return (l.max_pct ?? 170) / 100;
   if (l.kind === 'steps') return Math.max(1, ...(l.steps ?? []).map((s) => s.pct)) / 100;
-  return 1;
+  return (l.pct || 100) / 100;
 }
 /** The highest load of any phase, as a fraction of rms_a (imbalance included). */
 function maxLoadOf(d: Pick<Draft, 'load'> & Partial<Pick<Draft, 'phases' | 'phase_loads' | 'imbalance_pct'>>): number {
@@ -214,19 +214,33 @@ const SERVER_MIN_AMPS = 0.5;
 
 const amps = (v: number) => `${v >= 10 ? Math.round(v) : Math.round(v * 10) / 10} A`;
 
-function actualLow(rmsA: number, l: SourceLoad): number {
-  if (l.kind === 'random') return (rmsA * (l.min_pct ?? 30)) / 100;
-  if (l.kind === 'steps') return (rmsA * Math.min(100, ...(l.steps ?? []).map((s) => s.pct))) / 100;
-  return rmsA;
+/** The lowest and highest load, as a % of rms_a. */
+function loadRange(l: SourceLoad): [number, number] {
+  if (l.kind === 'random') return [l.min_pct ?? 30, l.max_pct ?? 170];
+  if (l.kind === 'steps') {
+    const p = (l.steps ?? []).map((s) => s.pct);
+    return p.length ? [Math.min(...p), Math.max(...p)] : [100, 100];
+  }
+  return [l.pct || 100, l.pct || 100];
 }
 
-/** What the current really is with its load: the base current only sets 100 %. */
-function actualText(rmsA: number, l: SourceLoad): string {
+/** The lowest current, with each phase's wander (imbalance, ±%) taken off. */
+function actualLow(rmsA: number, l: SourceLoad, imbalance = 0): number {
+  const lo = l.kind === 'steps' ? Math.min(100, loadRange(l)[0]) : loadRange(l)[0];
+  return (rmsA * lo * (1 - imbalance / 100)) / 100;
+}
+
+/**
+ * What the current really is with its load: the base current only sets 100 %. imbalance: the
+ * phase imbalance (±%) when the phases share the load, each wandering on its own around it.
+ */
+function actualText(rmsA: number, l: SourceLoad, imbalance = 0): string {
   const d = { rms_a: rmsA };
+  const [lo, hi] = loadRange(l);
+  const range = `(${amps((d.rms_a * lo * (1 - imbalance / 100)) / 100).replace(' A', '')}–${amps((d.rms_a * hi * (1 + imbalance / 100)) / 100)})`;
+  const wander = imbalance > 0 ? `; each phase wanders ±${imbalance}% around it ${range}` : '';
   if (l.kind === 'random') {
-    const lo = l.min_pct ?? 30;
-    const hi = l.max_pct ?? 170;
-    return `${amps((d.rms_a * lo) / 100)} to ${amps((d.rms_a * hi) / 100)}, about ${amps((d.rms_a * (lo + hi)) / 200)} on average (${lo}–${hi}% of the base)`;
+    return `${amps((d.rms_a * lo) / 100)} to ${amps((d.rms_a * hi) / 100)}, about ${amps((d.rms_a * (lo + hi)) / 200)} on average (${lo}–${hi}% of the base)${wander}`;
   }
   if (l.kind === 'steps') {
     const period = l.period_s ?? 10;
@@ -237,9 +251,10 @@ function actualText(rmsA: number, l: SourceLoad): string {
       const len = (i + 1 < st.length ? st[i + 1].at_s : period + st[0].at_s) - s.at_s;
       return `${amps((d.rms_a * s.pct) / 100)} for ${Math.round(len * 10) / 10} s`;
     });
-    return `${parts.join(', then ')}, again every ${period} s`;
+    return `${parts.join(', then ')}, again every ${period} s${wander}`;
   }
-  return `always ${amps(d.rms_a)}`;
+  const level = amps((d.rms_a * lo) / 100);
+  return imbalance > 0 ? `${level} shared; each phase wanders ±${imbalance}% ${range}` : `always ${level}`;
 }
 
 /**
@@ -504,6 +519,10 @@ function Editor({
   // (3.75 s of a 5 s capture), none can be told apart.
   const stepsNeverApart =
     L.kind === 'steps' && ((L.period_s ?? 10) / 2 <= 3.75 || new Set((L.steps ?? []).map((x) => x.pct)).size <= 1);
+  // The phase imbalance when the phases share the load: each phase of each line wanders on its own
+  // (the line's own seed), so lines whose load never comes apart still do.
+  const sharedImbalance = draft.phases === 3 && !perPhaseLoad ? (draft.imbalance_pct ?? 0) : 0;
+  const wanderApart = sharedImbalance > 0 && (L.kind === 'constant' || stepsNeverApart);
   // The parts can be drawn for one curve only: one instance (L1 of a three-phase one).
   // Editing one phase's shape: the charts follow it (bold, and taken apart).
   const focus = (perPhase || perPhaseLoad) && show === 'one' ? phaseTab : null;
@@ -766,15 +785,19 @@ function Editor({
                 </div>
                 <p className="mt-1.5 text-xs">
                   <span
-                    className={['cursor-help', loadInfo.apart && !stepsNeverApart ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'].join(' ')}
+                    className={['cursor-help', wanderApart || (loadInfo.apart && !stepsNeverApart) ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'].join(' ')}
                     title={`Each drop of this source on a site's workspace is another line (#1, #2…): whether the server can tell two of them apart in a run. ${
-                      stepsNeverApart
+                      wanderApart
+                        ? `Each phase of each line wanders on its own by the phase imbalance (±${sharedImbalance}%), with the line's own seed, so two lines differ even where the load itself does not.`
+                        : stepsNeverApart
                         ? new Set((L.steps ?? []).map((x) => x.pct)).size <= 1
                           ? 'Its steps are all at one level: a steady load, in effect.'
                           : 'On a period this short they switch less than 3.75 s apart, within the server’s slide.' : loadInfo.why.charAt(0).toUpperCase() + loadInfo.why.slice(1)
                     }`}
                   >
-                    {stepsNeverApart
+                    {wanderApart
+                      ? 'Lines of this source: distinguishable'
+                      : stepsNeverApart
                       ? 'Lines of this source: indistinguishable'
                       : (loadInfo.says ?? (loadInfo.apart ? 'Lines of this source: distinguishable' : 'Lines of this source: indistinguishable'))}
                   </span>
@@ -789,12 +812,17 @@ function Editor({
                   </div>
                 </>
               )}
+              {L.kind === 'constant' && (
+                <div className="flex flex-wrap items-end gap-3">
+                  <Num label="Load (%)" value={L.pct || 100} step={5} onChange={(v) => setLoad({ pct: Math.max(1, Math.min(1000, v)) })} />
+                </div>
+              )}
               {L.kind === 'steps' && <StepsEditor key={perPhaseLoad ? phaseTab : -1} load={L} onChange={setLoad} />}
               <div className="max-w-xs self-end pb-2">
                 <p className="text-xs text-gray-600 dark:text-gray-300">
-                  <b>Actual{perPhaseLoad ? ` (${sourcePhase(phaseTab + 1)})` : ''}:</b> {actualText(draft.rms_a, L)}
+                  <b>Actual{perPhaseLoad ? ` (${sourcePhase(phaseTab + 1)})` : ''}:</b> {actualText(draft.rms_a, L, sharedImbalance)}
                 </p>
-                {actualLow(draft.rms_a, L) < SERVER_MIN_AMPS && (
+                {actualLow(draft.rms_a, L, sharedImbalance) < SERVER_MIN_AMPS && (
                   <p className="mt-1 text-xs text-warning-700 dark:text-warning-400">
                     Under {SERVER_MIN_AMPS} A (the server&apos;s min_amps) a channel carries no usable current: at its lowest this line is below it.
                   </p>

@@ -30,6 +30,8 @@ type Step struct {
 type Load struct {
 	// constant | random | steps
 	Kind string `json:"kind"`
+	// constant: the level, % of RmsA; 0: 100.
+	Pct float64 `json:"pct,omitempty"`
 	// random: a new level every SlotMs, between MinPct and MaxPct, smoothly
 	// joined; Seed picks the levels (an instance's seed; 0: taken from the
 	// name).
@@ -103,6 +105,9 @@ func (s *Source) Defaults() {
 func (l *Load) defaults() {
 	if l.Kind == "" {
 		l.Kind = "random"
+	}
+	if l.Kind != "constant" || l.Pct == 100 {
+		l.Pct = 0 // 100 is the default; other kinds have no level of their own
 	}
 	switch l.Kind {
 	case "random":
@@ -180,6 +185,9 @@ func (l *Load) problems(field string) []string {
 	var problems []string
 	switch l.Kind {
 	case "constant":
+		if l.Pct < 0 || l.Pct > 1000 {
+			problems = append(problems, field+".pct: 0–1000")
+		}
 	case "random":
 		if l.SlotMs < 20 || l.SlotMs > 60_000 {
 			problems = append(problems, field+".slot_ms: 20–60000")
@@ -300,6 +308,9 @@ func (s *Source) sharedLoadPct(tUs float64) float64 {
 		}
 		return pct / 100
 	default:
+		if s.Load.Pct > 0 {
+			return s.Load.Pct / 100
+		}
 		return 1
 	}
 }
@@ -382,14 +393,21 @@ func (s *Source) Line(seed int64, conductor int) *Source {
 	return c
 }
 
+// wanders: a three-phase line whose phase wanders on its own around the shared
+// load (ImbalancePct), by its instance's seed (phaseWander).
+func (s *Source) wanders() bool { return s.ImbalancePct > 0 && s.conductor > 0 && !s.ownLoad }
+
 // Same: two lines (from Line) with the same current at every moment, so a run
 // cannot tell them apart. The name does not count; of the seed, only what it
 // does: a random load's levels, a steps load's shift, nothing on a constant
-// one.
+// one; all of it on a line that wanders (each instance its own wander).
 func Same(a, b *Source) bool {
 	x, y := *a, *b
 	x.Name, y.Name = "", ""
 	for _, z := range []*Source{&x, &y} {
+		if z.wanders() {
+			continue
+		}
 		switch z.Load.Kind {
 		case "random":
 		case "steps":
@@ -424,7 +442,8 @@ func Alike(a, b *Source, lagUs float64) bool {
 	if Same(a, b) {
 		return true
 	}
-	if a.Load.Kind != "steps" || b.Load.Kind != "steps" {
+	// Lines that wander apart stay apart however they slide.
+	if a.Load.Kind != "steps" || b.Load.Kind != "steps" || a.wanders() || b.wanders() {
 		return false
 	}
 	x, y := *a, *b

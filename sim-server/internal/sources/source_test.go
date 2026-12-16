@@ -31,6 +31,48 @@ func TestConstantRmsIsRmsA(t *testing.T) {
 	}
 }
 
+func TestConstantLevel(t *testing.T) {
+	s := mk(Source{Name: "F", RmsA: 40, Load: Load{Kind: "constant", Pct: 75}})
+	if r := rms(s, t0, 1000); math.Abs(r-30) > 0.1 {
+		t.Fatalf("rms %v, want 30", r)
+	}
+	// 100 is the default, kept as absent; other kinds drop it.
+	if l := mk(Source{Name: "F", Load: Load{Kind: "constant", Pct: 100}}).Load; l.Pct != 0 {
+		t.Fatalf("pct %v kept", l.Pct)
+	}
+	if l := mk(Source{Name: "F", Load: Load{Kind: "random", Pct: 75}}).Load; l.Pct != 0 {
+		t.Fatalf("pct %v kept on random", l.Pct)
+	}
+	// Per phase: each phase its own level.
+	p := mk(Source{Name: "P", Phases: 3, RmsA: 40, PhaseLoads: []Load{{Kind: "constant", Pct: 75}, {Kind: "constant"}, {Kind: "constant", Pct: 50}}})
+	for k, want := range []float64{30, 40, 20} {
+		if r := rms(p.Line(7, k+1), t0, 1000); math.Abs(r-want) > 0.1 {
+			t.Errorf("L%d rms %v, want %v", k+1, r, want)
+		}
+	}
+	if mk(Source{Name: "F", Load: Load{Kind: "constant", Pct: 1001}}).Validate() == nil {
+		t.Fatal("accepted pct 1001")
+	}
+}
+
+func TestWanderingLinesNotSame(t *testing.T) {
+	for _, l := range []Load{{Kind: "constant"}, {Kind: "steps", PeriodS: 4}} {
+		s := mk(Source{Name: "S", Phases: 3, RmsA: 50, ImbalancePct: 20, Load: l})
+		a, b := s.Line(11, 1), s.Line(22, 1)
+		if Same(a, b) || Alike(a, b, 3.75e6) {
+			t.Errorf("%s: two wandering lines Same %v, Alike %v", l.Kind, Same(a, b), Alike(a, b, 3.75e6))
+		}
+		if !Same(a, s.Line(11, 1)) {
+			t.Errorf("%s: a line not Same as itself", l.Kind)
+		}
+		// Without the imbalance they are the same again.
+		s.ImbalancePct = 0
+		if a, b := s.Line(11, 1), s.Line(22, 1); !Alike(a, b, 3.75e6) {
+			t.Errorf("%s: steady or short steps lines not Alike without imbalance", l.Kind)
+		}
+	}
+}
+
 func TestSameSourceSameCurrentOtherSeedOther(t *testing.T) {
 	a := mk(Source{Name: "A", Load: Load{Kind: "random", Seed: 1}})
 	a2 := mk(Source{Name: "A2", Load: Load{Kind: "random", Seed: 1}})

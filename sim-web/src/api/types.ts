@@ -76,6 +76,8 @@ export interface Harmonic {
 
 export interface SourceLoad {
   kind: 'constant' | 'random' | 'steps';
+  /** constant: the level, % of rms_a; absent: 100. */
+  pct?: number;
   slot_ms?: number;
   min_pct?: number;
   max_pct?: number;
