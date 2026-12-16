@@ -250,6 +250,8 @@ export interface Overlay {
   period_ms: number;
   from_ms: number;
   to_ms: number;
+  /** Why this window (no from/to asked): the 3 cycles where head and tail differ most, else the middle. Absent for view=cycle_rms. */
+  window_reason?: 'requested' | 'largest_rms_gap' | 'middle';
   /** `view=cycle_rms` only: the mains frequency the cycles follow, and one cycle's length. */
   mains_hz?: number;
   cycle_ms?: number;

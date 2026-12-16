@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { appApi, AppError, type CableEnd, type Candidate, type ChannelPair, type Overlay, type RunView, type Wave } from '../api/app';
-import { channelMiss, phaseWhy, readingWhy, runWires, wireMissShort, wireMissWords, type WireMiss } from './explain';
+import { channelMiss, phaseWhy, readingWhy, runWires, windowWords, wireMissShort, wireMissWords, type WireMiss } from './explain';
 import { byRunFit, noneCloseOf, standOf } from './rank';
 import { RunCurves } from './RunCurve';
 import { WirePairLabel } from './WireLabel';
@@ -114,6 +114,7 @@ export function Waves({
           <Chart from={ov.from_ms} to={ov.to_ms} waves={[c.head_wave, c.tail_wave]} amp={shared && scale?.amp ? scale.amp : undefined} />
         </div>
       ))}
+      {windowWords(ov.window_reason, ov.from_ms) && <p className="text-[11px] text-gray-500 dark:text-gray-400">{windowWords(ov.window_reason, ov.from_ms)}</p>}
     </div>
   );
 }

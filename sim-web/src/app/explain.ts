@@ -308,6 +308,14 @@ export function weakFitWords(other: 'head' | 'tail', name?: string | null): Expl
 }
 
 /**
+ * Under a pair's waveforms: which few cycles the server showed (the overlay's `window_reason`). Only
+ * when it chose them as where head and tail differ most; nothing for the middle or a requested window.
+ */
+export function windowWords(reason: string | null | undefined, fromMs: number): string | null {
+  return reason === 'largest_rms_gap' && Number.isFinite(fromMs) ? `At ${(fromMs / 1000).toFixed(2)} s, where they differ most` : null;
+}
+
+/**
  * Whether no candidate fits closely: every one's worst wire (nrmse) above the run's close-fit limit
  * (`close_fit_nrmse`, kxk-8 on; none before, so never). An unknown nrmse counts as not shown loose.
  */
