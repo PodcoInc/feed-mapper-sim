@@ -185,6 +185,11 @@ func (s *Store) Update(name string, patch json.RawMessage) (Source, error) {
 		return Source{}, errors.New("freq_hz: 40–70")
 	}
 	next.Defaults()
+	// A source's phases are fixed: its lines on sites are wired to its conductors.
+	if next.Phases != cur.Phases {
+		s.mu.Unlock()
+		return Source{}, errors.New("phases: set when the source is created")
+	}
 	if err := next.Validate(); err != nil {
 		s.mu.Unlock()
 		return Source{}, err

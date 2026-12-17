@@ -485,7 +485,7 @@ function Editor({
     if (show === 'three') {
       return {
         fetches: [1, 2, 3].map((k) => mine(k)),
-        series: [0, 1, 2].map((k): Series => ({ label: `#${k + 1}${shown.phases > 1 ? ' L1' : ''}`, feed: k, line: 0 })),
+        series: [0, 1, 2].map((k): Series => ({ label: `copy ${k + 1}${shown.phases > 1 ? ' · A' : ''}`, feed: k, line: 0 })),
       };
     }
     const own = mine(seedOf(s.name));
@@ -629,7 +629,7 @@ function Editor({
           Draw on the charts
           <select className={`${inputClass} py-1 text-xs`} value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
             <option value="one">this source (one line{draft.phases > 1 ? ': A–C' : ''})</option>
-            <option value="three">three lines of it (seeds 1–3): how much they differ</option>
+            <option value="three">three copies of this source (seeds 1–3): how much they differ</option>
             <option value="beside">this source next to another…</option>
           </select>
           {show === 'beside' && (
@@ -655,26 +655,13 @@ function Editor({
               <Num label="Base current (A rms, at 100% load)" value={draft.rms_a} step={1} onChange={(v) => setDraft({ ...draft, rms_a: v })} />
               <Num label="Frequency (Hz)" value={draft.freq_hz} step={0.01} min={40} max={70} onChange={(v) => setDraft({ ...draft, freq_hz: v })} />
               <Num label="Phase angle (°)" value={draft.phase_deg} step={5} onChange={(v) => setDraft({ ...draft, phase_deg: v })} />
-              <label className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
+              <div className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
                 Phases
-                <select
-                  className={inputClass}
-                  value={draft.phases}
-                  onChange={(e) => {
-                    const phases = Number(e.target.value) as 1 | 3;
-                    setDraft({
-                      ...draft,
-                      phases,
-                      imbalance_pct: phases === 3 ? draft.imbalance_pct || 20 : 0,
-                      phase_harmonics: phases === 3 ? draft.phase_harmonics : null,
-                      phase_loads: phases === 3 ? draft.phase_loads : null,
-                    });
-                  }}
-                >
-                  <option value={1}>Single-phase</option>
-                  <option value={3}>Three-phase (A, B, C, 120° apart)</option>
-                </select>
-              </label>
+                <span className="py-1.5 text-sm text-gray-800 dark:text-gray-100">
+                  {draft.phases === 3 ? 'Three-phase (A, B, C, 120° apart)' : 'Single-phase'}{' '}
+                  <span className="text-xs text-gray-500 dark:text-gray-400">set when the source was created</span>
+                </span>
+              </div>
               {draft.phases === 3 && !perPhaseLoad && (
                 <span title="Each phase's load wanders on its own up to ± this % around the load the three share: a real feeder's phases carry different loads. 0: the three share one load exactly">
                   <Num label="Phase imbalance (±%)" value={draft.imbalance_pct ?? 0} step={5} onChange={(v) => setDraft({ ...draft, imbalance_pct: Math.max(0, Math.min(100, v)) })} />
@@ -953,7 +940,7 @@ function Gallery({ taken, onCancel, onCreated }: { taken: string[]; onCancel: ()
             Cancel
           </Button>
         </form>
-        <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">Start from an example; every parameter can be changed after.</div>
+        <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">Start from an example; every parameter except phases can be changed after.</div>
       </div>
       <div className="p-5">
         {error && (
