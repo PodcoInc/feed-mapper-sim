@@ -45,6 +45,44 @@ const draftOf = (s: SignalSource): Draft => ({
 });
 const payload = ({ name: _n, ...rest }: Draft): Partial<SignalSource> => rest;
 
+/** A load as the server stores it (sources.Load defaults + omitempty), in its key order. */
+const canonLoad = (l: SourceLoad) => {
+  const kind = l.kind || 'random';
+  let { slot_ms, min_pct, max_pct, period_s, steps } = l;
+  if (kind === 'random') {
+    slot_ms ||= 200;
+    if (!min_pct && !max_pct) [min_pct, max_pct] = [30, 170];
+  }
+  if (kind === 'steps') {
+    period_s ||= 10;
+    if (!steps?.length) steps = [{ at_s: 0, pct: 100 }, { at_s: period_s / 2, pct: 20 }];
+  }
+  return {
+    kind,
+    pct: kind === 'constant' && l.pct !== 100 ? l.pct || undefined : undefined,
+    slot_ms: slot_ms || undefined,
+    min_pct: min_pct || undefined,
+    max_pct: max_pct || undefined,
+    seed: l.seed || undefined,
+    period_s: period_s || undefined,
+    steps: steps?.length ? steps.map((x) => ({ at_s: x.at_s, pct: x.pct })) : undefined,
+  };
+};
+const canonHarm = (h: Harmonic[]) => h.map((x) => ({ order: x.order, pct: x.pct, phase_deg: x.phase_deg }));
+/** A draft as it would come back after Save: "not saved" compares these, never raw key order. */
+const canon = (d: Draft) =>
+  JSON.stringify({
+    phases: d.phases || 1,
+    freq_hz: d.freq_hz,
+    rms_a: d.rms_a,
+    phase_deg: d.phase_deg,
+    imbalance_pct: d.imbalance_pct || 0,
+    phase_harmonics: d.phase_harmonics?.length ? d.phase_harmonics.map(canonHarm) : null,
+    harmonics: canonHarm(d.harmonics ?? []),
+    load: canonLoad(d.load),
+    phase_loads: d.phase_loads?.length ? d.phase_loads.map(canonLoad) : null,
+  });
+
 /**
  * Typical harmonic sets. Phase decides which way a harmonic bends the peak: on the 3rd, 7th, 11th…
  * 180° adds to it (pointed) and 0° takes from it (flat); on the 5th, 9th, 13th… the other way round.
@@ -424,7 +462,7 @@ function Editor({
   // The clock runs at Scroll's speed only while scrolling; held still, it keeps real time as before.
   useEffect(() => clock.setSpeed(steady ? 1 : speed), [clock, steady, speed]);
   const saved = JSON.stringify(draftOf(s));
-  const dirty = JSON.stringify(draft) !== saved;
+  const dirty = canon(draft) !== canon(draftOf(s));
   // A saved change from elsewhere comes back with the list.
   useEffect(() => {
     if (!dirty) setDraft(JSON.parse(saved) as Draft);
