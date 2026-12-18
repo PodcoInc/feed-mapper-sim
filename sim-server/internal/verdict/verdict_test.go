@@ -170,9 +170,16 @@ func TestThreePhaseChannels(t *testing.T) {
 }
 
 func TestRealDevice(t *testing.T) {
+	// A real head (CB-2: no record) reads a real line, never a simulated one:
+	// it is no rival, so the simulated tail is still judged.
 	v := judgeOne(t, runJSON(t, 1, "matched", "CB-1", [][2]int{{1, 1}}), rec(h1, on("F1")), rec(t1, on("F1")))
-	if v.Verdict != Unknown {
-		t.Fatalf("%s", v.Verdict)
+	if v.Verdict != Correct {
+		t.Fatalf("real head: %s (%s)", v.Verdict, v.Expected.Why)
+	}
+	// A real tail (no record): the simulator cannot say what it should find.
+	v = judgeOne(t, runJSON(t, 1, "matched", "CB-1", [][2]int{{1, 1}}), rec(h1, on("F1")), rec(h2, on("F2")))
+	if v.Verdict != Unknown || !strings.Contains(v.Expected.Why, "not a simulated device") {
+		t.Fatalf("real tail: %s (%s)", v.Verdict, v.Expected.Why)
 	}
 }
 

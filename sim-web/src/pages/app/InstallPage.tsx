@@ -174,7 +174,9 @@ function InstallSteps() {
   const view = draftView(draft);
   const slots = effectiveSlots(used, phases ?? 3, pickedSlots);
   const inOrder = sameSlots(slots, defaultSlots(used, phases ?? 3));
-  const wanted = inOrder ? null : slots;
+  // A real board (on mapper-server, not made in the simulator): no simulated wiring to set.
+  const real = !!mac && !simDevices.has(mac);
+  const wanted = inOrder || real ? null : slots;
   const wiringChanged = wanted === null ? savedWiring !== null : !savedWiring || !sameSlots(wanted, savedWiring);
   const models = portModels(used, ct, own);
   const odd = differing(used, ct, own);
@@ -243,6 +245,7 @@ function InstallSteps() {
   };
   /** A port onto another phase (simulator only): a port already on it swaps with it. */
   const pickPhase = (i: number, slot: number) => {
+    if (real) return;
     const r = pickSlot(slots, i, slot);
     setPickedSlots(r.slots);
     setSaved(false);
@@ -322,6 +325,7 @@ function InstallSteps() {
   const sets = d.live.get(mac) ?? [];
   const last = watching && sets.length ? sets[sets.length - 1].amps : null;
   const simDev = simDevices.get(mac);
+  const realItem = real ? all?.find((x) => x.device_id === mac) : undefined;
   // Install again: from the wiring the sim device keeps for this cable end (else in order).
   useEffect(() => {
     if (wiringRead || !simDev || !term) return;
@@ -430,7 +434,7 @@ function InstallSteps() {
             <div className="flex items-center gap-3">
               {/* The device, small: as drawn below, its ports filled in the channel's colour when in use. */}
               <div className={`relative flex h-12 w-8 shrink-0 flex-col items-center justify-end gap-1 rounded-lg pb-1.5 ${DEVICE_BODY}`}>
-                <span className={['absolute top-1 left-1 h-1 w-1 rounded-full', simDev?.state === 'online' ? 'bg-success-500 shadow-[0_0_4px] shadow-success-500' : 'bg-gray-400'].join(' ')} />
+                <span className={['absolute top-1 left-1 h-1 w-1 rounded-full', (simDev ? simDev.state === 'online' : realItem?.online) ? 'bg-success-500 shadow-[0_0_4px] shadow-success-500' : 'bg-gray-400'].join(' ')} />
                 {used.map((on, i) => (
                   // Each channel in its own colour: filled when on this cable end, a ring when not used (never grey).
                   <span key={i} className="h-2 w-2 rounded-full border-2 bg-white dark:bg-gray-900" style={{ borderColor: chColor(i + 1), ...(on ? { background: chColor(i + 1) } : {}) }} />
@@ -443,7 +447,12 @@ function InstallSteps() {
                   <span className="font-mono text-[11px] whitespace-nowrap text-gray-600 dark:text-gray-300">{mac}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1.5">
-                  <Badge tone={simDev?.state === 'online' ? 'success' : 'error'}>{simDev?.state ?? 'unknown'}</Badge>
+                  {simDev ? (
+                    <Badge tone={simDev.state === 'online' ? 'success' : 'error'}>{simDev.state}</Badge>
+                  ) : (
+                    <Badge tone={realItem?.online ? 'success' : 'error'}>{realItem ? (realItem.online ? 'online' : 'offline') : 'unknown'}</Badge>
+                  )}
+                  {real && <Badge tone="violet">real device</Badge>}
                   {simDev && <Badge tone={simDev.battery < 20 ? 'warning' : 'gray'}>battery {Math.round(simDev.battery)}%</Badge>}
                   {watching && <WatchTag state={watchState === 'paused' ? 'paused' : 'watching'} />}
                 </div>
@@ -531,6 +540,7 @@ function InstallSteps() {
                     term={term}
                     name={all?.find((x) => x.device_id === mac)?.name ?? simDev?.name ?? mac}
                     dev={simDev}
+                    online={simDev ? undefined : !!realItem?.online}
                     watch={watching ? <WatchTag state={watchState === 'paused' ? 'paused' : 'watching'} small /> : null}
                     ports={used}
                     amps={last}
@@ -762,9 +772,13 @@ function EndChooser({
   );
 }
 
-type Avail = { sim: SimDevice; name: string; why: string | null; group: 'free' | 'waiting' | 'here' | 'other' | 'offline' };
+/** sim: one made in the simulator; null: a real board mapper-server lists (the simulator does not drive it). */
+type Avail = { mac: string; sim: SimDevice | null; name: string; why: string | null; group: 'free' | 'waiting' | 'here' | 'other' | 'offline' };
 
-/** The simulator's devices as cards (the app would scan a QR code): free ones first; the others say why not. */
+/**
+ * The devices as cards (the app would scan a QR code): the simulator's, then real boards mapper-server
+ * lists that the simulator did not make; free ones first, the others say why not.
+ */
 function DevicePicker({
   site,
   term,
@@ -784,23 +798,36 @@ function DevicePicker({
 }) {
   const [q, setQ] = useState('');
   // Online: as mapper-server says (the device list), else the simulator's own state.
-  const onlineOf = (c: Avail) => list.find((x) => x.device_id === c.sim.mac)?.online ?? (c.sim.power && c.sim.state === 'online');
+  const onlineOf = (c: Avail) => list.find((x) => x.device_id === c.mac)?.online ?? (!!c.sim && c.sim.power && c.sim.state === 'online');
   const [show, setShow] = useState<'online' | 'all'>('online');
   const cards: Avail[] = useMemo(
     () =>
-      sims
-        .map((s): Avail => {
+      [
+        ...sims.map((s): Avail => {
           const item = list.find((x) => x.device_id === s.mac);
           const name = item?.name ?? s.name ?? s.mac;
-          if (s.state === 'rejected') return { sim: s, name, why: 'rejected in the portal', group: 'waiting' };
-          if (s.state === 'refused') return { sim: s, name, why: 'refused: too many waiting', group: 'waiting' };
-          if (!s.has_token || s.state === 'awaiting_approval' || s.state === 'joining') return { sim: s, name, why: 'waiting for approval', group: 'waiting' };
-          if (item?.domain === site) return { sim: s, name, why: `on ${cableEnds.find((c) => c.device_id === s.mac)?.name ?? 'a cable'}`, group: 'here' };
-          if (item?.domain) return { sim: s, name, why: `on site ${item.domain_name ?? item.domain}`, group: 'other' };
-          if (!s.power || s.state !== 'online') return { sim: s, name, why: s.power ? s.state : 'powered off', group: 'offline' };
-          return { sim: s, name, why: null, group: 'free' };
-        })
-        .filter((c) => deviceMatches(q, { name: c.name, mac: c.sim.mac }))
+          const a = { mac: s.mac, sim: s, name };
+          if (s.state === 'rejected') return { ...a, why: 'rejected in the portal', group: 'waiting' };
+          if (s.state === 'refused') return { ...a, why: 'refused: too many waiting', group: 'waiting' };
+          if (!s.has_token || s.state === 'awaiting_approval' || s.state === 'joining') return { ...a, why: 'waiting for approval', group: 'waiting' };
+          if (item?.domain === site) return { ...a, why: `on ${cableEnds.find((c) => c.device_id === s.mac)?.name ?? 'a cable'}`, group: 'here' };
+          if (item?.domain) return { ...a, why: `on site ${item.domain_name ?? item.domain}`, group: 'other' };
+          if (!s.power || s.state !== 'online') return { ...a, why: s.power ? s.state : 'powered off', group: 'offline' };
+          return { ...a, why: null, group: 'free' };
+        }),
+        // Real boards: what mapper-server says is all there is.
+        ...list
+          .filter((x) => !sims.some((s) => s.mac === x.device_id))
+          .map((x): Avail => {
+            const a = { mac: x.device_id, sim: null, name: x.name ?? x.device_id };
+            if (x.domain === site) return { ...a, why: `on ${cableEnds.find((c) => c.device_id === x.device_id)?.name ?? 'a cable'}`, group: 'here' };
+            if (x.domain) return { ...a, why: `on site ${x.domain_name ?? x.domain}`, group: 'other' };
+            if (x.state !== 'active') return { ...a, why: 'in maintenance', group: 'offline' };
+            if (!x.online) return { ...a, why: null, group: 'offline' };
+            return { ...a, why: null, group: 'free' };
+          }),
+      ]
+        .filter((c) => deviceMatches(q, { name: c.name, mac: c.mac }))
         // Online first, then by name (numbers as numbers).
         .sort((a, b) => Number(onlineOf(b)) - Number(onlineOf(a)) || a.name.localeCompare(b.name, undefined, { numeric: true })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -811,14 +838,14 @@ function DevicePicker({
   const card = (c: Avail) => {
     const off = c.group !== 'free' || busy;
     const on = onlineOf(c);
-    const low = c.sim.battery < 20;
+    const low = !!c.sim && c.sim.battery < 20;
     // One compact row: the whole MAC goes under the name when the row is narrow, never cut.
     return (
       <button
-        key={c.sim.mac}
+        key={c.mac}
         type="button"
         disabled={off}
-        onClick={() => onPick(c.sim.mac)}
+        onClick={() => onPick(c.mac)}
         className={[
           'flex min-h-11 items-center gap-2 rounded-lg border-[1.5px] px-2.5 py-1.5 text-left',
           off
@@ -829,12 +856,13 @@ function DevicePicker({
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-baseline gap-x-2">
             <b className="text-[13px] break-words text-gray-900 dark:text-gray-100">{c.name}</b>
-            <span className="font-mono text-[10.5px] whitespace-nowrap text-gray-600 dark:text-gray-300">{c.sim.mac}</span>
+            <span className="font-mono text-[10.5px] whitespace-nowrap text-gray-600 dark:text-gray-300">{c.mac}</span>
+            {!c.sim && <Badge tone="violet">real device</Badge>}
           </span>
           {(c.why || low) && (
             <span className={['block text-[10.5px]', c.group === 'waiting' ? 'text-warning-700 dark:text-warning-400' : 'text-gray-600 dark:text-gray-300'].join(' ')}>
               {c.why}
-              {low && <span className="text-warning-700 dark:text-warning-400">{c.why ? ' · ' : ''}battery {Math.round(c.sim.battery)}%</span>}
+              {low && <span className="text-warning-700 dark:text-warning-400">{c.why ? ' · ' : ''}battery {Math.round(c.sim!.battery)}%</span>}
             </span>
           )}
         </span>
@@ -845,7 +873,8 @@ function DevicePicker({
           </span>
           {/* Its channels in their colours: a ring when free, filled when already on a cable end; the number inside. */}
           <span className="flex items-center gap-1">
-            {c.sim.assigned.map((a, k) => (
+            {/* A real board: three ports (every board has channels 1–3), all free while it is in no site. */}
+            {(c.sim?.assigned ?? (c.group === 'free' ? [false, false, false] : [])).map((a, k) => (
               <span
                 key={k}
                 title={`ch${k + 1}: ${a ? 'on a cable end already' : 'free'}`}
@@ -1079,6 +1108,7 @@ function CtBinding({
   term,
   name,
   dev,
+  online,
   watch,
   ports,
   amps,
@@ -1096,6 +1126,8 @@ function CtBinding({
   phases: Phases | null;
   name: string;
   dev?: SimDevice;
+  /** Online as mapper-server says (a real board); absent: the sim device's own state. */
+  online?: boolean;
   /** Shown by the device's name while its current is watched. */
   watch?: React.ReactNode;
   /** The ports with a CT on this cable end (as the app assigned them). */
@@ -1176,7 +1208,7 @@ function CtBinding({
       <div ref={box} className="relative grid grid-cols-[minmax(0,116px)_minmax(56px,1fr)_minmax(0,176px)] items-start select-none">
         <div data-dev className={`rounded-2xl px-2 py-2.5 ${DEVICE_BODY}`}>
           <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold">
-            <span className={['h-2 w-2 shrink-0 rounded-full', dev?.state === 'online' ? 'bg-success-400 shadow-[0_0_6px] shadow-success-400' : 'bg-gray-500'].join(' ')} />
+            <span className={['h-2 w-2 shrink-0 rounded-full', (online ?? dev?.state === 'online') ? 'bg-success-400 shadow-[0_0_6px] shadow-success-400' : 'bg-gray-500'].join(' ')} />
             <span className="min-w-0 break-words">{name}</span>
           </div>
           {watch && <div className="-mt-0.5 mb-1">{watch}</div>}

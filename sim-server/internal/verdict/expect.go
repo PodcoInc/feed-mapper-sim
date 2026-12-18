@@ -137,7 +137,7 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 	if c.Clamp != nil && (c.Assigned == nil || *c.Clamp != *c.Assigned) {
 		mistake = fmt.Sprintf(" (installation mistake: clamped on %s L%d)", c.Clamp.Terminal, c.Clamp.Slot)
 	}
-	var unknownHeads, twinHeads, twinIDs, maybeHeads, maybeLines []string
+	var twinHeads, twinIDs, maybeHeads, maybeLines []string
 	captureMs := rc.captureMs
 	if captureMs <= 0 {
 		captureMs = DefaultCaptureMs
@@ -150,7 +150,8 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 	for _, h := range rc.heads {
 		hr, ok := recs[h.mac]
 		if !ok {
-			unknownHeads = append(unknownHeads, h.mac)
+			// A real board: it reads a real line, never one the simulator
+			// makes, so it is no rival to this tail.
 			continue
 		}
 		hc := hr.Channels[h.ch-1]
@@ -178,9 +179,6 @@ func expectChannel(k chRef, rc runChannels, recs map[string]Record) one {
 			heads = append(heads, e.ID)
 		}
 		o.pairs = append(o.pairs, [2]int{h.ch, k.ch})
-	}
-	if len(unknownHeads) > 0 {
-		return one{kind: ExpectUnknown, why: "heads that are not simulated: " + strings.Join(unknownHeads, ", ")}
 	}
 	for _, id := range rc.order {
 		for _, t := range rc.tails[id] {
