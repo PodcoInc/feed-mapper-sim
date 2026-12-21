@@ -53,7 +53,9 @@ func wiringSite(t *testing.T) (*Manager, *state.Dir, *sites.Store) {
 	if _, err := ss.Create(sites.Site{ExternalID: "W",
 		Instances: []sites.Instance{{ID: "L", Source: "P3"}, {ID: "F", Source: "F1"}},
 		Terminals: []sites.Terminal{three("H", "head"), three("T", "tail"),
-			{ID: "T1", Side: "tail", Channels: 1, Slots: []sites.Slot{{Instance: "F"}}}},
+			{ID: "T1", Side: "tail", Channels: 1, Slots: []sites.Slot{{Instance: "F"}}},
+			// Two wires of the three-phase line: 2 phases.
+			{ID: "T2", Side: "tail", Channels: 2, Slots: []sites.Slot{{Instance: "L", Conductor: 1}, {Instance: "L", Conductor: 2}}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -96,6 +98,7 @@ func TestWiringIsCheckedAndKept(t *testing.T) {
 		{"W", "T", []int{1, 1, 2}, "two ports on L1"},
 		{"W", "T", []int{1, 2, 0}, "2 port(s) used, but T is 3-phase"},
 		{"W", "T1", []int{1, 0, 0}, ""}, // fine: 1-phase on port 1
+		{"W", "T2", []int{1, 0, 0}, "1 port(s) used, but T2 has 2 wires"},
 		{"W", "NOPE", []int{1, 2, 3}, "no cable end NOPE"},
 		{"X", "T", []int{1, 2, 3}, "X"},
 	}

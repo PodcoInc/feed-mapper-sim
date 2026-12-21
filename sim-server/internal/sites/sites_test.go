@@ -204,8 +204,9 @@ func TestTrendPerInstance(t *testing.T) {
 	}
 }
 
-// A terminal's phases follow the line it is wired to; an override wins; a
-// terminal on nothing has as many phases as channels. Never taken from a
+// A terminal's phases are its channels, at most the phases of the line it is
+// wired to; an override wins; a terminal on nothing has as many phases as
+// channels. Never taken from a
 // request, never kept.
 func TestTerminalPhases(t *testing.T) {
 	s, st := open(t)
@@ -213,8 +214,14 @@ func TestTerminalPhases(t *testing.T) {
 		Instances: []Instance{{ID: "L1", Source: "F"}, {ID: "L3", Source: "P"}},
 		Terminals: []Terminal{
 			{ID: "T-1", Side: "tail", Channels: 1, Slots: []Slot{{Instance: "L1"}}},
-			// A 3-phase line clamped with 1 CT: still 3-phase.
-			{ID: "T-19", Side: "tail", Channels: 1, Slots: []Slot{{Instance: "L3", Conductor: 1}}, Phases: 1},
+			// A 3-phase line clamped with 1 CT: 1 (the phases sent are not taken).
+			{ID: "T-19", Side: "tail", Channels: 1, Slots: []Slot{{Instance: "L3", Conductor: 1}}, Phases: 3},
+			// Two wires of a 3-phase line: 2.
+			{ID: "T-2W", Side: "tail", Channels: 2, Slots: []Slot{{Instance: "L3", Conductor: 1}, {Instance: "L3", Conductor: 2}}},
+			// All three: 3.
+			{ID: "T-3W", Side: "tail", Channels: 3, Slots: []Slot{{Instance: "L3", Conductor: 1}, {Instance: "L3", Conductor: 2}, {Instance: "L3", Conductor: 3}}},
+			// A 2-wire cable on a 1-phase line: 1.
+			{ID: "T-1L", Side: "tail", Channels: 2, Slots: []Slot{{Instance: "L1"}, {Instance: "L1"}}},
 			{ID: "TAP", Side: "tail", Channels: 1, Slots: []Slot{{Instance: "L3", Conductor: 2}}, PhasesOverride: 1},
 			{ID: "SPLIT", Side: "tail", Channels: 2, Slots: []Slot{{Instance: "L1"}, {Instance: "L1"}}, PhasesOverride: 2},
 			{ID: "OFF", Side: "tail", Channels: 2},
@@ -223,7 +230,7 @@ func TestTerminalPhases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int{"T-1": 1, "T-19": 3, "TAP": 1, "SPLIT": 2, "OFF": 2}
+	want := map[string]int{"T-1": 1, "T-19": 1, "T-2W": 2, "T-3W": 3, "T-1L": 1, "TAP": 1, "SPLIT": 2, "OFF": 2}
 	check := func(what string, x Site) {
 		t.Helper()
 		for _, tm := range x.Terminals {

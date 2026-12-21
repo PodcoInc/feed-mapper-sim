@@ -384,3 +384,42 @@ func TestLedMayBeAlike(t *testing.T) {
 		t.Fatalf("fast load: %+v %s", v.Expected, v.Verdict)
 	}
 }
+
+// wire: conductor c of a two-wire instance, with the shared load only or each
+// wire's own load added.
+func wire(inst string, c int, own bool) ChannelRecord {
+	r := on(inst)
+	r.Line.Key = fmt.Sprintf("S/%s/%d", inst, c)
+	s := &sources.Source{Name: inst, RmsA: 20, Phases: 2}
+	if own {
+		s.LegLoads = []sources.Load{{Kind: "random"}, {Kind: "steps"}}
+	}
+	s.Defaults()
+	b, _ := json.Marshal(s.Line(7, c))
+	var l sources.Source
+	_ = json.Unmarshal(b, &l)
+	r.Line.Source = &l
+	return r
+}
+
+func TestTwoWires(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		heads := []Record{rec(h1, wire("A", 1, own), wire("A", 2, own)), rec(h2, on("B.L1"), on("B.L2"))}
+		tail := rec(t1, wire("A", 2, own), wire("A", 1, own)) // A and B swapped
+		recs := append(heads, tail)
+		unclear := judgeOne(t, runJSON(t, 2, "inconclusive", "", nil), recs...)
+		right := judgeOne(t, runJSON(t, 2, "matched", "CB-1", [][2]int{{1, 2}, {2, 1}}), recs...)
+		wrong := judgeOne(t, runJSON(t, 2, "matched", "CB-1", [][2]int{{1, 1}, {2, 2}}), recs...)
+		if !own {
+			// The shared load only: B is A turned over, phases unclear is the answer.
+			if !unclear.Expected.PhasesAlike || unclear.Expected.Kind != ExpectInconclusive || unclear.Verdict != Correct {
+				t.Fatalf("shared only, inconclusive: %+v %s %s", unclear.Expected, unclear.Verdict, unclear.Note)
+			}
+		} else if unclear.Expected.PhasesAlike || unclear.Expected.Kind != ExpectMatch || unclear.Verdict != Undecided {
+			t.Fatalf("own loads: %+v %s", unclear.Expected, unclear.Verdict)
+		}
+		if right.Verdict != Correct || wrong.Verdict != Wrong {
+			t.Fatalf("own %v, matched: right %s, wrong %s (%s)", own, right.Verdict, wrong.Verdict, wrong.Note)
+		}
+	}
+}

@@ -45,8 +45,8 @@ type Expected struct {
 	// tail's and whose load barely changes in a capture (sources.MaybeAlike):
 	// a run may not tell them apart, so cannot tell is right too (Either).
 	MaybeAlike []string `json:"maybe_alike,omitempty"`
-	// PhasesAlike: the tail's channels are phases of one three-phase line
-	// whose phases share one load exactly, only 120° apart: which phase is
+	// PhasesAlike: the tail's channels are phases of one line whose phases
+	// share one load exactly, apart only by their phase: which phase is
 	// which cannot be told (Phases unclear). Kind is inconclusive; Head and
 	// Pairs say how it is wired.
 	PhasesAlike bool `json:"phases_alike,omitempty"`
@@ -286,7 +286,7 @@ func expectEnd(chs []chRef, rc runChannels, recs map[string]Record) Expected {
 	}
 	why := joinWhy(list)
 	if phasesAlike(chs, recs) {
-		why += "; its phases carry one load, only 120° apart: which phase is which cannot be told"
+		why += "; its phases carry one load, apart only by their phase: which phase is which cannot be told"
 		return Expected{Kind: ExpectInconclusive, Head: head, Pairs: pairs, Why: why, Either: either, PhasesAlike: true}
 	}
 	if either {
@@ -342,9 +342,10 @@ func andList(xs []string) string {
 	return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
 }
 
-// phasesAlike: two or more channels on the phases of one three-phase line
-// whose phases share one load exactly (sources.PhasesAlike): the same current
-// 120° apart, so a run cannot tell which phase is which.
+// phasesAlike: two or more channels on the phases of one line whose phases
+// share one load exactly (sources.PhasesAlike): the same current but for its
+// phase (120° apart on a three-phase line, 180° on a two-wire one), so a run
+// cannot tell which phase is which.
 func phasesAlike(chs []chRef, recs map[string]Record) bool {
 	if len(chs) < 2 {
 		return false

@@ -88,6 +88,12 @@ func copyOf(src *Source) *Source {
 			c.PhaseLoads[i].Steps = append([]Step(nil), src.PhaseLoads[i].Steps...)
 		}
 	}
+	if src.LegLoads != nil {
+		c.LegLoads = append([]Load(nil), src.LegLoads...)
+		for i := range c.LegLoads {
+			c.LegLoads[i].Steps = append([]Step(nil), src.LegLoads[i].Steps...)
+		}
+	}
 	return &c
 }
 
@@ -173,7 +179,8 @@ func (s *Store) Update(name string, patch json.RawMessage) (Source, error) {
 		s.mu.Unlock()
 		return Source{}, ErrNotFound
 	}
-	next := *cur
+	// A deep copy: the patch must not write into the current source's lists.
+	next := *copyOf(cur)
 	if err := json.Unmarshal(patch, &next); err != nil {
 		s.mu.Unlock()
 		return Source{}, err

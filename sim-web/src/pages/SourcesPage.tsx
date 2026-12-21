@@ -17,15 +17,21 @@ import { sourcePhase } from '../app/explain';
  * that follows the edits before they are saved. New sources start from an example.
  */
 
-type Draft = Pick<SignalSource, 'name' | 'phases' | 'imbalance_pct' | 'freq_hz' | 'rms_a' | 'phase_deg' | 'harmonics' | 'phase_harmonics' | 'load' | 'phase_loads'>;
+type Draft = Pick<SignalSource, 'name' | 'phases' | 'imbalance_pct' | 'freq_hz' | 'rms_a' | 'phase_deg' | 'harmonics' | 'phase_harmonics' | 'load' | 'phase_loads' | 'leg_loads'>;
 
 /** Phase k's harmonics (0–2): its own on a source shaped per phase, else the shared ones. */
 const harmonicsOf = (d: Pick<Draft, 'phases' | 'harmonics' | 'phase_harmonics'>, k: number): Harmonic[] =>
-  d.phases === 3 && d.phase_harmonics?.length === 3 ? d.phase_harmonics[k] : d.harmonics;
+  d.phases > 1 && d.phase_harmonics?.length === d.phases ? d.phase_harmonics[k] : d.harmonics;
 
-/** Each phase's load: its own on a source loaded per phase, else the shared one once. */
-const loadsOf = (d: Pick<Draft, 'phases' | 'load' | 'phase_loads'>): SourceLoad[] =>
-  d.phases === 3 && d.phase_loads?.length === 3 ? d.phase_loads : [d.load];
+/** A two-wire source's own load on each wire (A, B), added to the shared one; null: none. */
+const legLoadsOf = (d: Partial<Pick<Draft, 'phases' | 'leg_loads'>>): SourceLoad[] | null => (d.phases === 2 && d.leg_loads?.length === 2 ? d.leg_loads : null);
+
+/**
+ * Each phase's load: its own on a source loaded per phase, else the shared one once; on two wires
+ * the shared one, then each wire's own.
+ */
+const loadsOf = (d: Pick<Draft, 'phases' | 'load' | 'phase_loads'> & Partial<Pick<Draft, 'leg_loads'>>): SourceLoad[] =>
+  d.phases === 3 && d.phase_loads?.length === 3 ? d.phase_loads : [d.load, ...(legLoadsOf(d) ?? [])];
 const loadOf = (d: Pick<Draft, 'phases' | 'load' | 'phase_loads'>, k: number): SourceLoad => {
   const l = loadsOf(d);
   return l[k] ?? l[0];
@@ -42,6 +48,7 @@ const draftOf = (s: SignalSource): Draft => ({
   harmonics: s.harmonics,
   load: s.load,
   phase_loads: s.phase_loads ?? null,
+  leg_loads: s.leg_loads ?? null,
 });
 const payload = ({ name: _n, ...rest }: Draft): Partial<SignalSource> => rest;
 
@@ -81,6 +88,7 @@ const canon = (d: Draft) =>
     harmonics: canonHarm(d.harmonics ?? []),
     load: canonLoad(d.load),
     phase_loads: d.phase_loads?.length ? d.phase_loads.map(canonLoad) : null,
+    leg_loads: d.leg_loads?.length ? d.leg_loads.map(canonLoad) : null,
   });
 
 /**
@@ -179,7 +187,30 @@ const EXAMPLES: { key: string; label: string; name: string; why: string; src: Om
       ],
     },
   },
+  {
+    key: 'split',
+    label: 'Split-phase',
+    name: 'Split-phase',
+    why: 'A, B 180° apart. A dryer shared by both wires (on 4 s, off 6 s); lights on A only, a fridge on B only. Set "Each wire\'s own" to none to test "phases unclear".',
+    src: {
+      phases: 2,
+      freq_hz: 60,
+      rms_a: 20,
+      phase_deg: 0,
+      harmonics: [],
+      load: { kind: 'steps', period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 0 }] },
+      leg_loads: [
+        { kind: 'random', slot_ms: 3000, min_pct: 20, max_pct: 60 },
+        { kind: 'steps', period_s: 17, steps: [{ at_s: 0, pct: 40 }, { at_s: 7, pct: 5 }] },
+      ],
+    },
+  },
 ];
+
+/** A source's phases as a tag: "3-phase", "2 wires"; none on a single-phase one. */
+function PhasesBadge({ phases }: { phases: number }) {
+  return phases === 3 ? <Badge tone="violet">3-phase</Badge> : phases === 2 ? <Badge tone="violet">2 wires</Badge> : null;
+}
 
 const HARM_PRESETS: { label: string; h: Harmonic[] }[] = [
   { label: 'none', h: [] },
@@ -214,7 +245,7 @@ const LOADS: { kind: SourceLoad['kind']; label: string; icon: string; why: strin
     label: 'Steps',
     icon: '0,4 15,4 15,17 30,17 30,4 45,4 45,17 60,17',
     apart: false,
-    says: 'Lines of this source: often indistinguishable',
+    says: 'Cables on this source: often indistinguishable',
     why: "each line's seed shifts its steps by a twentieth of the period or more, but the server slides captures up to 3.75 s (5 s captures, a quarter left overlapping) to line them up, so lines switching closer than that look the same; and where both stay level for 1.25 s or more, the server may compare only that, where nothing tells them apart. A big, regular swing, like a compressor or pump switching on and off.",
   },
 ];
@@ -228,18 +259,21 @@ function maxLoad(l: SourceLoad): number {
   return (l.pct || 100) / 100;
 }
 /** The highest load of any phase, as a fraction of rms_a (imbalance included). */
-function maxLoadOf(d: Pick<Draft, 'load'> & Partial<Pick<Draft, 'phases' | 'phase_loads' | 'imbalance_pct'>>): number {
-  const own = d.phases === 3 && d.phase_loads?.length === 3;
-  const wander = own ? 1 : 1 + (d.imbalance_pct ?? 0) / 100;
-  return Math.max(...loadsOf({ phases: d.phases ?? 1, load: d.load, phase_loads: d.phase_loads }).map(maxLoad)) * wander;
+function maxLoadOf(d: Pick<Draft, 'load'> & Partial<Pick<Draft, 'phases' | 'phase_loads' | 'imbalance_pct' | 'leg_loads'>>): number {
+  return Math.max(...Array.from({ length: d.phases ?? 1 }, (_, k) => wireMaxLoad(d, k)));
+}
+/** Phase k's highest load, as a fraction of rms_a: its own, or the shared one with its wander, plus a wire's own. */
+function wireMaxLoad(d: Pick<Draft, 'load'> & Partial<Pick<Draft, 'phases' | 'phase_loads' | 'imbalance_pct' | 'leg_loads'>>, k: number): number {
+  if (d.phases === 3 && d.phase_loads?.length === 3) return maxLoad(d.phase_loads[k]);
+  const shared = maxLoad(d.load) * (1 + (d.imbalance_pct ?? 0) / 100);
+  const leg = legLoadsOf(d);
+  return shared + (leg ? maxLoad(leg[k]) : 0);
 }
 /** The highest instantaneous current, roughly: the scopes' scale. */
-function peakOf(d: Pick<Draft, 'rms_a' | 'harmonics' | 'load'> & Partial<Pick<Draft, 'phases' | 'phase_harmonics' | 'imbalance_pct' | 'phase_loads'>>): number {
+function peakOf(d: Pick<Draft, 'rms_a' | 'harmonics' | 'load'> & Partial<Pick<Draft, 'phases' | 'phase_harmonics' | 'imbalance_pct' | 'phase_loads' | 'leg_loads'>>): number {
   const crest = (hs: Harmonic[]) => hs.reduce((a, h) => a + h.pct / 100, 1) / Math.sqrt(hs.reduce((a, h) => a + (h.pct / 100) ** 2, 1));
-  const n = d.phases === 3 ? 3 : 1;
-  const x = { phases: d.phases ?? 1, harmonics: d.harmonics, phase_harmonics: d.phase_harmonics, load: d.load, phase_loads: d.phase_loads };
-  const wander = d.phases === 3 && d.phase_loads?.length === 3 ? 1 : 1 + (d.imbalance_pct ?? 0) / 100;
-  const each = Array.from({ length: n }, (_, k) => maxLoad(loadOf(x, k)) * wander * crest(harmonicsOf(x, k)));
+  const x = { phases: d.phases ?? 1, harmonics: d.harmonics, phase_harmonics: d.phase_harmonics };
+  const each = Array.from({ length: x.phases }, (_, k) => wireMaxLoad(d, k) * crest(harmonicsOf(x, k)));
   return Math.max(1, d.rms_a * Math.SQRT2 * Math.max(...each));
 }
 
@@ -313,7 +347,7 @@ function angleFor(order: number, want: 'pointed' | 'flat'): number {
 
 /** A source's THD for the list: one figure, or the range over its phases when each has its own. */
 function thdText(s: Pick<SignalSource, 'phases' | 'harmonics' | 'phase_harmonics'>): string {
-  const all = (s.phases === 3 && s.phase_harmonics?.length === 3 ? s.phase_harmonics : [s.harmonics]).map(thdOf);
+  const all = (s.phases > 1 && s.phase_harmonics?.length === s.phases ? s.phase_harmonics : [s.harmonics]).map(thdOf);
   const lo = Math.round(Math.min(...all));
   const hi = Math.round(Math.max(...all));
   if (hi === 0) return '';
@@ -329,8 +363,10 @@ function Shape({ src, height = 26 }: { src: Pick<SignalSource, 'phases' | 'phase
   const w = 100;
   const lines = Array.from({ length: src.phases }, (_, c) =>
     Array.from({ length: N + 1 }, (_, k) => {
-      const x = (4 * Math.PI * k) / N + ((src.phase_deg + 120 * c) * Math.PI) / 180;
-      return harmonicsOf(src, c).reduce((v, h) => v + (h.pct / 100) * Math.sin(h.order * x + (h.phase_deg * Math.PI) / 180), Math.sin(x));
+      // Three-phase: 120° a phase; two wires: B is A turned over.
+      const x = (4 * Math.PI * k) / N + ((src.phase_deg + (src.phases === 3 ? 120 * c : 0)) * Math.PI) / 180;
+      const v = harmonicsOf(src, c).reduce((v, h) => v + (h.pct / 100) * Math.sin(h.order * x + (h.phase_deg * Math.PI) / 180), Math.sin(x));
+      return src.phases === 2 && c === 1 ? -v : v;
     }),
   );
   const top = Math.max(1e-9, ...lines.flat().map(Math.abs));
@@ -392,8 +428,8 @@ export default function SourcesPage() {
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <b className="text-sm break-all">{s.name}</b>
-                    {s.phases === 3 && <Badge tone="violet">3-phase</Badge>}
-                    <Badge tone="brand">{loadsOf(s).map((l) => loadName(l.kind)).join(' · ')}</Badge>
+                    <PhasesBadge phases={s.phases} />
+                    <Badge tone="brand">{s.phases === 2 ? `${loadName(s.load.kind)}${legLoadsOf(s) ? ' + per wire' : ''}` : loadsOf(s).map((l) => loadName(l.kind)).join(' · ')}</Badge>
                     {thdText(s) && <Badge tone="gray">THD {thdText(s)}</Badge>}
                     <span className="ml-auto shrink-0 text-xs text-gray-500">{s.rms_a} A</span>
                   </div>
@@ -456,7 +492,7 @@ function Editor({
   const [cycles, setCycles] = useState(1);
   const [parts, setParts] = useState(false);
   const [phaseTab, setPhaseTab] = useState(0);
-  const perPhase = draft.phases === 3 && draft.phase_harmonics?.length === 3;
+  const perPhase = draft.phases > 1 && draft.phase_harmonics?.length === draft.phases;
   const perPhaseLoad = draft.phases === 3 && draft.phase_loads?.length === 3;
   const clock = useMemo(() => new Clock(), []);
   // The clock runs at Scroll's speed only while scrolling; held still, it keeps real time as before.
@@ -551,19 +587,110 @@ function Editor({
   const L = perPhaseLoad ? draft.phase_loads![phaseTab] : draft.load;
   const putLoad = (l: SourceLoad) =>
     setDraft(perPhaseLoad ? { ...draft, phase_loads: draft.phase_loads!.map((x, k) => (k === phaseTab ? l : x)) } : { ...draft, load: l });
-  const setLoad = (p: Partial<SourceLoad>) => putLoad({ ...L, ...p });
-  const loadInfo = LOADS.find((x) => x.kind === L.kind)!;
-  // Steps instances lie at most half a period apart (round the period): within the server's slide
-  // (3.75 s of a 5 s capture), none can be told apart.
-  const stepsNeverApart =
-    L.kind === 'steps' && ((L.period_s ?? 10) / 2 <= 3.75 || new Set((L.steps ?? []).map((x) => x.pct)).size <= 1);
-  // The phase imbalance when the phases share the load: each phase of each line wanders on its own
-  // (the line's own seed), so lines whose load never comes apart still do.
-  const sharedImbalance = draft.phases === 3 && !perPhaseLoad ? (draft.imbalance_pct ?? 0) : 0;
-  const wanderApart = sharedImbalance > 0 && (L.kind === 'constant' || stepsNeverApart);
+  // The phase imbalance when the phases share the load.
+  const sharedImbalance = draft.phases > 1 && !perPhaseLoad ? (draft.imbalance_pct ?? 0) : 0;
+  // Two wires: each its own load, added to the shared one (null: the shared one only).
+  const legs = legLoadsOf(draft);
+  // Two wires a run cannot tell apart: B only ever A turned over (no load, wander or harmonics of their own).
+  const wiresAlike =
+    draft.phases === 2 && !legs && !sharedImbalance && !(perPhase && JSON.stringify(draft.phase_harmonics![0]) !== JSON.stringify(draft.phase_harmonics![1]));
+  /**
+   * A load's fields: its kind, its levels, whether lines of the source can be told apart, what it
+   * comes to. imbalance: the phases' wander around it; tabKey: which phase's (resets the steps
+   * editor); own: whose it is, when not the shared one ("B", "A's own"); added: on top of the
+   * shared one (its low alone is not the line's); floorA: what the line always has on top of this
+   * load (two wires: the least of each wire's own), for the min_amps warning.
+   */
+  const loadFields = (L: SourceLoad, putLoad: (l: SourceLoad) => void, imbalance: number, tabKey: number, own?: string, added = false, floorA = 0) => {
+    const setLoad = (p: Partial<SourceLoad>) => putLoad({ ...L, ...p });
+    const loadInfo = LOADS.find((x) => x.kind === L.kind)!;
+    // Steps instances lie at most half a period apart (round the period): within the server's slide
+    // (3.75 s of a 5 s capture), none can be told apart.
+    const stepsNeverApart =
+      L.kind === 'steps' && ((L.period_s ?? 10) / 2 <= 3.75 || new Set((L.steps ?? []).map((x) => x.pct)).size <= 1);
+    // Each phase of each line wanders on its own (the line's own seed), so lines whose load never
+    // comes apart still do.
+    const wanderApart = imbalance > 0 && (L.kind === 'constant' || stepsNeverApart);
+    return (
+      <>
+        <div className="w-72">
+          <div className="flex gap-2">
+            {LOADS.map((l) => (
+              <button
+                key={l.kind}
+                type="button"
+                onClick={() =>
+                  putLoad(
+                    l.kind === 'random'
+                      ? { kind: 'random', slot_ms: 200, min_pct: 30, max_pct: 170 }
+                      : l.kind === 'steps'
+                        ? { kind: 'steps', period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 5 }] }
+                        : { kind: 'constant' },
+                  )
+                }
+                className={[
+                  'flex-1 cursor-pointer rounded-xl border px-2 pt-1.5 pb-1 text-xs',
+                  L.kind === l.kind ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-400' : 'border-gray-300 dark:border-gray-700',
+                ].join(' ')}
+              >
+                {l.label}
+                <svg viewBox="0 0 60 20" className="mt-1 block h-5 w-full">
+                  <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={l.icon} />
+                </svg>
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs">
+            <span
+              className={['cursor-help', wanderApart || (loadInfo.apart && !stepsNeverApart) ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'].join(' ')}
+              title={`Each drop of this source on a site's workspace is another line (#1, #2…), a cable of its own: whether the server can tell two of them apart in a run. ${
+                wanderApart
+                  ? `Each phase of each line wanders on its own by the phase imbalance (±${imbalance}%), with the line's own seed, so two lines differ even where the load itself does not.`
+                  : stepsNeverApart
+                  ? new Set((L.steps ?? []).map((x) => x.pct)).size <= 1
+                    ? 'Its steps are all at one level: a steady load, in effect.'
+                    : 'On a period this short they switch less than 3.75 s apart, within the server’s slide.' : loadInfo.why.charAt(0).toUpperCase() + loadInfo.why.slice(1)
+              }`}
+            >
+              {wanderApart
+                ? 'Cables on this source: distinguishable'
+                : stepsNeverApart
+                ? 'Cables on this source: indistinguishable'
+                : (loadInfo.says ?? (loadInfo.apart ? 'Cables on this source: distinguishable' : 'Cables on this source: indistinguishable'))}
+            </span>
+          </p>
+        </div>
+        {L.kind === 'random' && (
+          <>
+            <div className="flex flex-wrap items-end gap-3">
+              <Num label="A new level every (ms)" value={L.slot_ms ?? 200} step={50} onChange={(v) => setLoad({ slot_ms: v })} />
+              <Num label="From (%)" value={L.min_pct ?? 30} step={5} onChange={(v) => setLoad({ min_pct: v })} />
+              <Num label="To (%)" value={L.max_pct ?? 170} step={5} onChange={(v) => setLoad({ max_pct: v })} />
+            </div>
+          </>
+        )}
+        {L.kind === 'constant' && (
+          <div className="flex flex-wrap items-end gap-3">
+            <Num label="Load (%)" value={L.pct || 100} step={5} onChange={(v) => setLoad({ pct: Math.max(1, Math.min(1000, v)) })} />
+          </div>
+        )}
+        {L.kind === 'steps' && <StepsEditor key={tabKey} load={L} onChange={setLoad} />}
+        <div className="max-w-xs self-end pb-2">
+          <p className="text-xs text-gray-600 dark:text-gray-300">
+            <b>Actual{own ? ` (${own})` : ''}:</b> {actualText(draft.rms_a, L, imbalance)}
+          </p>
+          {!added && actualLow(draft.rms_a, L, imbalance) + floorA < SERVER_MIN_AMPS && (
+            <p className="mt-1 text-xs text-warning-700 dark:text-warning-400">
+              Under {SERVER_MIN_AMPS} A (the server&apos;s min_amps) a channel carries no usable current: at its lowest this line is below it.
+            </p>
+          )}
+        </div>
+      </>
+    );
+  };
   // The parts can be drawn for one curve only: one instance (L1 of a three-phase one).
   // Editing one phase's shape: the charts follow it (bold, and taken apart).
-  const focus = (perPhase || perPhaseLoad) && show === 'one' ? phaseTab : null;
+  const focus = (perPhase || perPhaseLoad || legs) && show === 'one' ? phaseTab : null;
   // Back to one setting for all phases: the phase being edited's is kept; if the phases differ, the
   // others' go, so ask first.
   const toShared = async (what: 'harmonics' | 'load') => {
@@ -572,7 +699,7 @@ function Editor({
     if (differ) {
       const ok = await confirm({
         title: `Same ${what} on all phases?`,
-        message: `The phases have different ${what}. ${sourcePhase(phaseTab + 1)}'s (the phase shown) goes on all three; the other phases' settings are dropped.`,
+        message: `The phases have different ${what}. ${sourcePhase(phaseTab + 1)}'s (the phase shown) goes on ${draft.phases === 2 ? 'both' : 'all three'}; the other ${draft.phases === 2 ? "wire's" : "phases'"} settings are dropped.`,
         confirm: `Use ${sourcePhase(phaseTab + 1)}'s on all`,
       });
       if (!ok) return;
@@ -588,7 +715,7 @@ function Editor({
       header={
         <div className="flex flex-wrap items-center gap-2">
           <SourceName name={s.name} dirty={dirty} onRename={(to) => sim.renameSource(s.name, to).then(() => onRenamed(to))} />
-          {s.phases === 3 && <Badge tone="violet">3-phase</Badge>}
+          <PhasesBadge phases={s.phases} />
           {dirty && <Badge tone="warning">not saved: devices still read the saved one</Badge>}
           <UsedBy list={s.used_by} />
           <span className="ml-auto flex gap-2">
@@ -628,7 +755,7 @@ function Editor({
         <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
           Draw on the charts
           <select className={`${inputClass} py-1 text-xs`} value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
-            <option value="one">this source (one line{draft.phases > 1 ? ': A–C' : ''})</option>
+            <option value="one">this source (one line{draft.phases === 3 ? ': A–C' : draft.phases === 2 ? ': A, B' : ''})</option>
             <option value="three">three copies of this source (seeds 1–3): how much they differ</option>
             <option value="beside">this source next to another…</option>
           </select>
@@ -658,19 +785,25 @@ function Editor({
               <div className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-300">
                 Phases
                 <span className="py-1.5 text-sm text-gray-800 dark:text-gray-100">
-                  {draft.phases === 3 ? 'Three-phase (A, B, C, 120° apart)' : 'Single-phase'}{' '}
+                  {draft.phases === 3 ? 'Three-phase (A, B, C, 120° apart)' : draft.phases === 2 ? 'Two wires (A, B), 180° apart' : 'Single-phase'}{' '}
                   <span className="text-xs text-gray-500 dark:text-gray-400">set when the source was created</span>
                 </span>
               </div>
-              {draft.phases === 3 && !perPhaseLoad && (
-                <span title="Each phase's load wanders on its own up to ± this % around the load the three share: a real feeder's phases carry different loads. 0: the three share one load exactly">
+              {draft.phases > 1 && !perPhaseLoad && (
+                <span
+                  title={
+                    draft.phases === 2
+                      ? "Each wire's share of the shared load wanders on its own up to ± this %. 0: the two carry it exactly"
+                      : "Each phase's load wanders on its own up to ± this % around the load the three share: a real feeder's phases carry different loads. 0: the three share one load exactly"
+                  }
+                >
                   <Num label="Phase imbalance (±%)" value={draft.imbalance_pct ?? 0} step={5} onChange={(v) => setDraft({ ...draft, imbalance_pct: Math.max(0, Math.min(100, v)) })} />
                 </span>
               )}
             </div>
           </Section>
           <Section n={2} title="Waveform: harmonics">
-            {draft.phases === 3 && (
+            {draft.phases > 1 && (
               <div className="mb-2.5 flex flex-wrap items-center gap-3 text-xs">
                 <span className="text-gray-500">Shape</span>
                 <label className="flex items-center gap-1.5" title="One set of harmonics on every phase: a three-phase machine (motor, drive) draws alike on each">
@@ -680,11 +813,11 @@ function Editor({
                   <input
                     type="radio"
                     checked={perPhase}
-                    onChange={() => setDraft({ ...draft, phase_harmonics: [0, 1, 2].map(() => draft.harmonics.map((h) => ({ ...h }))) })}
+                    onChange={() => setDraft({ ...draft, phase_harmonics: Array.from({ length: draft.phases }, () => draft.harmonics.map((h) => ({ ...h }))) })}
                   />{' '}
                   per phase
                 </label>
-                {perPhase && <PhaseTabs tab={phaseTab} onTab={setPhaseTab} />}
+                {perPhase && <PhaseTabs n={draft.phases} tab={phaseTab} onTab={setPhaseTab} />}
               </div>
             )}
             {perPhase ? (
@@ -755,6 +888,73 @@ function Editor({
             )}
           </div>
           <Section n={3} title="Load (RMS)">
+            {draft.phases === 2 ? (
+              <div className="space-y-4">
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold text-gray-700 dark:text-gray-200">Shared by both wires — A gets +i, B gets −i</p>
+                  <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+                    {loadFields(
+                      draft.load,
+                      (l) => setDraft({ ...draft, load: l }),
+                      sharedImbalance,
+                      -1,
+                      undefined,
+                      false,
+                      legs ? Math.min(...legs.map((l) => actualLow(draft.rms_a, l))) : 0,
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1.5 flex flex-wrap items-center gap-3 text-xs">
+                    <b className="text-gray-700 dark:text-gray-200">Each wire&apos;s own</b>
+                    <label className="flex items-center gap-1.5" title="The shared load only: B is always A turned over">
+                      <input type="radio" checked={!legs} onChange={() => setDraft({ ...draft, leg_loads: null })} /> none
+                    </label>
+                    <label className="flex items-center gap-1.5" title="Each wire its own load on top of the shared one (lights on A, a fridge on B)">
+                      <input
+                        type="radio"
+                        checked={!!legs}
+                        onChange={() =>
+                          setDraft({
+                            ...draft,
+                            leg_loads: [
+                              { kind: 'random', slot_ms: 3000, min_pct: 20, max_pct: 60 },
+                              { kind: 'steps', period_s: 17, steps: [{ at_s: 0, pct: 40 }, { at_s: 7, pct: 5 }] },
+                            ],
+                          })
+                        }
+                      />{' '}
+                      per wire
+                    </label>
+                    {legs && <PhaseTabs n={2} tab={Math.min(phaseTab, 1)} onTab={setPhaseTab} />}
+                  </div>
+                  {legs ? (
+                    <div className="flex flex-wrap items-start gap-x-6 gap-y-3 rounded-lg border-2 p-2.5" style={{ borderColor: SERIES_COLORS[Math.min(phaseTab, 1)] }}>
+                      <p className="w-full text-xs font-semibold" style={{ color: SERIES_COLORS[Math.min(phaseTab, 1)] }}>
+                        Editing {sourcePhase(Math.min(phaseTab, 1) + 1)}&apos;s own
+                      </p>
+                      {loadFields(
+                        legs[Math.min(phaseTab, 1)],
+                        (l) => setDraft({ ...draft, leg_loads: legs.map((x, k) => (k === Math.min(phaseTab, 1) ? l : x)) }),
+                        0,
+                        Math.min(phaseTab, 1),
+                        `${sourcePhase(Math.min(phaseTab, 1) + 1)}'s own`,
+                        true,
+                      )}
+                    </div>
+                  ) : null}
+                  <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+                    <span className="font-mono">{legs ? "A = shared + A's own · B = − shared + B's own" : 'A = shared · B = − shared'}</span>
+                  </p>
+                  <p className={['mt-1 text-xs', wiresAlike ? 'text-warning-700 dark:text-warning-400' : 'text-success-600 dark:text-success-400'].join(' ')}>
+                    {wiresAlike
+                      ? 'A and B (the two wires of one cable): indistinguishable. B is only ever A turned over, so a run cannot tell which wire is which: for testing "phases unclear".'
+                      : `A and B (the two wires of one cable): distinguishable (${legs ? "each wire's own load" : sharedImbalance ? 'each wire wanders on its own' : 'each wire its own harmonics'}).`}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <>
             {draft.phases === 3 && (
               <div className="mb-2.5 flex flex-wrap items-center gap-3 text-xs">
                 <span className="text-gray-500">Load</span>
@@ -769,7 +969,7 @@ function Editor({
                   />{' '}
                   per phase
                 </label>
-                {perPhaseLoad && <PhaseTabs tab={phaseTab} onTab={setPhaseTab} />}
+                {perPhaseLoad && <PhaseTabs n={3} tab={phaseTab} onTab={setPhaseTab} />}
               </div>
             )}
             <div
@@ -781,79 +981,10 @@ function Editor({
                   Editing {sourcePhase(phaseTab + 1)}
                 </p>
               )}
-              <div className="w-72">
-                <div className="flex gap-2">
-                  {LOADS.map((l) => (
-                    <button
-                      key={l.kind}
-                      type="button"
-                      onClick={() =>
-                        putLoad(
-                          l.kind === 'random'
-                            ? { kind: 'random', slot_ms: 200, min_pct: 30, max_pct: 170 }
-                            : l.kind === 'steps'
-                              ? { kind: 'steps', period_s: 10, steps: [{ at_s: 0, pct: 100 }, { at_s: 4, pct: 5 }] }
-                              : { kind: 'constant' },
-                        )
-                      }
-                      className={[
-                        'flex-1 cursor-pointer rounded-xl border px-2 pt-1.5 pb-1 text-xs',
-                        L.kind === l.kind ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-400' : 'border-gray-300 dark:border-gray-700',
-                      ].join(' ')}
-                    >
-                      {l.label}
-                      <svg viewBox="0 0 60 20" className="mt-1 block h-5 w-full">
-                        <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points={l.icon} />
-                      </svg>
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-1.5 text-xs">
-                  <span
-                    className={['cursor-help', wanderApart || (loadInfo.apart && !stepsNeverApart) ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'].join(' ')}
-                    title={`Each drop of this source on a site's workspace is another line (#1, #2…): whether the server can tell two of them apart in a run. ${
-                      wanderApart
-                        ? `Each phase of each line wanders on its own by the phase imbalance (±${sharedImbalance}%), with the line's own seed, so two lines differ even where the load itself does not.`
-                        : stepsNeverApart
-                        ? new Set((L.steps ?? []).map((x) => x.pct)).size <= 1
-                          ? 'Its steps are all at one level: a steady load, in effect.'
-                          : 'On a period this short they switch less than 3.75 s apart, within the server’s slide.' : loadInfo.why.charAt(0).toUpperCase() + loadInfo.why.slice(1)
-                    }`}
-                  >
-                    {wanderApart
-                      ? 'Lines of this source: distinguishable'
-                      : stepsNeverApart
-                      ? 'Lines of this source: indistinguishable'
-                      : (loadInfo.says ?? (loadInfo.apart ? 'Lines of this source: distinguishable' : 'Lines of this source: indistinguishable'))}
-                  </span>
-                </p>
-              </div>
-              {L.kind === 'random' && (
-                <>
-                  <div className="flex flex-wrap items-end gap-3">
-                    <Num label="A new level every (ms)" value={L.slot_ms ?? 200} step={50} onChange={(v) => setLoad({ slot_ms: v })} />
-                    <Num label="From (%)" value={L.min_pct ?? 30} step={5} onChange={(v) => setLoad({ min_pct: v })} />
-                    <Num label="To (%)" value={L.max_pct ?? 170} step={5} onChange={(v) => setLoad({ max_pct: v })} />
-                  </div>
-                </>
-              )}
-              {L.kind === 'constant' && (
-                <div className="flex flex-wrap items-end gap-3">
-                  <Num label="Load (%)" value={L.pct || 100} step={5} onChange={(v) => setLoad({ pct: Math.max(1, Math.min(1000, v)) })} />
-                </div>
-              )}
-              {L.kind === 'steps' && <StepsEditor key={perPhaseLoad ? phaseTab : -1} load={L} onChange={setLoad} />}
-              <div className="max-w-xs self-end pb-2">
-                <p className="text-xs text-gray-600 dark:text-gray-300">
-                  <b>Actual{perPhaseLoad ? ` (${sourcePhase(phaseTab + 1)})` : ''}:</b> {actualText(draft.rms_a, L, sharedImbalance)}
-                </p>
-                {actualLow(draft.rms_a, L, sharedImbalance) < SERVER_MIN_AMPS && (
-                  <p className="mt-1 text-xs text-warning-700 dark:text-warning-400">
-                    Under {SERVER_MIN_AMPS} A (the server&apos;s min_amps) a channel carries no usable current: at its lowest this line is below it.
-                  </p>
-                )}
-              </div>
+              {loadFields(L, putLoad, sharedImbalance, perPhaseLoad ? phaseTab : -1, perPhaseLoad ? sourcePhase(phaseTab + 1) : undefined)}
             </div>
+              </>
+            )}
           </Section>
           <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -963,7 +1094,7 @@ function Gallery({ taken, onCancel, onCreated }: { taken: string[]; onCancel: ()
             >
               <div className="flex items-center gap-1.5">
                 <b className="text-sm">{e.label}</b>
-                {e.src.phases > 1 && <Badge tone="violet">3-phase</Badge>}
+                <PhasesBadge phases={e.src.phases} />
               </div>
               <Thumb src={e.src} />
               <div className="text-xs text-gray-500 dark:text-gray-400">{e.why}</div>
@@ -1087,10 +1218,10 @@ function StepsEditor({ load, onChange }: { load: SourceLoad; onChange: (p: Parti
 }
 
 /** L1–L3, in the phases' colours: which phase the per-phase settings show (one choice for all of them). */
-function PhaseTabs({ tab, onTab }: { tab: number; onTab: (k: number) => void }) {
+function PhaseTabs({ n, tab, onTab }: { n: number; tab: number; onTab: (k: number) => void }) {
   return (
     <span className="inline-flex overflow-hidden rounded-lg border border-gray-300 dark:border-gray-700">
-      {[0, 1, 2].map((k) => (
+      {Array.from({ length: n }, (_, k) => k).map((k) => (
         <button
           key={k}
           type="button"

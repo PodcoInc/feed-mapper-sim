@@ -44,7 +44,8 @@ type Terminal struct {
 	// a single-phase tap of a three-phase line: 1). 0: as wired.
 	PhasesOverride int `json:"phases_override,omitempty"`
 	// Phases is derived, never stored or taken from a request: the override,
-	// else the phases of the line its first wired slot carries, else Channels.
+	// else Channels, at most the phases of the line its first wired slot
+	// carries (two wires of a three-phase line: 2).
 	// The app sends it as the cable end's phases.
 	Phases int `json:"phases"`
 }
@@ -220,8 +221,10 @@ func (s *Store) withPhases(site Site) Site {
 				continue
 			}
 			if name, ok := srcOf[sl.Instance]; ok && s.Source != nil {
+				// Auto: the wires the cable has, at most the source's phases
+				// (two wires of a three-phase line: 2).
 				if src := s.Source(name); src != nil && src.Phases > 0 {
-					t.Phases = src.Phases
+					t.Phases = min(t.Channels, src.Phases)
 				}
 			}
 			break

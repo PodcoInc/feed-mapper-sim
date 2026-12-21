@@ -61,7 +61,13 @@ const COLORS = ['#465fff', '#f79009', '#12b76a', '#ee46bc', '#06aed4', '#a48afb'
 
 const termH = (t: Terminal) => TH + DV + 8 + t.channels * (SH + SG) + groupsTo(t, t.slots.length - 1);
 const slotY = (t: Terminal, k: number) => t.y + TH + DV + 6 + k * (SH + SG) + groupsTo(t, k) + SH / 2;
-const instH = (phases: number) => IH + (phases > 1 ? 3 * CH + 4 : 0);
+const instH = (phases: number) => IH + (phases > 1 ? phases * CH + 4 : 0);
+/** A source's conductors: 1, 2 (A, B of a two-wire one) or 3 (A–C). */
+const conductors = (phases: number) => Array.from({ length: phases }, (_, k) => k + 1);
+/** A source's phases, short, before its load word: "3φ · ", "2 wires · ", nothing on a single-phase one. */
+const phasesTag = (phases: number) => (phases === 3 ? '3φ · ' : phases === 2 ? '2 wires · ' : '');
+/** A source's phases in a title: "three-phase, ", "two wires, ". */
+const phasesTitle = (phases: number) => (phases === 3 ? 'three-phase, ' : phases === 2 ? 'two wires, ' : '');
 /** How far down an instance a plug is: a three-phase one's phase row, or the header. */
 const plugDY = (phases: number, conductor: number | null) => (conductor && phases > 1 ? IH + (conductor - 1) * CH + CH / 2 : IH / 2);
 /** Where a wire meets an instance: its left side (towards the heads) or right (towards the tails). */
@@ -1062,9 +1068,9 @@ function KindIcon({ source }: { source: ListedSource }) {
   const glyph = k === 'random' ? '∿' : k === 'constant' ? '—' : k === 'steps' ? '⎍' : '≋';
   const name = k === 'random' ? 'varying' : k === 'constant' ? 'steady' : k === 'steps' ? 'steps' : 'per-phase';
   return (
-    <span className="shrink-0 font-mono text-[11px] text-gray-500 dark:text-gray-400" title={`${source.phases === 3 ? 'three-phase, ' : ''}${name} load`}>
+    <span className="shrink-0 font-mono text-[11px] text-gray-500 dark:text-gray-400" title={`${phasesTitle(source.phases)}${name} load`}>
       {glyph}
-      {source.phases === 3 ? '3φ' : ''}
+      {source.phases === 3 ? '3φ' : source.phases === 2 ? '2w' : ''}
     </span>
   );
 }
@@ -1293,7 +1299,7 @@ function AddCables({
             <select className={inputClass} value={source} onChange={(e) => setSource(e.target.value)}>
               {sources.map((x) => (
                 <option key={x.name} value={x.name}>
-                  {x.name} · {x.phases === 3 ? '3φ · ' : ''}
+                  {x.name} · {phasesTag(x.phases)}
                   {loadWord(x)}
                 </option>
               ))}
@@ -1321,7 +1327,7 @@ function AddCables({
         {ok && (
           <p className="text-xs text-gray-600 dark:text-gray-300">
             {n} cable{n === 1 ? '' : 's'} of {source}
-            {src?.phases === 3 ? ' (three-phase: 3 slots each)' : ''}: heads from {first(hp.trim())}
+            {src?.phases === 3 ? ' (three-phase: 3 slots each)' : src?.phases === 2 ? ' (two wires: 2 slots each)' : ''}: heads from {first(hp.trim())}
             {tails ? `, tails from ${first(tp.trim())}` : ''}, lines {source} #… numbered on.
           </p>
         )}
@@ -1411,12 +1417,12 @@ function Palette({ sources, onStart }: { sources: ListedSource[]; onStart: (d: D
               key={s.name}
               className="cursor-grab touch-none rounded-lg border border-gray-300 bg-white px-2 py-1.5 select-none hover:border-brand-500 dark:border-gray-700 dark:bg-gray-900"
               onPointerDown={(e) => start(e, 'source', s.name)}
-              title={`${s.name}: ${s.phases === 3 ? 'three-phase, ' : ''}${loadWords(s)} load, ${s.rms_a} A at 100%`}
+              title={`${s.name}: ${phasesTitle(s.phases)}${loadWords(s)} load, ${s.rms_a} A at 100%`}
             >
               <div className="flex items-baseline gap-1.5 text-xs">
                 <b className="max-w-[75%] shrink-0 truncate text-sm">{s.name}</b>
                 <span className="ml-auto min-w-0 truncate text-[11px] text-gray-500 dark:text-gray-400">
-                  {s.phases === 3 ? '3φ · ' : ''}
+                  {phasesTag(s.phases)}
                   {loadWord(s)}
                 </span>
               </div>
@@ -1694,14 +1700,14 @@ function InstanceNode({
           key={String(left)}
           className="absolute flex h-5 w-5 cursor-crosshair items-center justify-center rounded-full text-sm text-white shadow"
           style={{ [left ? 'left' : 'right']: -10, top: IH / 2 - 12, background: i.color }}
-          title={`Drag onto a ${left ? 'head' : 'tail'}${n > 1 ? ' cable end: L1–L3 at once' : ' slot'}`}
+          title={`Drag onto a ${left ? 'head' : 'tail'}${n > 1 ? ` cable end: ${n === 2 ? 'L1 and L2' : 'L1–L3'} at once` : ' slot'}`}
           onPointerDown={(e) => onPlug(e, null, left)}
         >
           ⊕
         </span>
       ))}
       {n > 1 &&
-        [1, 2, 3].map((c) => (
+        conductors(n).map((c) => (
           <div key={c} className="relative mx-3 flex items-center gap-2 border-t border-gray-200 dark:border-gray-800" style={{ height: CH }}>
             <span className="w-5 font-mono text-[11px] text-gray-500 dark:text-gray-400">{sourcePhase(c)}</span>
             <span className="h-4 min-w-0 flex-1">{rms?.[c - 1] && <MiniCurve rms={[rms[c - 1].slice(-MINI_POINTS)]} color={i.color} wide />}</span>
@@ -1719,6 +1725,43 @@ function InstanceNode({
           </div>
         ))}
     </div>
+  );
+}
+
+const cts = (n: number) => `${n} CT${n === 1 ? '' : 's'}`;
+
+/**
+ * What the app will ask for at a cable end: its phases (Auto: its channels, at most the phases of
+ * the line it is wired to) and how many CTs. Phases and channels that differ (set by hand, most
+ * likely by mistake) say what happens then; nothing is blocked, a wrong install can be meant.
+ */
+function PhasesNote({ t, sourcePhases }: { t: Terminal; sourcePhases: number | null }) {
+  const p = t.phases ?? t.channels;
+  const c = t.channels;
+  if (p > c) {
+    const extra = p - c;
+    return (
+      <p className="rounded-lg bg-warning-50 px-2.5 py-1.5 text-xs text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+        ⚠ Phases {p} but only {c} wire{c === 1 ? '' : 's'}: the app will ask for {extra === 1 ? 'a CT' : `${extra} CTs`} the cable does not have, and{' '}
+        {extra === 1 ? 'that CT' : 'those CTs'} will read no current.
+      </p>
+    );
+  }
+  if (p < c) {
+    const left = c - p;
+    return (
+      <p className="rounded-lg bg-warning-50 px-2.5 py-1.5 text-xs text-warning-700 dark:bg-warning-500/10 dark:text-warning-400">
+        ⚠ Phases {p} but {c} wires: the app will ask for {cts(p)} only, so {left === 1 ? 'one wire is' : `${left} wires are`} never measured.
+      </p>
+    );
+  }
+  const auto = !t.phases_override;
+  const part = auto && sourcePhases != null && sourcePhases > p ? `: ${p === 1 ? '1 wire' : `${p} wires`} of a ${sourcePhases === 3 ? '3-phase' : 'two-wire'} line` : '';
+  return (
+    <p className="text-xs text-gray-600 dark:text-gray-300">
+      Phases: {p}
+      {auto ? ` (auto${part})` : ''} · the app asks for {cts(p)}
+    </p>
   );
 }
 
@@ -1748,8 +1791,11 @@ function TerminalEditor({
   const [id, setId] = useState(t.id);
   const [name, setName] = useState(t.name);
   const idTaken = id !== t.id && taken.includes(id);
+  // The phases of the line its first wired slot carries: what Auto goes by.
+  const wiredTo = instances.find((i) => i.id === t.slots.find((x) => x.instance)?.instance);
+  const wiredPhases = wiredTo ? phases(wiredTo) : null;
   const options = instances.flatMap((i) =>
-    phases(i) > 1 ? [1, 2, 3].map((c) => ({ value: `${i.id}|${c}`, label: `${label(i)} ${sourcePhase(c)}` })) : [{ value: `${i.id}|1`, label: label(i) }],
+    phases(i) > 1 ? conductors(phases(i)).map((c) => ({ value: `${i.id}|${c}`, label: `${label(i)} ${sourcePhase(c)}` })) : [{ value: `${i.id}|1`, label: label(i) }],
   );
   return (
     <div className="space-y-3 text-sm">
@@ -1808,6 +1854,7 @@ function TerminalEditor({
           ))}
         </span>
       </div>
+      <PhasesNote t={t} sourcePhases={wiredPhases} />
       <div className="space-y-2">
         {t.slots.map((s, k) => (
           <div key={k} className={['rounded-lg border border-gray-200 p-2 dark:border-gray-800', slot === k ? 'border-brand-500' : ''].join(' ')}>
@@ -1949,7 +1996,7 @@ function InstanceEditor({
       </div>
       <div className="text-xs text-gray-500">
         Instance of <b>{i.source}</b>
-        {source ? ` · ${source.phases === 3 ? 'three-phase · ' : ''}${source.load.kind} load · ${source.rms_a} A` : ' · the source is gone'}
+        {source ? ` · ${phasesTitle(source.phases).replace(', ', ' · ')}${source.load.kind} load · ${source.rms_a} A` : ' · the source is gone'}
       </div>
       <div className="flex items-center gap-2 text-xs">
         <Toggle on={i.on} label={i.on ? 'Switch the line off' : 'Switch the line on'} onChange={(on) => onChange({ on })} />

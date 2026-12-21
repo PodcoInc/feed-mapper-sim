@@ -89,14 +89,16 @@ export interface SourceLoad {
 /** A signal source: a template of a line's current (sources.Source). Lines are its instances on sites. */
 export interface SignalSource {
   name: string;
-  /** 3: conductors L1–L3 at phase_deg, +120°, +240°. */
-  phases: 1 | 3;
-  /** Three-phase: each phase's load wanders on its own up to ± this % around the shared load; 0: one load exactly. */
+  /** 2: two wires A, B 180° apart (load shared: A +i, B −i; leg_loads on top); 3: conductors A–C at phase_deg, +120°, +240°. */
+  phases: 1 | 2 | 3;
+  /** Two wires or three-phase: each phase's load wanders on its own up to ± this % around the shared load; 0: one load exactly. */
   imbalance_pct?: number;
-  /** Three-phase: each phase's own harmonics (L1, L2, L3); null: harmonics on every phase. */
+  /** Two wires or three-phase: each phase's own harmonics (A, B[, C]); null: harmonics on every phase. */
   phase_harmonics?: Harmonic[][] | null;
-  /** Three-phase: each phase's own load (L1, L2, L3); null: load on every phase, with imbalance_pct. */
+  /** Three-phase: each phase's own load (A, B, C), in place of load; null: load on every phase, with imbalance_pct. */
   phase_loads?: SourceLoad[] | null;
+  /** Two wires: each wire's own load (A, B), added to the shared load; null: the shared load only. */
+  leg_loads?: SourceLoad[] | null;
   freq_hz: number;
   rms_a: number;
   phase_deg: number;

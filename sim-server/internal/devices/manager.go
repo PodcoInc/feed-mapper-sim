@@ -577,7 +577,7 @@ func (m *Manager) SetWiring(mac, site, terminal string, slots []int, clear bool)
 		n++
 	}
 	if n != t.Phases {
-		return View{}, fmt.Errorf("slots: %d port(s) used, but %s is %d-phase", n, terminal, t.Phases)
+		return View{}, fmt.Errorf("slots: %d port(s) used, but %s %s", n, terminal, phasesIs(t.Phases))
 	}
 	d.SetWiring(&w)
 	m.save()
@@ -701,4 +701,13 @@ func (m *Manager) AppCall(method, path string, body []byte) {
 			}
 		}
 	}
+}
+
+// phasesIs is a cable end's phases after its name, as the app says them: "is 1-phase", "has 2
+// wires", "is 3-phase".
+func phasesIs(n int) string {
+	if n == 2 {
+		return "has 2 wires"
+	}
+	return fmt.Sprintf("is %d-phase", n)
 }

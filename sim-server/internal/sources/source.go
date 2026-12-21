@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -50,26 +51,38 @@ type Load struct {
 // devices that read it, not here.
 type Source struct {
 	Name string `json:"name"`
-	// Phases: 1, or 3 for a three-phase line: conductors A–C at PhaseDeg,
-	// +120° and +240°, with one load.
+	// Phases: 1; 2 for a split-phase line: conductors A and B 180° apart
+	// (B at PhaseDeg + 180°), Load shared by both (A +i, B −i) and each its
+	// own LegLoads on top; or 3 for a three-phase line: conductors A–C at
+	// PhaseDeg, +120° and +240°, with one load.
 	Phases    int        `json:"phases"`
 	FreqHz    float64    `json:"freq_hz"`
 	RmsA      float64    `json:"rms_a"`
 	PhaseDeg  float64    `json:"phase_deg"`
 	Harmonics []Harmonic `json:"harmonics"`
 	Load      Load       `json:"load"`
-	// ImbalancePct: on a three-phase source, each phase's load wanders on its
-	// own up to ± this % around the load they share (a real feeder's phases
-	// carry different loads); 0: the phases share one load exactly.
+	// ImbalancePct: on a two-wire or three-phase source, each phase's load
+	// wanders on its own up to ± this % around the load they share (a real
+	// feeder's phases carry different loads); 0: the phases share one load
+	// exactly.
 	ImbalancePct float64 `json:"imbalance_pct,omitempty"`
-	// PhaseHarmonics: on a three-phase source, each phase's own harmonics
-	// (A, B, C), for a feeder whose phases carry different single-phase
-	// loads; nil: Harmonics on every phase.
+	// PhaseHarmonics: on a two-wire or three-phase source, each phase's own
+	// harmonics (A, B[, C]), for a feeder whose phases carry different
+	// single-phase loads; nil: Harmonics on every phase.
 	PhaseHarmonics [][]Harmonic `json:"phase_harmonics,omitempty"`
 	// PhaseLoads: on a three-phase source, each phase's own load (A, B,
 	// C), each with its own levels and moments; nil: Load on every phase,
 	// with ImbalancePct. With them, ImbalancePct does nothing.
 	PhaseLoads []Load `json:"phase_loads,omitempty"`
+	// LegLoads: on a two-wire source, each wire's own load (A, B), added to
+	// the shared Load, in step with its own wire; nil: the shared load only.
+	LegLoads []Load `json:"leg_loads,omitempty"`
+
+	// Set on a line of a two-wire source only (Line), kept when the line is
+	// recorded: Negated on B, the negative of A's waveform; LegLoad the
+	// wire's own load (from LegLoads), added to Load.
+	Negated bool  `json:"negated,omitempty"`
+	LegLoad *Load `json:"leg_load,omitempty"`
 
 	// conductor: which phase this is (1–3), once made a line (Line).
 	conductor int
@@ -99,6 +112,9 @@ func (s *Source) Defaults() {
 	s.Load.defaults()
 	for i := range s.PhaseLoads {
 		s.PhaseLoads[i].defaults()
+	}
+	for i := range s.LegLoads {
+		s.LegLoads[i].defaults()
 	}
 }
 
@@ -133,8 +149,8 @@ func (s *Source) Validate() error {
 	if !nameRe.MatchString(s.Name) {
 		problems = append(problems, "name: 1–64 letters, digits, '.', '_' or '-', starting with a letter or digit")
 	}
-	if s.Phases != 1 && s.Phases != 3 {
-		problems = append(problems, "phases: 1 or 3")
+	if s.Phases < 1 || s.Phases > 3 {
+		problems = append(problems, "phases: 1, 2 or 3")
 	}
 	if s.ImbalancePct < 0 || s.ImbalancePct > 100 {
 		problems = append(problems, "imbalance_pct: 0–100")
@@ -158,9 +174,9 @@ func (s *Source) Validate() error {
 	}
 	if s.PhaseHarmonics != nil {
 		switch {
-		case s.Phases != 3 || len(s.PhaseHarmonics) != 3:
-			problems = append(problems, "phase_harmonics: three lists (A, B, C), on a three-phase source only")
-		case bad(s.PhaseHarmonics[0]) || bad(s.PhaseHarmonics[1]) || bad(s.PhaseHarmonics[2]):
+		case s.Phases < 2 || len(s.PhaseHarmonics) != s.Phases:
+			problems = append(problems, "phase_harmonics: one list per phase (A, B on a two-wire source; A, B, C on a three-phase one)")
+		case slices.ContainsFunc(s.PhaseHarmonics, bad):
 			problems = append(problems, "phase_harmonics: order 2–25, pct 0–100")
 		}
 	}
@@ -171,6 +187,18 @@ func (s *Source) Validate() error {
 		} else {
 			for i := range s.PhaseLoads {
 				problems = append(problems, s.PhaseLoads[i].problems(fmt.Sprintf("phase_loads[%d]", i))...)
+			}
+		}
+	}
+	if s.Negated || s.LegLoad != nil {
+		problems = append(problems, "negated, leg_load: a line's, not a source's")
+	}
+	if s.LegLoads != nil {
+		if s.Phases != 2 || len(s.LegLoads) != 2 {
+			problems = append(problems, "leg_loads: two loads (A, B), on a two-wire source only")
+		} else {
+			for i := range s.LegLoads {
+				problems = append(problems, s.LegLoads[i].problems(fmt.Sprintf("leg_loads[%d]", i))...)
 			}
 		}
 	}
@@ -252,7 +280,21 @@ func (s *Source) LoadPct(tUs float64) float64 {
 	if s.ImbalancePct > 0 && s.conductor > 0 && !s.ownLoad {
 		p *= 1 + s.ImbalancePct/100*s.phaseWander(tUs)
 	}
+	if s.LegLoad != nil {
+		p += s.legLine().sharedLoadPct(tUs)
+	}
 	return p
+}
+
+// legLine is a two-wire line's own load as a line of its own: its levels and
+// moments keyed by the instance and the wire (A, or B: Negated, which a
+// recorded line keeps).
+func (s *Source) legLine() *Source {
+	wire := 1
+	if s.Negated {
+		wire = 2
+	}
+	return &Source{Name: s.Name, Load: *s.LegLoad, conductor: wire, ownLoad: true}
 }
 
 // phaseWander is this phase's own part of the load, in [-1, 1]: a new level
@@ -361,19 +403,35 @@ func (s *Source) Amps(tUs float64) float64 {
 	for _, h := range s.Harmonics {
 		v += h.Pct / 100 * math.Sin(float64(h.Order)*(w+ph)+h.PhaseDeg*math.Pi/180)
 	}
+	if s.Negated {
+		v = -v
+	}
 	return s.RmsA * s.LoadPct(tUs) * s.norm() * v
 }
 
 // Line is the current on conductor (1–3) of an instance with seed: this
 // source's parameters, the instance's seed for a random load, and the
-// conductor's phase on a three-phase source. Nil past the source's phases.
+// conductor's phase on a three-phase source. On a two-wire source, B is the
+// negative of A (180° apart: the shared load leaves on A and comes back on
+// B), and each wire adds its own load (LegLoads) in step with itself. Nil
+// past the source's phases.
 func (s *Source) Line(seed int64, conductor int) *Source {
 	if conductor < 1 || conductor > s.Phases {
 		return nil
 	}
 	c := copyOf(s)
 	c.Load.Seed = seed
-	c.PhaseDeg += 120 * float64(conductor-1)
+	if s.Phases == 3 {
+		c.PhaseDeg += 120 * float64(conductor-1)
+	}
+	c.Negated = s.Phases == 2 && conductor == 2
+	c.LegLoad = nil
+	if s.Phases == 2 && len(s.LegLoads) == 2 {
+		l := s.LegLoads[conductor-1]
+		l.Steps = append([]Step(nil), l.Steps...)
+		l.Seed = seed
+		c.LegLoad = &l
+	}
 	c.Phases = 1
 	if s.Phases > 1 {
 		c.conductor = conductor
@@ -390,6 +448,7 @@ func (s *Source) Line(seed int64, conductor int) *Source {
 	}
 	c.PhaseHarmonics = nil
 	c.PhaseLoads = nil
+	c.LegLoads = nil
 	return c
 }
 
@@ -416,20 +475,40 @@ func Same(a, b *Source) bool {
 			z.Load.Seed = 0
 		}
 	}
-	return fmt.Sprint(x) == fmt.Sprint(y)
+	// The wire's own load by value (a pointer prints as an address), with
+	// only what its seed does, as above.
+	leg := func(z *Source) string {
+		if z.LegLoad == nil {
+			return ""
+		}
+		l := *z.LegLoad
+		switch l.Kind {
+		case "random":
+		case "steps":
+			l.Seed = int64(z.legLine().StepShift())
+		default:
+			l.Seed = 0
+		}
+		z.LegLoad = nil
+		return fmt.Sprint(l)
+	}
+	lx, ly := leg(&x), leg(&y)
+	return lx == ly && fmt.Sprint(x) == fmt.Sprint(y)
 }
 
-// PhasesAlike: two phases (lines from Line) of one three-phase source that
-// share one load exactly: the same current but for its phase, 120° apart, so
-// a run cannot tell which phase is which. Phases with an imbalance, or with
-// loads or harmonics of their own, are not.
+// PhasesAlike: two phases (lines from Line) of one source that share one
+// load exactly: the same current but for its phase (120° apart on a
+// three-phase line, 180° on a two-wire one), so a run cannot tell which phase
+// is which. Phases with an imbalance, or with loads or harmonics of their
+// own, are not.
 func PhasesAlike(a, b *Source) bool {
-	if a.ImbalancePct != 0 || b.ImbalancePct != 0 || a.ownLoad || b.ownLoad {
+	if a.ImbalancePct != 0 || b.ImbalancePct != 0 || a.ownLoad || b.ownLoad || a.LegLoad != nil || b.LegLoad != nil {
 		return false
 	}
 	x, y := *a, *b
 	x.PhaseDeg, y.PhaseDeg = 0, 0
 	x.conductor, y.conductor = 0, 0
+	x.Negated, y.Negated = false, false
 	return Same(&x, &y)
 }
 
