@@ -19,7 +19,7 @@ import { useConfirm } from '../../components/ui/Confirm';
 import { WatchTag } from '../../app/WatchTag';
 import { useSim } from '../../context/SimContext';
 import { SideBadge } from '../../components/ui/rules';
-import { draftView, isPhases, noDeviceTip, phasesWord, phaseSlots, sameDraft, tapPort, wireName, type InstallDraft, type Phases } from '../../app/explain';
+import { draftView, isPhases, noDeviceTip, phasesIs, phasesWord, phaseSlots, sameDraft, tapPort, wireName, type InstallDraft, type Phases } from '../../app/explain';
 import { PhaseChip, phasesShort } from '../../app/PhaseChip';
 import { deviceMatches } from '../../app/deviceSearch';
 import { NoDeviceIcon } from '../../app/NoDeviceIcon';
@@ -1047,7 +1047,7 @@ function CurrentCheck({
   );
 }
 
-/** When neither the site nor the server knows a cable end's phases: the user picks (1, split, 3). */
+/** When neither the site nor the server knows a cable end's phases: the user picks (1, 2 or 3). */
 function PhasePicker({ name, onPick }: { name: string; onPick: (n: Phases) => void }) {
   return (
     <div className="mt-2 rounded-xl border border-gray-200 px-3 py-2 dark:border-gray-700">
@@ -1226,7 +1226,7 @@ function CtBinding({
                   disabled={busy || full || (on && last)}
                   title={
                     full
-                      ? `${term.name || term.id} is ${phasesWord(n)!.toLowerCase()}: take a CT off first`
+                      ? `${term.name || term.id} ${phasesIs(n)}: take a CT off first`
                       : on && last
                         ? 'At least one CT'
                         : on

@@ -1,4 +1,4 @@
-import { phasesWord } from './explain';
+import { phasesIs } from './explain';
 
 /**
  * What the app says for a refused call: one plain sentence with what to do next, by the server's
@@ -50,8 +50,8 @@ function notFound(message: string): string {
 export function problemSentence(problems: { code: string; [k: string]: unknown }[] | undefined): string | null {
   for (const p of problems ?? []) {
     if (p.code === 'cable_end_phases_mismatch' && typeof p.cable_end === 'string' && typeof p.channels === 'number') {
-      const w = phasesWord(typeof p.phases === 'number' ? p.phases : null);
-      return `Not saved: ${p.cable_end} is ${w ? w.toLowerCase() : 'more phases'} but has ${p.channels} CT${p.channels === 1 ? '' : 's'}. Clamp a CT on every phase, then save again.`;
+      const is = phasesIs(typeof p.phases === 'number' ? p.phases : null);
+      return `Not saved: ${p.cable_end} ${is ?? 'has more phases'} but has ${p.channels} CT${p.channels === 1 ? '' : 's'}. Clamp a CT on every phase, then save again.`;
     }
     if (BY_CODE[p.code]) return BY_CODE[p.code];
   }

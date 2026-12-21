@@ -289,7 +289,7 @@ export function hasSameCount(
 export function noSameCount(other: 'head' | 'tail', phases?: number): Explained {
   const w = phasesWord(phases);
   return {
-    title: `No ${other} with the same number of phases${w ? ` (this one is ${w.toLowerCase()})` : ''}`,
+    title: `No ${other} with the same number of phases${w ? ` (this one ${phasesIs(phases)})` : ''}`,
     why: `A run compares only ends with the same number of phases, so none was compared.`,
     next: `Check that its ${other} is installed with a CT on each phase, ${RUN_AGAIN}`,
   };
@@ -513,13 +513,18 @@ export function sizeMismatchOf(v: unknown): SizeMismatch | null {
   return { heads, more: Math.max(0, Math.round(num(d.more) ?? 0)), ratioMax: num(d.ratio_max) ?? 1.5, softAbove: num(d.soft_above) ?? 4 };
 }
 
-/** Every cable end has 1, 2 (North American split-phase) or 3 phases, a CT on each; unknown shows nothing. */
+/** Every cable end has 1, 2 (two wires: split-phase, or two phases of a three-phase line) or 3 phases, a CT on each; unknown shows nothing. */
 export type Phases = 1 | 2 | 3;
 
 export const isPhases = (n: unknown): n is Phases => n === 1 || n === 2 || n === 3;
 
 export function phasesWord(n: number | null | undefined): string | null {
-  return n === 1 ? '1-phase' : n === 2 ? 'Split-phase' : n === 3 ? '3-phase' : null;
+  return n === 1 ? '1-phase' : n === 2 ? '2-wire' : n === 3 ? '3-phase' : null;
+}
+/** A cable end's phases after its name: "is 1-phase", "has 2 wires", "is 3-phase" (null: not known). */
+export function phasesIs(phases: number | null | undefined): string | null {
+  const w = phasesWord(phases);
+  return w ? (phases === 2 ? 'has 2 wires' : `is ${w.toLowerCase()}`) : null;
 }
 
 export function phaseSlots(n: Phases): string[] {
@@ -531,7 +536,7 @@ export function phaseSlots(n: Phases): string[] {
 export function clampedWords(name: string, phases: Phases, clamped: number): string | null {
   if (clamped >= phases) return null;
   const left = phaseSlots(phases).slice(clamped);
-  return `${name} is ${phasesWord(phases)!.toLowerCase()}: you clamped ${clamped} of ${phases}. Clamp a CT on ${list(left)}.`;
+  return `${name} ${phasesIs(phases)}: you clamped ${clamped} of ${phases}. Clamp a CT on ${list(left)}.`;
 }
 
 /** The one cable end a device clamps, as the install edits it: its device ports (channels) with a CT, in order L1…. */
@@ -560,7 +565,7 @@ export function draftView(d: InstallDraft): DraftView {
   if (!d.ct) return no('Choose the CT model first.');
   const left = clampedWords(d.name, d.phases, d.ports.length);
   if (left) return no(left);
-  if (d.ports.length > d.phases) return no(`${d.name} is ${phasesWord(d.phases)!.toLowerCase()}: take the extra CT off.`);
+  if (d.ports.length > d.phases) return no(`${d.name} ${phasesIs(d.phases)}: take the extra CT off.`);
   return { canSave: true, words: null, slots };
 }
 

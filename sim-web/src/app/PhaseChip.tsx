@@ -13,5 +13,5 @@ export function PhaseChip({ phases, className = '' }: { phases: number | null | 
 
 /** The phases in short for every app chip and label; sentences keep the whole word (phasesWord). */
 export function phasesShort(phases: number | null | undefined): string | null {
-  return phases === 1 ? '1P' : phases === 2 ? 'Split' : phases === 3 ? '3P' : null;
+  return phases === 1 ? '1P' : phases === 2 ? '2P' : phases === 3 ? '3P' : null;
 }

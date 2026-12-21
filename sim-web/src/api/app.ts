@@ -55,7 +55,7 @@ export interface CableEnd {
   name: string;
   /** Each channel's CT and the phase it reads (L1…, the server's). */
   channels: { channel: number; ct: string; phase?: number }[];
-  /** 1, 2 (split-phase) or 3; null: not known (an old end never bound nor run). */
+  /** 1, 2 (two wires: split-phase, or two phases of a three-phase line) or 3; null: not known (an old end never bound nor run). */
   phases?: number | null;
 }
 
@@ -163,7 +163,7 @@ export interface EndInfo {
   external_id: string;
   name: string;
   user?: UserRef;
-  /** 1, 2 (split-phase) or 3; in a run, as the run recorded it; null: not known. */
+  /** 1, 2 (two wires: split-phase, or two phases of a three-phase line) or 3; in a run, as the run recorded it; null: not known. */
   phases?: number | null;
   /** False: no device on it now (device_id is the last one); its result stays. */
   installed?: boolean;
