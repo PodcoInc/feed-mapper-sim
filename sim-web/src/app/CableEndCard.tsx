@@ -7,6 +7,7 @@ import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
 import { chColor } from './channels';
 import { type Status, STATUS, StatusChip } from './StatusChip';
+import { NewRunChip } from './StatusSummary';
 import { WatchTag } from './WatchTag';
 import { GoneChip, LineBadge, lineDash, strokeOf, type LineKey } from './lineStates';
 import { noteClass, readingOf } from './reading';
@@ -34,6 +35,7 @@ export function CableEndCard({
   faded = false,
   gone = null,
   later = null,
+  newRun = null,
   statusDetail,
   note,
   noReading,
@@ -55,6 +57,8 @@ export function CableEndCard({
   gone?: LineKey | null;
   /** Its result was replaced but its run's suggestion still stands: a grey tag ("⇄ Replaced later") beside the status. */
   later?: LineKey | null;
+  /** A run's answer that cannot be confirmed now: the Needs a new run chip, with this detail, in place of the status. */
+  newRun?: string | null;
   /** After the status, why: "Cannot tell · no current". */
   statusDetail?: string;
   /** The device's warnings: a ⚠ with them on hover. */
@@ -151,6 +155,8 @@ export function CableEndCard({
         <span className="ml-auto" />
         {gone ? (
           <GoneChip k={gone} className="shrink-0 !px-1.5 !py-0 text-[10px]" />
+        ) : newRun ? (
+          <NewRunChip detail={newRun} className="min-w-0 !rounded-xl !px-1.5 !py-0 !text-[10px]" />
         ) : (
           status && <StatusChip status={status} detail={statusDetail} className={`!px-1.5 !py-0 text-[10px] ${statusDetail ? 'min-w-0 !whitespace-normal' : 'shrink-0'}`} />
         )}

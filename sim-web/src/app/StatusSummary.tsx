@@ -56,6 +56,17 @@ function OtherChip({ k, detail, className = '' }: { k: 'gone' | 'not_installed';
   );
 }
 
+/** A row that needs a new run, as a chip (the summary's look): "↻ Needs a new run · found A17-H". */
+export function NewRunChip({ detail, className = '' }: { detail: ReactNode; className?: string }) {
+  // One run of text (not flex columns), so a narrow card wraps it as words.
+  return (
+    <span className={`inline-block rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-gray-600 ring-[1.5px] ring-gray-400 ring-inset dark:bg-gray-900 dark:text-gray-300 dark:ring-gray-500 ${className}`}>
+      <b className="font-bold">↻</b> {SUMMARY_LABEL.gone}
+      <span className="font-normal"> · {detail}</span>
+    </span>
+  );
+}
+
 export function SummaryChip({ k, n, className = '' }: { k: SummaryKey; n: number; className?: string }) {
   const detail = <b className={n ? 'font-bold' : 'font-normal'}>{n}</b>;
   return k === 'gone' || k === 'not_installed' ? <OtherChip k={k} detail={detail} className={className} /> : <StatusChip status={k} detail={detail} className={className} />;

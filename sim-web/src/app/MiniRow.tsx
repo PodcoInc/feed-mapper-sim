@@ -5,7 +5,8 @@ import { GoneChip, goneKey, type LineKey } from './lineStates';
 import { boxHeight, EndBox, nameChipFits, Wires, WireBox, wireBoxHeight, wireRowY, type WireLabel, type WireLine, type WireRow } from './Wires';
 import { noneFitsClosely, shortReason, sizeMismatchOf, sizeWords } from './explain';
 import type { ChannelPair } from '../api/app';
-import { reasonDetail, STATUS, StatusChip, statusOfEnd, statusOfOutcome, type Status } from './StatusChip';
+import { NewRunChip } from './StatusSummary';
+import { blockedDetail, reasonDetail, STATUS, StatusChip, statusOfEnd, statusOfOutcome, type Status } from './StatusChip';
 
 /** Each side's box, % of the drawing's width (40: room on a phone for a name and its "3P" on one row). */
 const BOX_PCT = 40;
@@ -72,6 +73,8 @@ export function MiniRow({
           ? 'conflict'
           : statusOfOutcome(end.outcome, end.reason)
         : statusOfEnd(row.status, row.how, row.reason));
+  // What stands, a run's answer that cannot be confirmed now: the Needs a new run chip, not To confirm.
+  const newRun = !given && !rec && !(end && !settledHere) ? blockedDetail(row) : null;
   const reading = end?.reason && NO_READING[end.reason] ? NO_READING[end.reason] : !end && row.reason && NO_READING[row.reason] ? NO_READING[row.reason] : null;
 
   const head = end && !settledHere ? (end.outcome === 'matched' ? end.matched_end : null) : row.matched_end;
@@ -143,7 +146,9 @@ export function MiniRow({
       {(!(rec && status === 'matched') || gone || note || why || runAt || actions) && (
       <div className="mt-1 flex min-h-8 flex-wrap items-center gap-1.5">
         {/* A run's record: a head found needs no chip (its group says it, its ✓ is on the line). */}
-        {!(rec && status === 'matched') && <StatusChip status={status} detail={detail} className={`!px-2 !py-0 text-[11px] ${detail ? 'min-w-0 !whitespace-normal' : ''}`} />}
+        {newRun ? (
+          <NewRunChip detail={newRun} className="min-w-0 !rounded-xl !px-2 !py-0 !text-[11px]" />
+        ) : !(rec && status === 'matched') && <StatusChip status={status} detail={detail} className={`!px-2 !py-0 text-[11px] ${detail ? 'min-w-0 !whitespace-normal' : ''}`} />}
         {gone && <GoneChip k={gone} className="!px-2 !py-0 text-[11px]" />}
         {note && (
           <span className="text-[12px]" onClick={(ev) => ev.stopPropagation()}>

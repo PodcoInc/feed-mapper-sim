@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { CableEnd, DeviceView, EndWithoutDevice, Issue, ResultRow } from '../../api/app';
 import { ApiError, errorText, sim } from '../../api/client';
 import type { Site } from '../../api/types';
-import { appBase, replacedLive, runStateLabel, settleRows, who } from '../../app/results';
+import { appBase, clearedLive, replacedLive, runStateLabel, settleRows, who } from '../../app/results';
 import StartSheet, { ordinal } from './StartSheet';
 import { InstallOverlay } from './InstallPage';
 import { BottomBar } from '../../app/BottomBar';
@@ -14,7 +14,7 @@ import type { Blocked, Conn } from '../../app/useDomain';
 import { useTokenRenewed } from '../../app/UserBar';
 import { SiteHeader } from '../../app/SiteHeader';
 import { Badge, Button, ErrorBanner } from '../../components/ui';
-import { statusOfEnd, type Status } from '../../app/StatusChip';
+import { blockedDetail, statusOfEnd, type Status } from '../../app/StatusChip';
 import { readingReason, sizeMismatchOf, sizeWords, wirePairs, wireRows } from '../../app/explain';
 import { LivePill } from '../../app/LivePill';
 import { StatusSummary, type SummaryKey } from '../../app/StatusSummary';
@@ -474,8 +474,10 @@ type Draw =
 interface Look {
   status: Status | null;
   gone: LineKey | null;
-  /** Replaced, but drawn by its status (its suggestion still stands): the "Replaced later" tag beside the chip. */
+  /** Replaced or cleared, but drawn by its status (a run's answer stands): the grey tag beside the chip. */
   later?: LineKey | null;
+  /** A run's answer that cannot be confirmed now: the Needs a new run chip's detail, in place of the status chip. */
+  newRun?: string | null;
   /** After the status, why: "no current", "recording missing", "2 heads look the same". */
   detail?: string;
   draw: Draw | null;
@@ -499,6 +501,8 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
   if (gone) return { status: null, gone, draw: null, grey: false };
   // Replaced, its suggestion still standing: as its status, with the tag.
   if (replacedLive(r)) return { ...lookOf(e, { ...r, replaced: false }), later: 'replaced' };
+  // Cleared, back to its runs' answer: as that status, with the tag.
+  if (clearedLive(r)) return { ...lookOf(e, { ...r, cleared: false }), later: 'cleared' };
   const status = statusOfEnd(r.status, r.how, r.reason);
   // Settled, and a newer run to settle since. newer_agrees: false, another answer; true, the same (no
   // news); absent (an older server): any newer run not settled yet.
@@ -512,9 +516,13 @@ function lookOfRow(e: BoardEnd, r: ResultRow | undefined): Look {
     case 'matched':
     case 'to_confirm':
     case 'conflict':
+    {
+      // Cannot be confirmed now (confirm_blocked): the Needs a new run chip; the line stays a suggestion.
+      const newRun = blockedDetail(r);
       return r.matched_end
-        ? { status, detail: decided, gone: null, draw: { kind: 'cable', head: r.matched_end.external_id, status, pairs: wirePairs(r), person: !!decided }, note: newer, grey: false }
-        : { status, detail: decided, gone: null, draw: null, note: newer, grey: false };
+        ? { status, newRun, detail: decided, gone: null, draw: { kind: 'cable', head: r.matched_end.external_id, status, pairs: wirePairs(r), person: !!decided }, note: newer, grey: false }
+        : { status, newRun, detail: decided, gone: null, draw: null, note: newer, grey: false };
+    }
     case 'phases_unclear':
       // On one head: that cable, orange dashed (which phase goes where is not known). On several: as cannot tell.
       return cands.length === 1
@@ -712,6 +720,7 @@ function SiteBoard({
         status={l?.status ?? null}
         gone={l?.gone ?? null}
         later={l?.later ?? null}
+        newRun={l?.newRun ?? null}
         statusDetail={l?.detail}
         note={l?.note}
         faded={!!l?.grey}

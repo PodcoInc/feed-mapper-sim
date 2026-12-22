@@ -73,6 +73,28 @@ type runChannels struct {
 	order     []string // tail end ids, in the run's order
 }
 
+// channelCount: how many of the run's head channels are on cable end id.
+func (rc runChannels) channelCount(id string) int {
+	n := 0
+	for _, k := range rc.heads {
+		if rc.end[k].ID == id {
+			n++
+		}
+	}
+	return n
+}
+
+// phasesHas: a cable end's phases after its name, as the app says them ("has 2 wires").
+func phasesHas(n int) string {
+	if n == 2 {
+		return "has 2 wires"
+	}
+	if n == 1 {
+		return "is 1-phase"
+	}
+	return fmt.Sprintf("is %d-phase", n)
+}
+
 func channelsOf(run *mapper.Run) runChannels {
 	rc := runChannels{minAmps: DefaultMinAmps, captureMs: DefaultCaptureMs, end: map[chRef]mapper.EndInfo{}, tails: map[string][]chRef{}, tailE: map[string]mapper.EndInfo{}}
 	if run.Thresholds != nil && run.Thresholds.MinAmps != nil {
@@ -280,6 +302,11 @@ func expectEnd(chs []chRef, rc runChannels, recs map[string]Record) Expected {
 		pairs = append(pairs, o.pairs...)
 	}
 	sortPairs(pairs)
+	// A run compares only ends with the same number of phases: a head of another count is never
+	// compared, so the records cannot say what the run should answer.
+	if n := rc.channelCount(head.ID); n > 0 && n != len(chs) {
+		return Expected{Kind: ExpectUnknown, Why: fmt.Sprintf("%s %s and %s %s: a run compares only ends with the same number of phases", head.Name, phasesHas(n), rc.end[chs[0]].Name, phasesHas(len(chs)))}
+	}
 	either := false
 	for _, o := range list {
 		either = either || o.either

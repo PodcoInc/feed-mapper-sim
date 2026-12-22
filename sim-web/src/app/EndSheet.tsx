@@ -3,7 +3,8 @@ import { GRIP_CLASS, SHEET_BOX } from './SheetDock';
 import { EndHeadLine, EndWatch, EndWatchTag } from './EndWatch';
 import { DEVICE_HINT, explainSheet, headStatusOfTails, headWords, noDeviceLine, noDeviceNext, sheetNextFor } from './explain';
 import { ScrollBody } from './ScrollBody';
-import { StatusChip, statusOfEnd, type Status } from './StatusChip';
+import { blockedDetail, StatusChip, statusOfEnd, type Status } from './StatusChip';
+import { NewRunChip } from './StatusSummary';
 import { Next } from './TailSheet';
 import { who } from './results';
 import { SideBadge } from '../components/ui/rules';
@@ -101,7 +102,7 @@ export function EndSheet({
                   >
                     <SideBadge side="tail" />
                     <b className="text-gray-900 dark:text-white">{t.cable_end.name}</b>
-                    <StatusChip status={statusOfEnd(t.status, t.how, t.reason)} />
+                    {blockedDetail(t) ? <NewRunChip detail={blockedDetail(t)} /> : <StatusChip status={statusOfEnd(t.status, t.how, t.reason)} />}
                     {settledBy(t) && <span className="text-xs text-gray-600 dark:text-gray-300">{settledBy(t)}</span>}
                     <span className="ml-auto text-xs font-semibold text-brand-600 dark:text-brand-400">Open ›</span>
                   </button>

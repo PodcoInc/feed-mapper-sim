@@ -8,10 +8,15 @@ export const whoTo = (u: UserRef | null | undefined, viewer: string) => (u && u.
 
 /**
  * A replaced result whose run's suggestion still stands on the server: `conflict` (it can be put
- * back) or `suggested` (its head is free again). A cleared one no longer counts.
+ * back) or `suggested` (its head is free again).
  */
-export function replacedLive(r: { replaced?: boolean; cleared?: boolean; status: string } | null | undefined): boolean {
-  return !!r && !!r.replaced && !r.cleared && (r.status === 'conflict' || r.status === 'suggested');
+export function replacedLive(r: { replaced?: boolean; status: string } | null | undefined): boolean {
+  return !!r && !!r.replaced && (r.status === 'conflict' || r.status === 'suggested');
+}
+
+/** A cleared result whose end shows a run's answer again (any status but untested): drawn by it, with the tag. */
+export function clearedLive(r: { cleared?: boolean; status: string } | null | undefined): boolean {
+  return !!r && !!r.cleared && r.status !== 'untested';
 }
 
 /**
@@ -49,6 +54,8 @@ export function settleRows(rows: ResultRow[], user: string): ResultRow[] {
       (r) =>
         r.cable_end.side === 'tail' &&
         r.cable_end.user?.id === user &&
+        // Cleared from that run, or set up otherwise since: nothing to settle, measure again.
+        !r.confirm_blocked &&
         ((!r.how && r.status !== 'untested' && r.status !== 'matched' && !(r.status === 'inconclusive' && r.reason === 'capture_missing')) || newerDisagrees(r)),
     )
     .sort((a, b) => a.cable_end.external_id.localeCompare(b.cable_end.external_id, undefined, { numeric: true }));

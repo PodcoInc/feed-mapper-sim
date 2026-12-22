@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { AppError, type DeviceView, type ResultRow } from '../../api/app';
 import { endBox, idleBox } from '../../app/cableEnd';
-import { Amps, CardColumns, cardNames, DeviceCard, type CardLook } from '../../app/DeviceCard';
+import { Amps, CardColumns, cardNames, cardPhases, DeviceCard, type CardLook } from '../../app/DeviceCard';
 import { appErrorNode } from '../../app/ErrorText';
 import { appBase, who } from '../../app/results';
 import { Sheet } from '../../app/Sheet';
@@ -154,7 +154,7 @@ export default function StartSheet({ onClose }: { onClose: () => void }) {
         <CardColumns
           keep={[keepHeads, keepTails]}
           heads={headCards.map(({ x, p }) => (
-            <DeviceCard key={x.device_id} id={x.device_id} side="head" names={endNames(state, x.device_id)} dev={x} look={p?.look ?? 'run'} tag={p ? { text: p.text } : undefined} right={<Amps dev={x} />} to={devTo(x.device_id)} />
+            <DeviceCard key={x.device_id} id={x.device_id} side="head" names={endNames(state, x.device_id)} phases={cardPhases(state, x.device_id)} dev={x} look={p?.look ?? 'run'} tag={p ? { text: p.text } : undefined} right={<Amps dev={x} />} to={devTo(x.device_id)} />
           ))}
           tails={tailCards.map(({ x, inRun, p }) => {
             const yours = x.user?.id === user;
@@ -169,6 +169,7 @@ export default function StartSheet({ onClose }: { onClose: () => void }) {
                 id={x.device_id}
                 side="tail"
                 names={endNames(state, x.device_id)}
+                phases={cardPhases(state, x.device_id)}
                 dev={x}
                 look={p?.look ?? (inRun ? 'run' : 'out')}
                 tag={tag}

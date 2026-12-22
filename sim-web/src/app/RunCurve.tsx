@@ -127,9 +127,17 @@ function CurveChart({ from, to, head, tail, small = false }: { from: number; to:
   const [at, setAt] = useState<number | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   if (!h.length || !all.length) return null;
-  const min = Math.min(...all);
-  const max = Math.max(...all);
-  const step = niceStep(Math.max(max - min, 0.2));
+  // The range is at least ±5% of the mean current (and ±0.5 A): a steady load's noise stays flat, not swings.
+  const mean = all.reduce((s, a) => s + a, 0) / all.length;
+  const span = Math.max(0.1 * Math.abs(mean), 1);
+  let min = Math.min(...all);
+  let max = Math.max(...all);
+  if (max - min < span) {
+    const mid = (max + min) / 2;
+    min = Math.max(0, mid - span / 2);
+    max = min + span;
+  }
+  const step = niceStep(max - min);
   const lo = Math.floor(min / step) * step;
   const hi = Math.max(lo + step, Math.ceil(max / step) * step);
   const x = (ms: number) => P.l + ((ms - from) / (to - from)) * (W - P.l - P.r);

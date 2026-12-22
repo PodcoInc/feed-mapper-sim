@@ -309,9 +309,12 @@ export interface ResultRow {
   conflict: boolean;
   disagrees: boolean;
   rejected: boolean;
+  /** Its confirmed result was replaced by another (Replace), and it has none in force. */
   replaced: boolean;
-  /** Of `replaced`: cleared in Feed Portal (nothing took its place). */
+  /** Its confirmed result was cleared in Feed Portal, and it has none in force; its status is the runs' answer again. */
   cleared?: boolean;
+  /** A tail: why Confirm, Decide and Replace from its owner's latest run (`run_id`) would be refused (the 409 code). */
+  confirm_blocked?: 'result_cleared' | 'config_changed' | null;
 }
 
 export interface ResultList {
@@ -379,7 +382,10 @@ export interface ResultDetail extends ResultRow {
   confirmed: Confirmed | null;
   conflict_with: PriorResult[];
   disagreements: { run: { id: string; user: UserRef; finished_at: string }; suggests: EndInfo }[];
-  replaced_by: { user: UserRef; at: string; note: string; result: PriorResult | null } | null;
+  /** Replace only: the result that took its place. */
+  replaced_by: { user: UserRef; at: string; note: string | null; result: PriorResult } | null;
+  /** While `cleared`: who cleared its confirmed result (also the partner removing the cable end: see its note). */
+  cleared_by?: { user: UserRef; at: string; note: string | null } | null;
   /** A tail: the results a Confirm of its owner's latest conclusion would replace (Replace sends them). */
   would_replace?: PriorResult[];
 }

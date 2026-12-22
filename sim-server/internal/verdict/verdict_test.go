@@ -423,3 +423,25 @@ func TestTwoWires(t *testing.T) {
 		}
 	}
 }
+
+// A head of another number of phases is never compared by a run: not judged, not Missed.
+func TestHeadOfOtherPhases(t *testing.T) {
+	var run map[string]any
+	if err := json.Unmarshal(runJSON(t, 2, "no_match", "", nil), &run); err != nil {
+		t.Fatal(err)
+	}
+	head := run["devices"].([]any)[0].(map[string]any)
+	chs := head["channels"].([]any)
+	third := map[string]any{"channel": 3, "cable_end": chs[0].(map[string]any)["cable_end"]}
+	head["channels"] = append(chs, third)
+	b, _ := json.Marshal(run)
+	heads := []Record{rec(h1, on("A.L1"), on("A.L2"), on("A.L3")), rec(h2, on("B.L1"), on("B.L2"))}
+	tail := rec(t1, on("A.L1"), on("A.L2")) // two wires of CB-1's three
+	v := judgeOne(t, b, append(heads, tail)...)
+	if v.Expected.Kind != ExpectUnknown || v.Verdict != Unknown {
+		t.Fatalf("other phases: %+v %s", v.Expected, v.Verdict)
+	}
+	if want := "CB-1 is 3-phase and DB-1 has 2 wires"; !strings.Contains(v.Expected.Why, want) {
+		t.Fatalf("why %q, want %q", v.Expected.Why, want)
+	}
+}

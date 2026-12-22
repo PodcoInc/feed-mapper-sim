@@ -4,6 +4,7 @@ import { HeadIcon, TailIcon } from '../pages/site/Workspace';
 import { endBox, idleBox } from './cableEnd';
 import type { DeviceView, DomainState } from '../api/app';
 import { ampsText } from './current';
+import { PhaseChip } from './PhaseChip';
 
 /**
  * A card's state: a problem (red stops the run, orange worth a look), in this run, not in it, done,
@@ -29,11 +30,18 @@ export function cardNames(state: DomainState | null | undefined, id: string): st
   return ends.length ? ends.join(' / ') : (state?.devices.find((d) => d.device_id === id)?.name ?? id);
 }
 
-/** A device as a small named card: its cable ends' names, its device, its current now, and one state tag. */
+/** A device's cable end phases (one cable end per device); null when it has none, or its ends differ or are not known. */
+export function cardPhases(state: DomainState | null | undefined, id: string): number | null {
+  const ps = [...new Set((state?.cable_ends ?? []).filter((c) => c.device_id === id).map((c) => c.phases ?? null))];
+  return ps.length === 1 ? ps[0] : null;
+}
+
+/** A device as a small named card: its cable ends' names, its phases, its device, its current now, and one state tag. */
 export function DeviceCard({
   id,
   side,
   names,
+  phases,
   dev,
   look,
   tag,
@@ -43,6 +51,8 @@ export function DeviceCard({
   id: string;
   side: 'head' | 'tail';
   names: string;
+  /** Its cable end's phases (1P / 2P / 3P chip before the device, as the install list shows it). */
+  phases?: number | null;
   dev?: DeviceView;
   look: CardLook;
   tag?: { text: ReactNode; look?: CardLook };
@@ -51,16 +61,18 @@ export function DeviceCard({
 }) {
   const body = (
     <>
+      {/* As a cable end card: the name and its phases first; the device and its current under it. */}
       <span className="flex items-center gap-1">
         {side === 'head' ? <HeadIcon /> : <TailIcon />}
-        <b className="min-w-0 flex-1 truncate text-sm text-gray-900 dark:text-white">{names}</b>
+        <b className="min-w-0 truncate text-sm text-gray-900 dark:text-white">{names}</b>
+        <PhaseChip phases={phases} />
         {look === 'warning' && <span className="text-warning-500">⚠</span>}
-        {right}
       </span>
       <span className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300">
         <span className={['h-1.5 w-1.5 shrink-0 rounded-full', dev?.online ? 'bg-success-500' : 'bg-gray-400 dark:bg-gray-500'].join(' ')} />
-        <span className="truncate">{dev ? (dev.name ?? dev.device_id) : id}</span>
+        <span className="min-w-0 truncate">{dev ? (dev.name ?? dev.device_id) : id}</span>
         {dev && !dev.online && <span className="shrink-0 font-medium text-error-600 dark:text-error-400">· Offline</span>}
+        {right && <span className="ml-auto shrink-0 pl-1">{right}</span>}
       </span>
       {tag && <span className={`mt-0.5 inline-block max-w-full truncate rounded px-1.5 py-px text-[11px] font-semibold ${TAG[tag.look ?? look]}`}>{tag.text}</span>}
     </>

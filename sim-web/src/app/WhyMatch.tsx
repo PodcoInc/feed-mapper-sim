@@ -251,14 +251,25 @@ export function PhaseBars({ run, map }: { run: RunView; map: ChannelPair[] }) {
   const top = Math.max(1e-9, ...rows.flatMap((p) => [p.rms_head, p.rms_tail]));
   return (
 <div className="space-y-1.5">
-        {rows.map((p) => {
+        {map.map((p) => {
+          // A phase the run could not compare (no current, over range): still a row, so every phase shows.
+          if (typeof p.rms_head !== 'number' || typeof p.rms_tail !== 'number') {
+            const reading = phaseWhy(p, { head: read(p.head.device_id, p.head.channel), tail: read(p.tail.device_id, p.tail.channel) }, ratioMax);
+            return (
+              <div key={`${p.head.channel}-${p.tail.channel}`} className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-[12px]">
+                <WirePairLabel h={{ ch: p.head.channel, wire: p.head.phase }} t={{ ch: p.tail.channel, wire: p.tail.phase }} phases={map.length} />
+                <span className="text-gray-500 dark:text-gray-400">not compared</span>
+                <span className="text-error-700">✕ {reading ?? 'No reading'}</span>
+              </div>
+            );
+          }
           // A reading the run could not use says so (no current, over range); else the plain miss.
           const reading = phaseWhy(p, { head: read(p.head.device_id, p.head.channel), tail: read(p.tail.device_id, p.tail.channel) }, ratioMax);
           const miss = channelMiss(p, th);
           const why = p.same_line ? null : reading && /current|range/i.test(reading) ? reading : wireMissShort(miss === 'same' ? 'other' : miss);
           return (
             <div key={`${p.head.channel}-${p.tail.channel}`} className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-[12px]">
-              <WirePairLabel h={{ ch: p.head.channel, wire: p.head.phase }} t={{ ch: p.tail.channel, wire: p.tail.phase }} phases={rows.length} />
+              <WirePairLabel h={{ ch: p.head.channel, wire: p.head.phase }} t={{ ch: p.tail.channel, wire: p.tail.phase }} phases={map.length} />
               <div className="space-y-0.5">
                 <Bar frac={p.rms_head / top} color={HEAD} label={`head ${p.rms_head.toFixed(1)} A`} />
                 <Bar frac={p.rms_tail / top} color={TAIL} label={`tail ${p.rms_tail.toFixed(1)} A`} />
@@ -441,6 +452,7 @@ export function PickEvidence({
   headId,
   setPairs,
   cableEnds,
+  afterFirst = false,
 }: {
   site: string;
   run: RunView;
@@ -448,7 +460,10 @@ export function PickEvidence({
   headId: string;
   setPairs?: number[][] | null;
   cableEnds: CableEnd[];
+  /** In the sheet, under its own ① (each phase's current): that block is not repeated, and the numbers go on from ②. */
+  afterFirst?: boolean;
 }) {
+  const num = (i: number) => ['①', '②', '③', '④', '⑤'][i + (afterFirst ? 1 : 0)];
   const pair = (run.result?.pairs ?? []).find((p) => p.head.id === headId && p.tail.id === tailId);
   if (!pair) return null;
   const readings = run.result?.detail?.channels ?? [];
@@ -463,7 +478,7 @@ export function PickEvidence({
     const top = Math.max(1e-9, ...rows.flatMap((r) => [r.ha?.rms_a ?? 0, r.ta?.rms_a ?? 0]));
     return (
       <div className="mt-2 space-y-2">
-        <Block n="①" title="Your phase order: each pair's current" note="At the run, not now (RMS over the recording). The order is yours: the run did not measure it.">
+        <Block n={num(0)} title="Your phase order: each pair's current" note="At the run, not now (RMS over the recording). The order is yours: the run did not measure it.">
           <div className="space-y-1.5">
             {rows.map((r) => (
               <div key={`${r.h}-${r.t}`} className="grid grid-cols-[auto_1fr] items-center gap-2 text-[12px]">
@@ -476,18 +491,20 @@ export function PickEvidence({
             ))}
           </div>
         </Block>
-        <Block n="②" title="The run's best guess of which phase is which" note="Blue = head, orange = tail, in the run's order, which may not be yours.">
+        <Block n={num(1)} title="The run's best guess of which phase is which" note="Blue = head, orange = tail, in the run's order, which may not be yours.">
           <Waves site={site} run={run} runId={run.id} tailId={tailId} headId={headId} />
         </Block>
-        <RunCurves site={site} run={run} tailId={tailId} heads={[{ id: headId, name: pair.head.name }]} n="③" />
+        <RunCurves site={site} run={run} tailId={tailId} heads={[{ id: headId, name: pair.head.name }]} n={num(2)} />
       </div>
     );
   }
   return (
     <div className="mt-2 space-y-2">
-      <Block n="①" title={`${pair.head.name} with this tail`} note="At the run, not now: RMS over the part both ends were compared on.">
-        <PhaseBars run={run} map={pair.channel_map} />
-      </Block>
+      {!afterFirst && (
+        <Block n="①" title={`${pair.head.name} with this tail`} note="At the run, not now: RMS over the part both ends were compared on.">
+          <PhaseBars run={run} map={pair.channel_map} />
+        </Block>
+      )}
       <Block n="②" title={`This tail on ${pair.head.name}`} note="Blue = head, orange = tail, lined up as the run did.">
         <Waves site={site} run={run} runId={run.id} tailId={tailId} headId={headId} />
       </Block>

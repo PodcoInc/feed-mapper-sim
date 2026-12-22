@@ -248,6 +248,44 @@ export function partnerRemoval(note: string | null | undefined): { note: string 
 
 export const PARTNER_REMOVED = 'Cable end removed in the partner system';
 
+/** Why Confirm, Decide or Replace from a tail's latest run is refused now (a row's confirm_blocked, or the 409 code). */
+export type ConfirmBlocked = 'result_cleared' | 'config_changed';
+
+export const CONFIG_CHANGED_LINE = 'Settings changed since this run: measure again';
+
+/** A row's status as its run said it, for a cleared result back to that run's answer; null when no run recorded it. */
+export function runWordOf(status: string, reason?: string | null): string | null {
+  switch (status) {
+    case 'suggested':
+    case 'conflict':
+    case 'matched':
+      return 'Matched';
+    case 'no_match':
+      return 'No head';
+    case 'inconclusive':
+      return reason === 'channel_ambiguous' ? 'Phases unclear' : 'Cannot tell';
+    default:
+      return null;
+  }
+}
+
+/** A cleared result, its end back to the run's answer: "Matched · cleared — measure again to confirm". */
+export function clearedLine(word: string | null): string {
+  return `${word ? `${word} · cleared` : 'Cleared'} — measure again to confirm`;
+}
+
+/** The sentence for a blocked Confirm / Decide / Replace (the row's confirm_blocked, or the 409 of that code). */
+export function blockedLine(code: ConfirmBlocked, status?: string, reason?: string | null): string {
+  return code === 'config_changed' ? CONFIG_CHANGED_LINE : clearedLine(status ? runWordOf(status, reason) : null);
+}
+
+/** Who cleared a confirmed result, as small text: "Confirmed result cleared by Amy, 12-22: “note”." */
+export function clearedByText(by: { who: string; at: string; note?: string | null }): string {
+  const removed = partnerRemoval(by.note);
+  if (removed) return `${PARTNER_REMOVED} (${by.who}), ${by.at}${removed.note ? `: “${removed.note}”` : ''}.`;
+  return `Confirmed result cleared by ${by.who}, ${by.at}${by.note ? `: “${by.note}”` : ''}.`;
+}
+
 /** A source's (the building's) phase in the simulator: A, B, C; not L, which names a cable's own wires. */
 export function sourcePhase(conductor: number | null | undefined): string {
   const n = conductor || 1;
@@ -293,6 +331,12 @@ export function noSameCount(other: 'head' | 'tail', phases?: number): Explained 
     why: `A run compares only ends with the same number of phases, so none was compared.`,
     next: `Check that its ${other} is installed with a CT on each phase, ${RUN_AGAIN}`,
   };
+}
+
+/** A cable end's own channels with no current (some of them): "ch3 carried no current: its CT may be on nothing." */
+export function deadOwnLine(chs: number[]): string {
+  const many = chs.length > 1;
+  return `${list(chs.map((c) => `ch${c}`))} carried no current: ${many ? 'their CTs' : 'its CT'} may be on nothing.`;
 }
 
 /**
@@ -1004,6 +1048,8 @@ export type SheetCase =
       deadPhases: { name: string; channel: number; why: string }[];
       /** A head failed on size only. */
       size?: SizeWords | null;
+      /** Its own channels the run read no current on (some, not all). */
+      deadOwn?: number[];
     }
   | { k: 'not_right'; tail: string; head: string | null; by: string }
   | { k: 'not_tested'; notRecorded: boolean; tail?: string; noDevice?: boolean };
@@ -1095,6 +1141,14 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string; foot?: s
     }
     case 'no_head': {
       if (c.size) return { title: c.size.title, why: c.size.why, next: c.size.next };
+      // Never "every head was compared" nor Not connected: a phase with no current was not compared.
+      if (c.deadOwn?.length)
+        return {
+          title: `This run found no head for ${c.tail}`,
+          // The ⚠ line above says which channel; here, why that leaves no head.
+          why: 'A run compares a cable end on every phase, so no head could fit.',
+          next: `Check that each CT of ${c.tail} is on a wire of its cable, or set its phases to the wires it has, then measure again.`,
+        };
       if (!c.sameCount)
         return {
           title: `No head has the same number of phases as ${c.tail}`,

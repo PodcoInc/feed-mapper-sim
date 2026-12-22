@@ -85,7 +85,6 @@ function InstallSteps() {
   const { devices: simDevices, me } = useSim();
   // The page under the sheet (the map or the install list): closing goes back to it as it was.
   const { pathname: back } = useLocation();
-  const onList = back.endsWith('/install');
 
   const [siteRec, setSiteRec] = useState<Site | null>(null);
   const [cts, setCts] = useState<CtType[]>([]);
@@ -182,11 +181,10 @@ function InstallSteps() {
   const odd = differing(used, ct, own);
   const modelsChanged = !!savedModels && savedModels.join('|') !== models.join('|');
   const dirty = !savedAs || !sameDraft(savedAs, draft) || wiringChanged || modelsChanged;
-  // The site's other cable ends without a device; the next to install is one on the same side first.
+  // The site's other cable ends without a device.
   const free = (siteRec?.terminals ?? [])
     .filter((t) => t.id !== endId && !d.state?.cable_ends.some((c) => c.external_id === t.id))
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-  const nextEnd = free.find((t) => t.side === term?.side) ?? free[0];
 
   /** Saves the device on its one cable end (PUT), phases always sent; a refusal keeps the draft. */
   const save = async () => {
@@ -293,13 +291,12 @@ function InstallSteps() {
       setBusy(false);
     }
   };
-  /** Finished: the sheet closes, the end just installed ringed; on the install list the next end opens. */
+  /** Finished: the sheet closes, back to the list (or map) with the end just installed ringed; the user picks the next end there. */
   const done = () => {
     if (watching) d.watch(mac, false);
     startedHere.current = '';
     const ring = term ? `installed=${encodeURIComponent(term.id)}` : '';
-    if (onList && nextEnd) navigate(`${back}?end=${encodeURIComponent(nextEnd.id)}${ring ? `&${ring}` : ''}`, { replace: true });
-    else navigate(ring ? `${back}?${ring}` : back);
+    navigate(ring ? `${back}?${ring}` : back);
   };
 
   // Its watch, whoever started it: on (also while a run pauses it) as the device says.
@@ -665,7 +662,7 @@ function InstallSteps() {
                     </Button>
                   ) : (
                     <Button className="flex-1 py-2.5 text-base" disabled={busy} onClick={done}>
-                      {onList && nextEnd ? `Done, next: ${nextEnd.name || nextEnd.id} ›` : 'Done'}
+                      Done
                     </Button>
                   )}
                   {changeable && !assigned ? null : (
@@ -689,23 +686,6 @@ function InstallSteps() {
                     </Button>
                   )}
                 </div>
-                {nextEnd && changeable && assigned && (
-                  // Not the default: the map shows the ends left (+ Install) and offers the next one too.
-                  <div className="mx-auto mt-1 max-w-xl text-center">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      className="text-sm text-brand-600 hover:underline disabled:text-gray-400 dark:text-brand-400"
-                      onClick={() => {
-                        if (watching) d.watch(mac, false);
-                        startedHere.current = '';
-                        navigate(`${back}?end=${encodeURIComponent(nextEnd.id)}`, { replace: true });
-                      }}
-                    >
-                      or install next ({nextEnd.name || nextEnd.id}) ›
-                    </button>
-                  </div>
-                )}
               </div>
             </>
           )}

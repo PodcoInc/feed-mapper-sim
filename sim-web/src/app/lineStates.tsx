@@ -3,7 +3,7 @@ import { NoDeviceIcon } from './NoDeviceIcon';
 import { NO_DEVICE_LEGEND, noDeviceTip } from './explain';
 import type { EndResult, ResultDetail, ResultRow } from '../api/app';
 import { chColor } from './channels';
-import { replacedLive, waitingInConflict } from './results';
+import { clearedLive, replacedLive, waitingInConflict } from './results';
 import { STATUS, StatusChip, type Status } from './StatusChip';
 
 /**
@@ -99,7 +99,9 @@ export function lineOfRow(status: Status): { key: LineKey | null; shape: LineSha
 export function goneKeyOfRow(r: ResultRow): LineKey | null {
   if (r.rejected && r.status === 'no_match' && !r.how) return 'not_right';
   // Replaced, but its suggestion still stands (conflict or suggested): drawn by that status.
-  if (r.replaced && !replacedLive(r)) return r.cleared ? 'cleared' : 'replaced';
+  // Cleared: back to its runs' answer (drawn by it), or, with none, the grey key.
+  if (r.cleared) return clearedLive(r) ? null : 'cleared';
+  if (r.replaced && !replacedLive(r)) return 'replaced';
   return null;
 }
 

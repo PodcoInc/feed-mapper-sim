@@ -44,7 +44,7 @@ export default function InstallList() {
       .catch(() => undefined);
   }, [site, d.blocked]);
 
-  // The end installed last (Done on its steps): ringed a few seconds here, and on the map after Done.
+  // The end installed last (Done on its steps): ringed 8 s here (or until the next tap), and on the map after Done.
   const [last, setLast] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   useEffect(() => {
@@ -63,8 +63,15 @@ export default function InstallList() {
   }, [params, setParams]);
   useEffect(() => {
     if (!flash) return;
-    const t = setTimeout(() => setFlash(null), 3000);
-    return () => clearTimeout(t);
+    const t = setTimeout(() => setFlash(null), 8000);
+    const off = () => setFlash(null);
+    // The next tap anywhere ends it (after this frame, so the Done tap itself does not).
+    const r = requestAnimationFrame(() => window.addEventListener('pointerdown', off, { once: true }));
+    return () => {
+      clearTimeout(t);
+      cancelAnimationFrame(r);
+      window.removeEventListener('pointerdown', off);
+    };
   }, [flash]);
 
   const items = useMemo<Item[]>(() => {
@@ -110,12 +117,10 @@ export default function InstallList() {
             <span className="flex min-w-0 items-center gap-1">
               {e.side === 'head' ? <HeadIcon /> : <TailIcon />}
               <b className="min-w-0 text-sm break-words text-gray-900 dark:text-white">{e.name}</b>
+              <PhaseChip phases={e.phases} />
               <NoDeviceIcon title={noDeviceTip(false)} />
             </span>
-            <span className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-gray-600 dark:text-gray-300">
-              <PhaseChip phases={e.phases} />
-              not installed
-            </span>
+            <span className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-gray-600 dark:text-gray-300">not installed</span>
           </span>
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-lg leading-none font-semibold text-white">＋</span>
         </Link>
@@ -127,16 +132,15 @@ export default function InstallList() {
         data-end={e.id}
         className={['block px-2.5 py-1.5 hover:shadow-md', endBox(e.side), ring].join(' ')}
       >
+        {/* As the Measure cards: the phases next to the name, the current at the right of the device line. */}
         <span className="flex items-center gap-1">
           {e.side === 'head' ? <HeadIcon /> : <TailIcon />}
-          <b className="min-w-0 flex-1 text-sm break-words text-gray-900 dark:text-white">{e.name}</b>
+          <b className="min-w-0 text-sm break-words text-gray-900 dark:text-white">{e.name}</b>
+          <PhaseChip phases={e.phases} />
         </span>
         <span className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300">
-          <PhaseChip phases={e.phases} />
           <span className={['h-1.5 w-1.5 shrink-0 rounded-full', dev?.online ? 'bg-success-500' : 'bg-gray-300 dark:bg-gray-600'].join(' ')} />
           <span className="min-w-0 flex-1 truncate">{dev?.online ? (dev.name ?? dev.device_id) : 'Offline'}</span>
-        </span>
-        <span className="flex justify-end">
           <Amps dev={dev} say />
         </span>
       </Link>

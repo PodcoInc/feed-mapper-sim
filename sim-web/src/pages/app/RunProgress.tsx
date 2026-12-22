@@ -10,7 +10,7 @@ import { useSite } from '../../app/SiteLayout';
 import { useNow, useTokenRenewed } from '../../app/UserBar';
 import { ErrorBanner } from '../../components/ui';
 import { BottomBar } from '../../app/BottomBar';
-import { CardColumns, DeviceCard, markResultsSeen, type CardLook } from '../../app/DeviceCard';
+import { CardColumns, cardPhases, DeviceCard, markResultsSeen, type CardLook } from '../../app/DeviceCard';
 import { endNames, ordinal } from './StartSheet';
 import { runName } from '../../components/ui/rules';
 
@@ -103,7 +103,7 @@ export default function RunProgress({ onDone }: { onDone?: () => void } = {}) {
   // A long run: the first cards still going show, the uploaded ones fold into a line.
   const long = devs.length > 12;
   const card = ({ x, c }: (typeof cards)[number]) => (
-    <DeviceCard key={x.device_id} id={x.device_id} side={x.side} names={endNames(d.state, x.device_id)} dev={d.state?.devices.find((v) => v.device_id === x.device_id)} look={c.look} tag={{ text: c.text }} />
+    <DeviceCard key={x.device_id} id={x.device_id} side={x.side} names={endNames(d.state, x.device_id)} phases={cardPhases(d.state, x.device_id)} dev={d.state?.devices.find((v) => v.device_id === x.device_id)} look={c.look} tag={{ text: c.text }} />
   );
   const uploaded = devs.filter((x) => x.upload === 'done').length;
   const recording = devs.filter((x) => x.upload !== 'done' && (x.capture === 'recording' || x.capture === 'done' || x.upload === 'uploading')).length;

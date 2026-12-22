@@ -5,10 +5,11 @@ import { appApi, AppError, type CableEnd, type ChannelPair, type EndResult, type
 import { appBase, replacedLive, waitingInConflict, who, whoTo } from './results';
 import { appErrorNode } from './ErrorText';
 import { chColor } from './channels';
-import { agreesWords, replacedByLine, settledLine, explainSheet, noDeviceLine, sameRunMaps, sheetNextFor, hasSameCount, phaseCount, pairLabel, removedEarlier, runWires, partnerRemoval, PARTNER_REMOVED, phasePairAt, phaseWhy, readingWhy, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
+import { agreesWords, replacedByLine, settledLine, explainSheet, noDeviceLine, sameRunMaps, sheetNextFor, hasSameCount, phaseCount, pairLabel, removedEarlier, runWires, partnerRemoval, blockedLine, clearedByText, phasePairAt, phaseWhy, readingWhy, deadOwnLine, sizeMismatchOf, sizeWords, type SheetCase } from './explain';
 import { GoneChip, goneKey, LINE } from './lineStates';
 import { useSite } from './SiteLayout';
-import { reasonDetail, STATUS, StatusChip, type Status } from './StatusChip';
+import { blockedDetail, reasonDetail, STATUS, StatusChip, type Status } from './StatusChip';
+import { NewRunChip } from './StatusSummary';
 import { saidByCard, TailCard } from './TailCard';
 import { WireTag } from './WireLabel';
 import { useTailResult } from './useTailResult';
@@ -85,6 +86,10 @@ export function TailSheet({
           </span>,
         );
         void load();
+      } else if (e instanceof AppError && (e.body.code === 'result_cleared' || e.body.code === 'config_changed')) {
+        // Read again: the row's confirm_blocked then says it above the readings, the buttons gone.
+        setError(appErrorNode(e));
+        void load();
       } else if (!saidByCard(e)) setError(appErrorNode(e));
       throw e;
     } finally {
@@ -100,7 +105,9 @@ export function TailSheet({
   // of someone else (the tail moved to another owner since) is read only.
   const owner = d?.cable_end.user ?? null;
   const othersRun = !!end && end.standing === 'waiting' && !!run && owner?.id !== run.user.id;
-  const settle = !!end && end.standing === 'waiting' && run!.user.id === user && !othersRun;
+  // The server would refuse Confirm, Decide and Replace from this run (its owner's latest): said, no buttons.
+  const refused = d?.confirm_blocked && run && d.run_id === run.id ? d.confirm_blocked : null;
+  const settle = !!end && end.standing === 'waiting' && run!.user.id === user && !othersRun && !refused;
   const [picked, setPicked] = useState<string | null>(null);
   const conflictPicture = !!d && !!run && end?.outcome === 'matched' && !!end.matched_end && (settle ? waitingInConflict(end.standing, d) : !record && d.status === 'conflict' && d.run_id === run.id);
   // Site mode, a settled result standing and the owner's newer run waiting with another answer: the sheet
@@ -124,6 +131,8 @@ export function TailSheet({
       ? agreesWords({ found: stands.outcome === 'matched' ? (stands.matched_end?.name ?? null) : null, by: who(stands.user), at: dayTime(stands.decided_at), how: stands.how })
       : null;
   const x = view ? explainSheet(view.c) : null;
+  // No head because of the set-up (its own CT with no current): no Not connected.
+  const setUp = view?.c.k === 'no_head' && !!view.c.deadOwn?.length;
   const actor = view?.c.k === 'not_right' ? d?.cable_end.user : (run?.user ?? d?.cable_end.user);
   const headline = !view
     ? ''
@@ -133,7 +142,7 @@ export function TailSheet({
         : `${d!.cable_end.name} is not connected to any head`
       : x!.title;
   // Not the owner's run: no Next for anyone. A run's record: Next only for the owner's answer still waiting.
-  const nextText = !view || view.gone || othersRun || (record && !settle) ? null : agrees ? null : sheetNextFor(view.c, actor ? who(actor) : null, !!actor && actor.id === user, d!.cable_end.installed === false || !d!.cable_end.device_id ? d!.cable_end.name : null);
+  const nextText = !view || view.gone || othersRun || refused || (record && !settle) ? null : agrees ? null : sheetNextFor(view.c, actor ? who(actor) : null, !!actor && actor.id === user, d!.cable_end.installed === false || !d!.cable_end.device_id ? d!.cable_end.name : null);
   const lead = !view || agrees ? null : [x!.sub, x!.why].filter(Boolean).join(' ') || null;
   const foot: ReactNode =
     // Site mode: when the line under the header says who settled it, the footer does not repeat it.
@@ -173,6 +182,9 @@ export function TailSheet({
             ) : view.c.k === 'not_right' ? (
               // Not a bare No head.
               <GoneChip k="not_right" />
+            ) : refused && view.status === 'to_confirm' && d && blockedDetail(d) ? (
+              // Cannot be confirmed from this run: Needs a new run, with what the run found (not a green Matched).
+              <NewRunChip detail={blockedDetail(d)} className="min-w-0 !rounded-xl" />
             ) : view.found ? (
               // A run's record: what it found, not what stands now.
               <FoundChip head={view.found} />
@@ -185,6 +197,8 @@ export function TailSheet({
               />
             ))}
           {view && !view.gone && later && <GoneChip k="replaced" />}
+          {/* Cleared, its status the runs' answer again: the tag, as on the site's card. */}
+          {view && !view.gone && !record && d?.cleared && <GoneChip k="cleared" />}
           {!record && <EndWatchTag deviceId={watchEnd?.device_id} />}
           <button type="button" onClick={onClose} aria-label="Close" className="ml-auto cursor-pointer px-1 text-2xl leading-none text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white">
             ×
@@ -192,6 +206,10 @@ export function TailSheet({
         </div>
         {/* Site mode only: a run's record says what the run found, not the device on it now. */}
         {d && !record && <EndHeadLine side="tail" end={watchEnd} owner={d.cable_end.user ?? null} />}
+        {/* Cleared: who, small, under the header (its status is the runs' answer again). */}
+        {d?.cleared_by && !record && !(d.status === 'untested' && partnerRemoval(d.cleared_by.note)) && (
+          <p className="mt-1 text-[12px] text-gray-600 dark:text-gray-300">{clearedByText({ who: who(d.cleared_by.user), at: dayTime(d.cleared_by.at), note: d.cleared_by.note })}</p>
+        )}
         {d && !record && byLine(d) && <p className="mt-1 rounded-lg bg-success-50 px-2 py-1 text-[12.5px] font-semibold text-success-800 dark:bg-success-500/10 dark:text-success-300">{byLine(d)}</p>}
         {/* What stands came from an earlier run: its link (the newer one is in the ↻ line), else the run shown. */}
         {standsNow && d?.confirmed?.from_run_id ? (
@@ -223,6 +241,11 @@ export function TailSheet({
                 {replacedWords(d, end!)}
               </p>
             )}
+            {refused && d && (
+              <p className="rounded-lg border border-warning-400 bg-warning-50 px-2.5 py-1.5 text-[13px] font-semibold text-warning-700 dark:border-warning-500/60 dark:bg-warning-500/10 dark:text-warning-400">
+                {blockedLine(refused, d.status, d.reason)}
+              </p>
+            )}
             {view.gone && end && (
               <p className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
                 {LINE[view.gone].meaning}{' '}
@@ -231,6 +254,11 @@ export function TailSheet({
                     Open the newer run ›
                   </Link>
                 )}
+              </p>
+            )}
+            {view.deadOwn.length > 0 && (
+              <p className="rounded-lg border border-warning-300 bg-warning-50 px-2.5 py-1.5 text-[13px] font-semibold text-warning-800 dark:border-warning-500/40 dark:bg-warning-500/10 dark:text-warning-200">
+                ⚠ {deadOwnLine(view.deadOwn)}
               </p>
             )}
             <p className="text-[16px] leading-snug font-semibold text-gray-900 dark:text-white">{headline}</p>
@@ -254,7 +282,7 @@ export function TailSheet({
                 canSettle={settle}
                 card={(choice, cancel) => (
                   <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
-                    <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline sheet run={run} choice={choice} onChoiceCancel={cancel} />
+                    <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} setUp={setUp} busy={busy} act={act} api={api} base={base} inline sheet run={run} choice={choice} onChoiceCancel={cancel} />
                   </fieldset>
                 )}
               />
@@ -293,7 +321,7 @@ export function TailSheet({
             )}
             {!conflictPicture && !agrees && settle && (
               <fieldset disabled={!!blocked} className="m-0 min-w-0 border-0 p-0">
-                <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} busy={busy} act={act} api={api} base={base} inline sheet run={run} onPick={setPicked} />
+                <TailCard e={end!} detail={d} owner site={site} runId={run!.id} cableEnds={cableEnds} setUp={setUp} busy={busy} act={act} api={api} base={base} inline sheet run={run} onPick={setPicked} />
               </fieldset>
             )}
           </div>
@@ -331,7 +359,7 @@ function byLine(d: ResultDetail): string | null {
     const line = settledLine({ how: d.how, who: who(d.decided_by), head: d.status === 'matched' ? (d.matched_end?.name ?? null) : null, note: d.confirmed?.note, at: dayTime(d.decided_at), replaced });
     if (line) return `${d.how === 'decided' ? '👤 ' : '✓ '}${line}`;
   }
-  if (d.replaced_by?.result) return `⇄ ${replacedByLine({ who: who(d.replaced_by.result.user ?? d.replaced_by.user), tail: d.replaced_by.result.cable_end.name, at: dayTime(d.replaced_by.at) })}`;
+  if (d.replaced_by) return `⇄ ${replacedByLine({ who: who(d.replaced_by.result.user ?? d.replaced_by.user), tail: d.replaced_by.result.cable_end.name, at: dayTime(d.replaced_by.at) })}`;
   return null;
 }
 
@@ -341,7 +369,7 @@ function replacedWords(d: ResultDetail, end: EndResult): string {
   const head = end.matched_end?.name ?? 'its head';
   const by = d.replaced_by ? `${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}` : '';
   return d.status === 'conflict'
-    ? `It was confirmed on ${head}, then ${d.replaced_by?.result ? `${d.replaced_by.result.cable_end.name}'s result took ${head}` : 'another result replaced it'}${by ? ` (${by})` : ''}. You can put it back if ${tail} is the one on ${head}.`
+    ? `It was confirmed on ${head}, then ${d.replaced_by ? `${d.replaced_by.result.cable_end.name}'s result took ${head}` : 'another result replaced it'}${by ? ` (${by})` : ''}. You can put it back if ${tail} is the one on ${head}.`
     : `It was confirmed, then replaced${by ? ` (${by})` : ''}; ${head} is free again: confirm it if ${tail} is on ${head}.`;
 }
 
@@ -361,6 +389,8 @@ type View = {
   runAt: string | null;
   table: ReactNode;
   notes: string[];
+  /** Its own channels the run read no current on (some, not all): said first, whatever the result. */
+  deadOwn: number[];
   /** Neutral history lines (grey): e.g. removed in the partner system, then added again. */
   history: string[];
   /** Why the run could not tell, and how many heads it could not tell apart: the chip's words. */
@@ -403,6 +433,11 @@ function sheetView(
   const ratioMax = run?.thresholds?.rms_ratio_max ?? 1.5;
   const ce = (id?: string | null) => cableEnds.find((c) => c.id === id);
   const runEnds = run?.result?.ends ?? [];
+  // Its own channels the run read no current on, when some (not all) did: said first, whatever the result.
+  const own = ce(d.cable_end.id);
+  const ownReads = (own?.channels ?? []).map((c) => ({ ch: c.channel, r: own?.device_id ? read(own.device_id, c.channel) : undefined }));
+  const deadAll = ownReads.filter((x) => x.r && !x.r.active).map((x) => x.ch);
+  const deadOwn = deadAll.length < ownReads.length ? deadAll : [];
   const notes: string[] = [];
   const runAt = run && end ? dayTime(run.finished_at ?? run.queued_at) : null;
   const settledFromRun = end?.standing === 'confirmed' || end?.standing === 'decided';
@@ -598,8 +633,16 @@ function sheetView(
     const listNode =
       sameCount && run ? (
         <div className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-[13px] dark:border-gray-700">
-          {notCompared.length + deadPhases.length === 0 ? (
-            <span className="text-gray-600 dark:text-gray-300">{k > 1 ? 'Every head was compared, and each had current on every phase.' : 'Every head was compared, and each had current.'}</span>
+          {deadOwn.length > 0 ? (
+            // Its own CT read nothing on a phase: no head was compared on every phase, whatever the heads read.
+            <span className="text-gray-600 dark:text-gray-300">
+              No head could be compared on every phase: {tail} {deadOwn.map((c) => `ch${c}`).join(', ')} carried no current.
+            </span>
+          ) : notCompared.length + deadPhases.length === 0 ? (
+            <span className="text-gray-600 dark:text-gray-300">
+              {/* Only the heads of its number of phases were compared: never "every head". */}
+              {k === 2 ? 'Every head with 2 wires was compared, and each had current on both.' : k === 3 ? 'Every 3-phase head was compared, and each had current on every phase.' : 'Every 1-phase head was compared, and each had current.'}
+            </span>
           ) : (
             <>
               <div className="text-[11px] text-gray-500 dark:text-gray-400">Heads this run could not use in full</div>
@@ -645,8 +688,8 @@ function sheetView(
         </>
       );
     return size
-      ? { c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases, size }, status: 'no_head', detail: size.short, table }
-      : { c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases }, status: 'no_head', table };
+      ? { c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases, size, deadOwn }, status: 'no_head', detail: size.short, table }
+      : { c: { k: 'no_head', tail, phases: k, sameCount, notCompared, deadPhases, deadOwn }, status: 'no_head', table };
   };
 
   // ① and ② only (a conflict: ③ is no help, both answers fit).
@@ -742,22 +785,19 @@ function sheetView(
     }
   }
   // A run's record: what it found only; what happened since (changed, replaced, cleared) is the site's.
-  if (record) return { ...v, gone: null, runAt, notes, history: [], reason: v.status === 'cannot_tell' || v.status === 'not_tested' ? (end?.reason ?? null) : null, heads: end?.reason_detail?.candidates?.length ?? 0 };
-  if (d.config_changed) notes.push('The device or its CTs changed since this result: it may be out of date. Run mapping again to check.');
+  if (record) return { ...v, gone: null, runAt, notes, deadOwn, history: [], reason: v.status === 'cannot_tell' || v.status === 'not_tested' ? (end?.reason ?? null) : null, heads: end?.reason_detail?.candidates?.length ?? 0 };
+  // A confirmed result made with other bindings (a run's answer blocked so is said above the readings).
+  if (d.config_changed && d.how) notes.push('The device or its CTs changed since this result: it may be out of date. Run mapping again to check.');
   const history: string[] = [];
-  if (d.replaced_by && !useRun && v.status === 'not_tested' && partnerRemoval(d.replaced_by.note))
-    history.push(removedEarlier(shortWhen(d.replaced_by.at), partnerRemoval(d.replaced_by.note)!.note));
-  else if (d.replaced_by && !useRun)
+  const cb = d.cleared_by;
+  if (cb && !useRun && v.status === 'not_tested' && partnerRemoval(cb.note)) history.push(removedEarlier(shortWhen(cb.at), partnerRemoval(cb.note)!.note));
+  if (d.replaced_by && !useRun)
     notes.push(
-      d.replaced_by.result
-        ? `Its confirmed result was replaced by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}. What stands: ${who(d.replaced_by.result.user)}'s ${d.replaced_by.result.cable_end.name} ↔ ${d.replaced_by.result.matched_end?.name ?? 'not connected'}. Run mapping again to check, or ask ${who(d.replaced_by.user)}.`
-        : partnerRemoval(d.replaced_by.note)
-          ? `${PARTNER_REMOVED} (${who(d.replaced_by.user)}), ${shortWhen(d.replaced_by.at)}${partnerRemoval(d.replaced_by.note)!.note ? `: “${partnerRemoval(d.replaced_by.note)!.note}”` : ''}.`
-          : `Cleared by an admin (${who(d.replaced_by.user)}), ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}.`,
+      `Its confirmed result was replaced by ${who(d.replaced_by.user)}, ${shortWhen(d.replaced_by.at)}${d.replaced_by.note ? `: “${d.replaced_by.note}”` : ''}. What stands: ${who(d.replaced_by.result.user)}'s ${d.replaced_by.result.cable_end.name} ↔ ${d.replaced_by.result.matched_end?.name ?? 'not connected'}. Run mapping again to check, or ask ${who(d.replaced_by.user)}.`,
     );
   const reason = useRun ? end.reason : d.reason;
   const heads = useRun ? (end.reason_detail?.candidates?.length ?? 0) : d.candidates.length;
-  return { ...v, gone, runAt, notes, history, reason: v.status === 'cannot_tell' || v.status === 'not_tested' ? reason : null, heads };
+  return { ...v, gone, runAt, notes, deadOwn, history, reason: v.status === 'cannot_tell' || v.status === 'not_tested' ? reason : null, heads };
 }
 
 const amps = (a: number) => (Number.isFinite(a) ? `${a.toFixed(1)} A` : '—');

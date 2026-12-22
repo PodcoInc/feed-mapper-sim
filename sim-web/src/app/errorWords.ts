@@ -13,6 +13,8 @@ const BY_CODE: Record<string, string> = {
   result_gone: 'This result changed meanwhile: look at it again, then try again.',
   conflicts_changed: 'The results in the way changed meanwhile: look at them again, then try again.',
   confirmed_elsewhere: 'This was settled meanwhile from another run: look at it again.',
+  result_cleared: 'Cleared — measure again to confirm.',
+  config_changed: 'Settings changed since this run: measure again.',
   not_confirmable: 'This tail cannot be confirmed from this run any more: run mapping again.',
   not_suggested: 'This run did not find a head for this tail: choose one, or run mapping again.',
   not_replaceable: 'This run has no answer for this tail that can be kept: run mapping again.',

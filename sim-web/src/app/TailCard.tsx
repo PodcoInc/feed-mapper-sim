@@ -10,10 +10,10 @@ import { endBox } from './cableEnd';
 import { chColor } from './channels';
 import { waitingInConflict, who } from './results';
 import { Explain } from './ExplainBox';
-import { explainReason, replaceLabel, runWires, sameRunMaps, WIRE_CH_CLASS, wireName } from './explain';
+import { clearedByText, explainReason, replaceLabel, runWires, sameRunMaps, WIRE_CH_CLASS, wireName } from './explain';
 import { STATUS, StatusChip, statusOfOutcome, type Status } from './StatusChip';
 import { GoneChip, goneKey, LINE, LineBadge, lineDash, lineOfEnd, strokeOf, type LineKey, type LineLook, type LineShape } from './lineStates';
-import { shortWhen } from '../components/ui/rules';
+import { dayTime, shortWhen } from '../components/ui/rules';
 
 /** What a person can give as how they know, when they decide or replace (the server keeps it as the note). */
 const BASES = { heads: ['Seen on site', 'CT labels', 'Asked the electrician'], phases: ['Phase marks', 'Seen on site'] };
@@ -61,6 +61,7 @@ export function TailCard({
   onPick,
   choice,
   onChoiceCancel,
+  setUp = false,
 }: {
   e: EndResult;
   detail?: ResultDetail;
@@ -82,6 +83,8 @@ export function TailCard({
   /** A conflict decided in the sheet first: 'replace' shows only how you know and Replace; 'reject' only Not right. */
   choice?: 'replace' | 'reject';
   onChoiceCancel?: () => void;
+  /** No head because of the set-up (heads of another number of phases, or one of its CTs with no current): no Not connected. */
+  setUp?: boolean;
 }) {
   const id = e.cable_end.id;
   const cands = e.reason_detail?.candidates ?? [];
@@ -217,6 +220,10 @@ export function TailCard({
       ? LINE.newer_run.meaning
       : e.standing === 'replaced'
         ? `Replaced by ${who(detail?.replaced_by?.user)}.`
+        : e.standing === 'cleared'
+          ? detail?.cleared_by
+            ? clearedByText({ who: who(detail.cleared_by.user), at: dayTime(detail.cleared_by.at), note: detail.cleared_by.note })
+            : 'Cleared.'
         : e.standing === 'rejected'
           ? 'Marked not right.'
           : e.outcome === 'matched' && e.channel_map?.length
@@ -390,7 +397,7 @@ export function TailCard({
             phases={head.ce?.phases ?? tail?.phases ?? pairs.length}
             wireOf={(side, ch) => pickW[side]?.get(ch) ?? (side === 'h' ? head.ce : tail)?.channels.find((c) => c.channel === ch)?.phase ?? null}
           />
-          {run && <PickEvidence site={site} run={run} tailId={id} headId={pick} setPairs={setSoFar.length ? setSoFar : null} cableEnds={cableEnds} />}
+          {run && <PickEvidence site={site} run={run} tailId={id} headId={pick} setPairs={setSoFar.length ? setSoFar : null} cableEnds={cableEnds} afterFirst={!!sheet} />}
         </>
       ) : decidable && !settled && pick && run ? (
         <>
@@ -513,9 +520,14 @@ export function TailCard({
               </Button>
             </>
           ) : e.outcome === 'no_match' ? (
-            <Button className="flex-1" variant="secondary" loading={busy === id} onClick={confirm}>
-              ✓ Not connected
-            </Button>
+            setUp ? (
+              // The set-up kept the run from comparing it: settling Not connected would record a wrong answer.
+              <p className="flex-1 text-center text-[12.5px] text-gray-600 dark:text-gray-300">Fix the set-up above, then measure again.</p>
+            ) : (
+              <Button className="flex-1" variant="secondary" loading={busy === id} onClick={confirm}>
+                ✓ Not connected
+              </Button>
+            )
           ) : decidable ? (
             <Button className="flex-1" disabled={!pick || !note || !allSet} loading={busy === id} onClick={decide}>
               {pick ? `✓ It is ${headName(pick)}${channelsUnclear ? ', as set' : ''}` : 'Pick a head'}

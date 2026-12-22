@@ -106,6 +106,27 @@ export function statusOfEnd(status: string, how?: string | null, reason?: string
   }
 }
 
+/**
+ * A row's status as a sentence says the run's answer: one that cannot be confirmed now
+ * (`confirm_blocked`) is the run's own word ("Matched"), not "To confirm". Never for a chip (blockedDetail).
+ */
+export function shownStatus(r: { status: string; confirm_blocked?: string | null }): string {
+  return r.status === 'suggested' && r.confirm_blocked ? 'matched' : r.status;
+}
+
+/**
+ * A run's answer that cannot be confirmed now, as its chip says it (the Needs a new run look, never
+ * a green Matched): "found A17-H", "found A17-H · settings changed". Null when it is not blocked.
+ */
+export function blockedDetail(r: { status: string; confirm_blocked?: string | null; matched_end?: { name: string } | null }): string | null {
+  if (!blockedToConfirm(r)) return null;
+  const found = `found ${r.matched_end?.name ?? 'a head'}`;
+  return r.confirm_blocked === 'config_changed' ? `${found} · settings changed` : found;
+}
+
+/** A run's answer that cannot be confirmed now: counted apart from To confirm (it needs measuring again). */
+export const blockedToConfirm = (r: { status: string; confirm_blocked?: string | null }) => r.status === 'suggested' && !!r.confirm_blocked;
+
 /** A run's outcome for an end, before anyone settled it: a head found is still to confirm. */
 export function statusOfOutcome(outcome: string, reason?: string | null): Status {
   if (outcome === 'matched') return 'to_confirm';
