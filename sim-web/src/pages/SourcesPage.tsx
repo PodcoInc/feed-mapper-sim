@@ -250,6 +250,22 @@ const LOADS: { kind: SourceLoad['kind']; label: string; icon: string; why: strin
   },
 ];
 
+/**
+ * Whether lines (instances) of a source come apart on this load: 'apart', 'often_not' (steps that may),
+ * or 'never'. `imbalance`: each phase's own wander (the line's own seed) on top.
+ */
+function linesApart(L: SourceLoad, imbalance: number): 'apart' | 'often_not' | 'never' {
+  // Steps instances lie at most half a period apart (round the period): within the server's slide
+  // (3.75 s of a 5 s capture), none can be told apart.
+  const stepsNeverApart = L.kind === 'steps' && ((L.period_s ?? 10) / 2 <= 3.75 || new Set((L.steps ?? []).map((x) => x.pct)).size <= 1);
+  if (imbalance > 0 && (L.kind === 'constant' || stepsNeverApart)) return 'apart';
+  if (L.kind === 'random') return 'apart';
+  if (L.kind === 'steps' && !stepsNeverApart) return 'often_not';
+  return 'never';
+}
+
+const CABLES_LINE = { apart: 'Cables on this source: distinguishable', often_not: 'Cables on this source: often indistinguishable', never: 'Cables on this source: indistinguishable' } as const;
+
 const loadName = (k: SourceLoad['kind']) => LOADS.find((l) => l.kind === k)?.label.toLowerCase() ?? k;
 
 /** The highest load, as a fraction of rms_a. */
@@ -601,7 +617,7 @@ function Editor({
    * shared one (its low alone is not the line's); floorA: what the line always has on top of this
    * load (two wires: the least of each wire's own), for the min_amps warning.
    */
-  const loadFields = (L: SourceLoad, putLoad: (l: SourceLoad) => void, imbalance: number, tabKey: number, own?: string, added = false, floorA = 0) => {
+  const loadFields = (L: SourceLoad, putLoad: (l: SourceLoad) => void, imbalance: number, tabKey: number, own?: string, added = false, floorA = 0, cablesLine = true) => {
     const setLoad = (p: Partial<SourceLoad>) => putLoad({ ...L, ...p });
     const loadInfo = LOADS.find((x) => x.kind === L.kind)!;
     // Steps instances lie at most half a period apart (round the period): within the server's slide
@@ -640,7 +656,7 @@ function Editor({
               </button>
             ))}
           </div>
-          <p className="mt-1.5 text-xs">
+          {cablesLine && <p className="mt-1.5 text-xs">
             <span
               className={['cursor-help', wanderApart || (loadInfo.apart && !stepsNeverApart) ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'].join(' ')}
               title={`Each drop of this source on a site's workspace is another line (#1, #2…), a cable of its own: whether the server can tell two of them apart in a run. ${
@@ -658,7 +674,7 @@ function Editor({
                 ? 'Cables on this source: indistinguishable'
                 : (loadInfo.says ?? (loadInfo.apart ? 'Cables on this source: distinguishable' : 'Cables on this source: indistinguishable'))}
             </span>
-          </p>
+          </p>}
         </div>
         {L.kind === 'random' && (
           <>
@@ -901,6 +917,8 @@ function Editor({
                       undefined,
                       false,
                       legs ? Math.min(...legs.map((l) => actualLow(draft.rms_a, l))) : 0,
+                      // Each wire its own load too: one line for the source, under the wires (not one per editor).
+                      !legs,
                     )}
                   </div>
                 </div>
@@ -940,6 +958,8 @@ function Editor({
                         Math.min(phaseTab, 1),
                         `${sourcePhase(Math.min(phaseTab, 1) + 1)}'s own`,
                         true,
+                        0,
+                        false,
                       )}
                     </div>
                   ) : null}
@@ -951,6 +971,20 @@ function Editor({
                       ? 'A and B (the two wires of one cable): indistinguishable. B is only ever A turned over, so a run cannot tell which wire is which: for testing "phases unclear".'
                       : `A and B (the two wires of one cable): distinguishable (${legs ? "each wire's own load" : sharedImbalance ? 'each wire wanders on its own' : 'each wire its own harmonics'}).`}
                   </p>
+                  {legs && (() => {
+                    // One verdict for the lines: they come apart if the shared load or either wire's own does.
+                    const all = [linesApart(draft.load, sharedImbalance), ...legs.map((l) => linesApart(l, 0))];
+                    const k = all.includes('apart') ? 'apart' : all.includes('often_not') ? 'often_not' : 'never';
+                    return (
+                      <p
+                        className={['mt-1 text-xs', k === 'apart' ? 'text-success-600 dark:text-success-400' : 'text-warning-600 dark:text-warning-400'].join(' ')}
+                        title="Each drop of this source on a site's workspace is another line (#1, #2…), a cable of its own: whether the server can tell two of them apart in a run. Each wire's own load follows the line's own seed, like the shared one."
+                      >
+                        {CABLES_LINE[k]}
+                        {k === 'apart' ? ` (${all[0] === 'apart' ? 'the shared load' : "a wire's own load"} differs from line to line)` : ''}
+                      </p>
+                    );
+                  })()}
                 </div>
               </div>
             ) : (

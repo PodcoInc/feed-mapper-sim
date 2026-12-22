@@ -17,13 +17,21 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 const RUN_AGAIN = 'then run mapping again from the site.';
 const CHECK_DEVICE = `Check its power and Wi-Fi, ${RUN_AGAIN}`;
 
-/** A failed run: `name` turns a device id into the words people know it by ("the device on DB-1"). */
-export function explainFailure(reason: string | null | undefined, detail: Detail, name: (id: string) => string = (x) => x): Explained {
-  const x = failure(reason, detail, name);
+/**
+ * A failed run: `name` turns a device id into the words people know it by ("the device on DB-1");
+ * `started`, when known, whether a device had started recording (device_failed: at the start or while recording).
+ */
+export function explainFailure(
+  reason: string | null | undefined,
+  detail: Detail,
+  name: (id: string) => string = (x) => x,
+  started?: (id: string) => boolean | null,
+): Explained {
+  const x = failure(reason, detail, name, started);
   return { ...x, title: x.title.charAt(0).toUpperCase() + x.title.slice(1) };
 }
 
-function failure(reason: string | null | undefined, detail: Detail, name: (id: string) => string): Explained {
+function failure(reason: string | null | undefined, detail: Detail, name: (id: string) => string, started?: (id: string) => boolean | null): Explained {
   const d = detail ?? {};
   const one = typeof d.device === 'string' ? [d.device] : [];
   const devs = (k: string) => [...strings(d[k]), ...one].map(name);
@@ -40,8 +48,20 @@ function failure(reason: string | null | undefined, detail: Detail, name: (id: s
           };
     case 'device_failed': {
       const failed = (d.failed ?? {}) as Record<string, string>;
+      const ids = Object.keys(failed);
+      const who = list(ids.map(name));
+      // no_config: told at the start (capture_start), when the device no longer holds the run (it restarted).
+      if (ids.length && ids.every((id) => failed[id] === 'no_config'))
+        return {
+          title: `${who} could not start recording: it no longer had this run's settings`,
+          why: 'It most likely restarted after the run was set up.',
+          next: CHECK_DEVICE,
+        };
+      // When, if known: before recording started, or while recording.
+      const when = ids.map((id) => started?.(id) ?? null);
+      const stage = when.length && when.every((x) => x === false) ? ' before recording started' : when.length && when.every((x) => x === true) ? ' while recording' : '';
       return {
-        title: `${list(Object.keys(failed).map(name))} stopped with an error while recording`,
+        title: `${who} stopped with an error${stage}`,
         next: `Restart the device, ${RUN_AGAIN} If it happens again, report the run.`,
       };
     }
@@ -846,7 +866,21 @@ export function cannotTellWhy(cands: { name: string; matchedTo?: string | null }
   const c = cands[0];
   if (!c) return 'Too close to tell.';
   if (c.matchedTo) return `${c.name} fits, but it is matched to ${c.matchedTo}, which fits it at least as well.`;
-  return `${c.name} fits ${rival ?? 'another end'} just as well.`;
+  // A tail's one head fits another tail as well (the tail sheet names it).
+  return rival ? sharedEndWhy(c.name, rival, 'head') : `${c.name} fits another end just as well.`;
+}
+
+/**
+ * The one end that fits fits another end equally well, and an end connects to one end of the other side
+ * only (app and portal): "A37-H also fits A37-T2 equally well: a head connects to one tail only."
+ */
+export function sharedEndWhy(best: string, other: string, bestSide: 'head' | 'tail'): string {
+  return `${best} also fits ${other} equally well: a ${bestSide} connects to one ${bestSide === 'head' ? 'tail' : 'head'} only.`;
+}
+
+/** What to do then: check on site which tail is on the head, then decide (`who`: the portal names the owner, in the app). */
+export function sharedHeadNext(head: string, rival: string, who?: string | null): string {
+  return `On site, check which tail is on ${head}, this one or ${rival}, then ${who ? `${who} decides it in the app` : 'decide'}.`;
 }
 
 /**
@@ -957,7 +991,7 @@ export function cannotTellCase(
     | { k: 'taken'; best: string; other: string }
     | { k: 'unclear'; best: string }
     | { k: 'close'; best: string; second: string; lead: number; marginMin: number; metric?: 'r' | 'nrmse' }
-    | { k: 'elsewhere'; best: string; other: string; better: boolean },
+    | { k: 'elsewhere'; best: string; other: string; better: boolean; /** The side `best` is on: says an end connects to one only. */ side?: 'head' | 'tail' },
 ): string {
   switch (c.k) {
     case 'taken':
@@ -968,7 +1002,7 @@ export function cannotTellCase(
       // kxk-9: the lead is in nrmse (how much better the best fits); before, in score (mean r).
       return `${c.best} and ${c.second} fit about the same (${c.metric === 'nrmse' ? `${c.best} fits better (lower nrmse) by` : 'lead'} ${c.lead < 0.001 ? 'under 0.001' : c.lead.toFixed(3)}, needs ${c.marginMin}).`;
     case 'elsewhere':
-      return c.better ? `${c.best} fits ${c.other} better.` : `${c.best} fits ${c.other} just as well.`;
+      return c.better ? `${c.best} fits ${c.other} better.` : c.side ? sharedEndWhy(c.best, c.other, c.side) : `${c.best} fits ${c.other} just as well.`;
   }
 }
 
@@ -1124,7 +1158,8 @@ export function explainSheet(c: SheetCase): Explained & { sub?: string; foot?: s
       const h = c.heads[0];
       if (c.loose) return weakFitWords('head', h?.name);
       if (!h) return { title: 'Cannot tell which head', next };
-      return { title: `Maybe on ${h.name}`, why: cannotTellWhy([h], c.rival ?? 'another tail'), next };
+      // Its one head fits another tail as well: which tail is on it is the question.
+      return { title: `Maybe on ${h.name}`, why: cannotTellWhy([h], c.rival ?? 'another tail'), next: c.rival ? sharedHeadNext(h.name, c.rival) : next };
     }
     case 'no_reading': {
       // The sheet: a plain headline, and no engine thresholds (the app shows none).

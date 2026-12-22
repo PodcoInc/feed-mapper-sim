@@ -52,8 +52,13 @@ function notFound(message: string): string {
 export function problemSentence(problems: { code: string; [k: string]: unknown }[] | undefined): string | null {
   for (const p of problems ?? []) {
     if (p.code === 'cable_end_phases_mismatch' && typeof p.cable_end === 'string' && typeof p.channels === 'number') {
-      const is = phasesIs(typeof p.phases === 'number' ? p.phases : null);
-      return `Not saved: ${p.cable_end} ${is ?? 'has more phases'} but has ${p.channels} CT${p.channels === 1 ? '' : 's'}. Clamp a CT on every phase, then save again.`;
+      // As the server says it: "B has 2 wires but 3 CTs: take the extra CT off."
+      const n = typeof p.phases === 'number' ? p.phases : null;
+      const cts = `${p.channels} CT${p.channels === 1 ? '' : 's'}`;
+      const line = n === 2 ? `${p.cable_end} has 2 wires but ${cts}` : `${p.cable_end} ${phasesIs(n) ?? 'has another number of phases'} but has ${cts}`;
+      if (n === null || p.channels < n) return `${line}: clamp a CT on each wire.`;
+      const extra = p.channels - n;
+      return `${line}: take ${extra === 1 ? 'the extra CT' : `the ${extra} extra CTs`} off.`;
     }
     if (BY_CODE[p.code]) return BY_CODE[p.code];
   }
