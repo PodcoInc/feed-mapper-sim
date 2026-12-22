@@ -136,9 +136,9 @@ export function statusOfOutcome(outcome: string, reason?: string | null): Status
 
 /**
  * Why, in a few words after the status: "Cannot tell · no current". `heads`: how many it could not
- * tell apart. None when there is nothing to add.
+ * tell apart (tails, for a head). None when there is nothing to add.
  */
-export function reasonDetail(reason: string | null | undefined, heads = 0): string | undefined {
+export function reasonDetail(reason: string | null | undefined, heads = 0, side?: string | null): string | undefined {
   switch (reason) {
     case 'no_current':
       return 'no current';
@@ -147,7 +147,7 @@ export function reasonDetail(reason: string | null | undefined, heads = 0): stri
     case 'capture_missing':
       return 'recording missing';
     case 'ambiguous':
-      return heads > 1 ? `${heads} heads look the same` : undefined;
+      return heads > 1 ? `${heads} ${side === 'head' ? 'tails' : 'heads'} look the same` : undefined;
     case 'weak_fit':
       return 'not a close fit';
     default:

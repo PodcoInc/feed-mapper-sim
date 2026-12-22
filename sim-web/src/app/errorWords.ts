@@ -33,7 +33,7 @@ const BY_CODE: Record<string, string> = {
   admin_cannot_settle: 'Only the person who ran this test can settle it.',
   run_active: 'Your run is still going: wait for it to end.',
   // Cable-end phases: a CT on every phase of the one cable end a device clamps.
-  cable_end_phases_mismatch: 'Not saved: every phase needs a CT. Clamp a CT on each phase, then save again.',
+  cable_end_phases_mismatch: 'Not saved: every wire needs a CT. Clamp a CT on each wire, then save again.',
   cable_end_phases_required: 'The site has no phase count for this cable end: choose how many phases it has, then save.',
   cable_end_phases_invalid: 'The site has no phase count for this cable end: choose how many phases it has, then save.',
   one_cable_end_per_device: 'One device clamps one cable: use another device for the other cable end.',

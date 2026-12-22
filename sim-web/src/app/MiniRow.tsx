@@ -109,7 +109,7 @@ export function MiniRow({
         });
   const reasonCode = end ? end.reason : row.reason;
   const detail =
-    status === 'cannot_tell' || status === 'not_tested' ? (noneClose ? 'none fits closely' : reasonDetail(reasonCode, cands.length)) : status === 'no_head' && !gone && size ? size.short : undefined;
+    status === 'cannot_tell' || status === 'not_tested' ? (noneClose ? 'none fits closely' : reasonDetail(reasonCode, cands.length, row.cable_end.side)) : status === 'no_head' && !gone && size ? size.short : undefined;
   const fork = !head && (status === 'cannot_tell' || status === 'phases_unclear') && !reading && cands.length > 0;
   // Phases unclear on one head: both ends' wires, bracketed (which goes with which is the question).
   const oneCand = end && !settledHere && status === 'phases_unclear' ? end.reason_detail?.candidates : undefined;

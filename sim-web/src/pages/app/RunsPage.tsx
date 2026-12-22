@@ -1,8 +1,8 @@
 import { FOUND, foundOf, RunRow, type RunTally } from '../../components/ui/RunRow';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { type EndResult, type RunProgress, type RunSummary, type RunView } from '../../api/app';
-import { appBase, runShort, when, who } from '../../app/results';
+import { type EndResult, type ResultRow, type RunProgress, type RunSummary, type RunView } from '../../api/app';
+import { appBase, newerAgrees, runShort, when, who } from '../../app/results';
 import { deviceWords } from '../../app/ExplainBox';
 import { PHASE_COLOR } from '../../app/phases';
 import { explainFailure } from '../../app/explain';
@@ -59,6 +59,8 @@ export default function RunsPage() {
       { replace: true },
     );
   const [views, setViews] = useState<Record<string, RunView>>({});
+  // The site's rows: a waiting tail whose newer run agrees is not counted (as on the run's page).
+  const [rows, setRows] = useState<ResultRow[]>([]);
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [more, setMore] = useState(false);
   const [error, setError] = useState<ReactNode>(null);
@@ -127,6 +129,12 @@ export default function RunsPage() {
   useEffect(() => {
     void load();
   }, [load, liveState]);
+  useEffect(() => {
+    api
+      .results(site)
+      .then((r) => setRows(r.ends))
+      .catch(() => {});
+  }, [api, site, runs]);
 
   useEffect(() => {
     const want = (runs ?? []).filter((r) => r.state === 'done' && !views[r.id]);
@@ -249,6 +257,7 @@ export default function RunsPage() {
                 progress={d.run && d.run.run.id === r.id ? d.run.progress : null}
                 view={views[r.id]}
                 mine={r.user.id === user}
+                rows={rows}
                 base={base}
                 nameOf={nameOf}
                 deviceOf={deviceOf}
@@ -371,6 +380,7 @@ function RunCard({
   progress,
   view,
   mine,
+  rows,
   base,
   nameOf,
   deviceOf,
@@ -382,6 +392,7 @@ function RunCard({
   progress: RunProgress | null;
   view?: RunView;
   mine: boolean;
+  rows: ResultRow[];
   base: string;
   nameOf: (mac: string) => string;
   /** A device as words for a sentence ("the device on DB-1"). */
@@ -389,7 +400,7 @@ function RunCard({
 }) {
   const going = !['done', 'failed', 'cancelled'].includes(r.state);
   const tails = (view?.result?.ends ?? []).filter((e) => e.cable_end.side === 'tail');
-  const waiting = mine ? tails.filter((e) => e.standing === 'waiting').length : 0;
+  const waiting = mine ? tails.filter((e) => e.standing === 'waiting' && !newerAgrees(rows.find((x) => x.cable_end.id === e.cable_end.id), r.id)).length : 0;
   const tally: RunTally | null = tails.length
     ? { found: { head: 0, phases: 0, unclear: 0, none: 0, ...Object.fromEntries((['head', 'phases', 'unclear', 'none'] as const).map((k) => [k, tails.filter((e) => foundOf(e.outcome, e.reason) === k).length])) } }
     : null;

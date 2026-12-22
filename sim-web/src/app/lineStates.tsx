@@ -5,6 +5,7 @@ import type { EndResult, ResultDetail, ResultRow } from '../api/app';
 import { chColor } from './channels';
 import { clearedLive, replacedLive, waitingInConflict } from './results';
 import { STATUS, StatusChip, type Status } from './StatusChip';
+import { NewRunChip } from './StatusSummary';
 
 /**
  * How a line between a head and a tail stands now, the same on every page of the app (and as the
@@ -44,7 +45,7 @@ export const LINE_STATES: LineState[] = [
   st('phases_unclear', '≈', STATUS.phases_unclear.color, true, 'dashed', 'Phases unclear', 'One head, but which phase goes with which is not clear.', 'Check the clamps, then run mapping again', 'phases_unclear'),
   st('newer_run', '↻', GREY, false, 'solid', 'Newer run', 'Not settled: nobody confirmed or rejected it, and a newer run of this tail came after. The newer run counts.', 'Open the newer run'),
   st('replaced', '⇄', GREY, false, 'solid', 'Replaced later', 'It was confirmed, then replaced by another result.', 'Open the result that replaced it'),
-  st('cleared', '⌫', GREY, false, 'solid', 'Cleared', 'An admin cleared it (who, when and why are in its row).', '—'),
+  st('cleared', '⌫', GREY, false, 'solid', 'Cleared', 'An admin cleared it (who, when and why are in its row).', 'Measure again'),
   st('not_right', '✕', GREY, false, 'solid', 'Not right', 'Its owner said this head is not right.', 'Check the clamps, then run mapping again'),
   st('no_head', '✕', GREY, false, 'none', 'No head', 'The run found no head with the same current.', 'Check the clamps, then run mapping again', 'no_head'),
 ];
@@ -231,6 +232,8 @@ export const LEGEND_WORDS = {
   live: 'Still counts',
   gone: 'Needs a new run — the badge says why',
   person: 'Matched by a person',
+  settings: 'A device, port or CT changed after this run, so its answer cannot be confirmed.',
+  measureAgain: 'Measure again',
   noHead: 'No head (no line): the run found no head — check the clamps, then run mapping again.',
 };
 
@@ -340,6 +343,19 @@ export function LineLegend({ by = 'channel' }: { by?: 'wire' | 'channel' } = {})
           {group(LEGEND_WORDS.live)}
           {rows(true)}
           {group(LEGEND_WORDS.gone)}
+          {/* A run's answer set up otherwise since: its line keeps the run's badge, the card says why. */}
+          <tr className="border-t border-gray-100 align-top dark:border-gray-700">
+            <td className="py-1.5 pr-1">
+              <svg viewBox="0 0 24 24" className="size-6" aria-hidden>
+                <LineBadge k="to_confirm" cx={12} cy={12} r={10} />
+              </svg>
+            </td>
+            <td className="py-1.5 pr-1.5">
+              <NewRunChip detail="settings changed" className="!rounded-lg !px-1.5 !py-0 !text-[10.5px]" />
+            </td>
+            <td className="py-1.5 pr-1.5 text-gray-700 dark:text-gray-200">{LEGEND_WORDS.settings}</td>
+            <td className="py-1.5 text-gray-600 dark:text-gray-300">{LEGEND_WORDS.measureAgain}</td>
+          </tr>
           {rows(false)}
         </tbody>
       </table>

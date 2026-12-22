@@ -531,7 +531,7 @@ function InstallSteps() {
                 )}
               </Step>
 
-              <Step n={2} title="Clamp a CT on each phase" status={saved && !busy && !dirty ? '✓ Saved' : undefined} hint={watching ? 'stop watching to change it' : ct ? 'tap a port to put its CT on the cable' : 'choose the CT model first'}>
+              <Step n={2} title={phases === 1 ? 'Clamp a CT' : 'Clamp a CT on each wire'} status={saved && !busy && !dirty ? '✓ Saved' : undefined} hint={watching ? 'stop watching to change it' : ct ? 'tap a port to put its CT on the cable' : 'choose the CT model first'}>
                 {siteRec && (
                   <CtBinding
                     term={term}
